@@ -7,9 +7,9 @@
 // serialises them back to HTML so a test can assert on what a browser would
 // actually receive.
 
-const VOID_TAGS = new Set(['link', 'meta', 'br', 'img', 'input']);
+const VOID_TAGS = new Set(['link', 'meta', 'br', 'hr', 'img', 'input']);
 // Attributes the screens set as properties rather than through setAttribute.
-const PROPERTY_ATTRS = ['id', 'href', 'target', 'rel', 'type', 'dateTime', 'tabIndex'];
+const PROPERTY_ATTRS = ['id', 'href', 'target', 'rel', 'type', 'src', 'alt', 'dateTime', 'tabIndex'];
 const ATTR_NAME = { dateTime: 'datetime', tabIndex: 'tabindex' };
 
 const escape = (value) => String(value)

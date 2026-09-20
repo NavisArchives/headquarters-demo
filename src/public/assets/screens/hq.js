@@ -7,6 +7,7 @@ import {
   el, hero, emptyState, attentionRow, missionRow,
 } from '../dom.js';
 import { apiFetch } from '../api.js';
+import { shortMoney, daysOverdue, statusLabel } from '../finance-lib.js';
 import { projectRowsSection } from './projects.js';
 
 function heroSub(status) {
@@ -22,14 +23,32 @@ function firstNameFromEmail(email) {
   return token ? token[0].toUpperCase() + token.slice(1) : null;
 }
 
-function attentionSection(merged, missions, navigate, followups = []) {
+/**
+ * The money HQ has to say something about. Overdue invoices are an attention
+ * item; "part 2 not yet invoiced" is NOT — nobody is late, it is the owner's
+ * own choice when to send it, so it belongs in the summary card instead.
+ *
+ * Finance is allowed to be unreachable: home renders without it.
+ */
+async function loadFinance() {
+  const [overview, overdue] = await Promise.allSettled([
+    apiFetch('/api/finance/overview'),
+    apiFetch('/api/finance/invoices?status=overdue'),
+  ]);
+  return {
+    overview: overview.status === 'fulfilled' ? overview.value : null,
+    overdue: overdue.status === 'fulfilled' ? (overdue.value.invoices ?? []) : [],
+  };
+}
+
+function attentionSection(merged, missions, navigate, followups = [], overdue = []) {
   const section = el('section', 'card');
   section.appendChild(el('p', 'eyebrow', 'Needs attention'));
 
   const downProjects = merged.filter((p) => p.state?.kind === 'down' || p.state?.kind === 'failed');
   const blockedMissions = missions.filter((m) => m.status === 'blocked');
 
-  if (!downProjects.length && !blockedMissions.length && !followups.length) {
+  if (!downProjects.length && !blockedMissions.length && !followups.length && !overdue.length) {
     section.appendChild(emptyState(
       'Nothing needs you',
       'Anything down, any mission blocked, any overdue follow-up shows up here. Empty is the good state, not a broken one.',
@@ -54,6 +73,17 @@ function attentionSection(merged, missions, navigate, followups = []) {
       sub: mission.blocked_on ? `Blocked: ${mission.blocked_on}` : 'Blocked',
       when: relativeTime(mission.updated_at),
       onClick: () => navigate('/missions'),
+    }));
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  for (const invoice of overdue) {
+    const days = daysOverdue(invoice.due_on, today);
+    rows.appendChild(attentionRow({
+      dot: 'd-bad',
+      who: `${invoice.number} · ${invoice.subject || 'Invoice'}`,
+      sub: `${shortMoney(invoice.due_cents)} overdue — ${statusLabel(invoice).label.toLowerCase()}`,
+      when: days === 1 ? '1 day' : `${days} days`,
+      onClick: () => navigate('/finance'),
     }));
   }
   for (const lead of followups) rows.appendChild(attentionRow({ dot: 'd-warn', who: lead.name, sub: 'Lead follow-up due', when: lead.follow_up, onClick: () => navigate('/leads') }));
@@ -88,6 +118,18 @@ function missionsPanel(missions) {
   return panel;
 }
 
+/** The money worth a line on the home screen, and only what is true today:
+ *  what is owed now, what came in this year, and what is still waiting to be
+ *  invoiced (part 2 — money, not a debt). */
+function financeLines(overview) {
+  if (!overview) return [];
+  const lines = [];
+  if (overview.outstanding_cents > 0) lines.push(`${shortMoney(overview.outstanding_cents)} outstanding`);
+  if (overview.not_yet_requested_cents > 0) lines.push(`${shortMoney(overview.not_yet_requested_cents)} not yet invoiced`);
+  if (overview.paid_this_year_cents > 0) lines.push(`${shortMoney(overview.paid_this_year_cents)} paid this year`);
+  return lines;
+}
+
 export async function renderHQ(ctx) {
   const { store } = ctx;
   const fragment = document.createDocumentFragment();
@@ -98,7 +140,9 @@ export async function renderHQ(ctx) {
     : hero('Welcome', 'back', heroSub(store.status));
   fragment.appendChild(heroNode);
 
-  const [{ missions }, overview] = await Promise.all([apiFetch('/api/missions'), apiFetch('/api/overview')]);
+  const [{ missions }, overview, finance] = await Promise.all([
+    apiFetch('/api/missions'), apiFetch('/api/overview'), loadFinance(),
+  ]);
 
   // The same project picture as the Projects tab, full width under the hero:
   // one click from home reaches any live site, admin or local server.
@@ -106,14 +150,20 @@ export async function renderHQ(ctx) {
 
   const grid = el('div', 'grid g-2');
   const left = el('div', 'grid');
-  left.appendChild(attentionSection(store.merged, missions, ctx.navigate, overview.followups));
+  left.appendChild(attentionSection(store.merged, missions, ctx.navigate, overview.followups, finance.overdue));
   left.appendChild(activitySection(overview.activity));
   grid.appendChild(left);
 
   const right = el('div', 'grid');
   right.appendChild(missionsPanel(missions));
   const summary = el('section', 'card');
-  summary.append(el('p', 'eyebrow', 'Leads'), el('h2', null, `${overview.leads?.total || 0} in the pipeline`), el('p', null, `${overview.leads?.conversations || 0} conversations · ${overview.leads?.won || 0} accepted`));
+  const moneyLines = financeLines(finance.overview);
+  summary.append(
+    el('p', 'eyebrow', moneyLines.length ? 'Leads & money' : 'Leads'),
+    el('h2', null, `${overview.leads?.total || 0} in the pipeline`),
+    el('p', null, `${overview.leads?.conversations || 0} conversations · ${overview.leads?.won || 0} accepted`),
+  );
+  for (const line of moneyLines) summary.append(el('p', 'money-line', line));
   right.append(summary);
   grid.appendChild(right);
 

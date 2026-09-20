@@ -8,6 +8,7 @@ import { input, button, send, notice } from '../forms.js';
 // and a missing fact is written out as a missing fact, never left blank.
 
 import { relativeTime } from '../lib.js';
+import { moneyBlock } from './finance.js';
 import {
   el, hero, emptyState, tag,
 } from '../dom.js';
@@ -485,6 +486,16 @@ function fieldBlock(labelText, node) {
   return field;
 }
 
+/** The project's invoices, or null. Finance is a separate screen's data: if
+ *  it cannot be read, the project page still renders everything else. */
+async function financeFor(slug) {
+  try {
+    return await apiFetch(`/api/finance/projects/${encodeURIComponent(slug)}`);
+  } catch {
+    return null;
+  }
+}
+
 export async function renderProjectDetail(ctx, slug) {
   ensureProjectStyles();
   const { store, navigate } = ctx;
@@ -509,6 +520,12 @@ export async function renderProjectDetail(ctx, slug) {
 
   // The answer to "where can I reach it" comes before anything else.
   fragment.appendChild(reachBlock(project, navigate, store.merged));
+
+  // Then the money, for a project that has any. A project with no invoices
+  // gets no block at all rather than an empty one — most of them never will.
+  const finance = await financeFor(slug);
+  const money = finance && moneyBlock(finance, navigate);
+  if (money) fragment.appendChild(money);
 
   const grid = el('div', 'grid g-2 rx-columns');
   const left = el('div', 'grid');

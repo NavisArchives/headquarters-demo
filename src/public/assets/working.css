@@ -8,38 +8,192 @@ textarea.text-input { resize:vertical; }
 .editor .btn { margin:5px 6px 5px 0; }
 .feedback { padding:12px; border:1px solid var(--line); border-radius:8px; }
 .feedback[role=alert] { color:var(--red); }
-.invoice-lines { display:grid; gap:8px; }
-.invoice-line { display:grid; grid-template-columns:3fr 1fr 1fr auto; align-items:center; gap:8px; }
 .table-wrap { overflow-x:auto; }
 table { width:100%; border-collapse:collapse; text-align:left; }
 th, td { padding:12px 8px; border-bottom:1px solid var(--line); }
-.invoice-print { line-height:1.6; }
-.invoice-print .addresses { display:grid; grid-template-columns:1fr 1fr; gap:24px; white-space:pre-line; }
-@media(max-width:600px) { .editor { padding:18px; } .invoice-line { grid-template-columns:1fr 1fr; } .invoice-print .addresses { grid-template-columns:1fr; } }
-@media print { body > :not(.editor) { display:none !important; } .editor { position:static; display:block; width:100%; max-height:none; border:0; padding:0; overflow:visible; } .editor > :not(.invoice-print) { display:none !important; } .invoice-print { color:#111; background:white; } }
 
-/* ---------- finance ----------
-   Header row, three totals, one invoices panel — stacked by the page's own
-   --gap. The action pills belong to the header row (as on Leads); before,
-   they sat loose between the subtitle and the cards and landed on top of
-   them. */
+/* ======================= finance ==========================================
+   The dark screens (list, editor, project money) use the shell's own tokens.
+   The printed invoice below is the one exception in HQ: it is paper, so it is
+   white by design, and it carries its own four colours. */
+
 .hero-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-left:auto; }
 @media (max-width:760px) { .hero-actions { margin-left:0; flex:1 1 100%; } }
 
-.card.stat { display:flex; flex-direction:column; justify-content:flex-start; gap:10px; }
+/* Four totals across, not three: "not yet invoiced" is money that exists and
+   is owed by nobody, and it needs saying next to the three that are debts. */
+.g-cards.g-4 { grid-template-columns:repeat(auto-fit, minmax(228px, 1fr)); }
+.card.stat { display:flex; flex-direction:column; justify-content:flex-start; gap:8px; }
 .card.stat > .eyebrow { margin:0; }
 .card.stat > h2 {
-  margin:0; font-size:clamp(26px, 3vw, 32px); font-weight:500;
+  margin:0; font-size:clamp(24px, 2.6vw, 30px); font-weight:500;
   letter-spacing:-.03em; line-height:1.1; font-variant-numeric:tabular-nums;
 }
+.card.stat > .stat-note { margin:0; font-size:12.5px; color:var(--muted); line-height:1.45; }
 
+/* ---------- the invoice list ---------- */
 .card.invoices > .empty-state { padding-inline:0; }
 .invoice-rows { display:grid; gap:2px; margin:0 -12px -6px; }
 .invoice-row {
-  display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; justify-content:space-between;
-  padding:12px; border-radius:var(--r-sm);
+  display:grid; gap:8px 16px; align-items:center; padding:12px; border-radius:var(--r-sm);
+  grid-template-columns:minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, auto) auto;
 }
 .invoice-row + .invoice-row { box-shadow:0 -1px 0 var(--line-soft); }
 .invoice-row:hover { background:var(--soft-2); }
-.invoice-row > p { margin:0; flex:1 1 240px; min-width:0; font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
-.invoice-row > .btn { flex:none; }
+.invoice-row .ir-id { min-width:0; font-size:14px; line-height:1.45; }
+.invoice-row .ir-id b { display:block; font-family:var(--mono); font-size:13px; letter-spacing:.02em; }
+.invoice-row .ir-id span { display:block; color:var(--ink-2); overflow-wrap:anywhere; }
+.ir-who { min-width:0; font-size:13px; color:var(--muted); display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.ir-who span { overflow-wrap:anywhere; }
+.ir-figs { display:flex; flex-wrap:wrap; gap:6px 14px; }
+.ir-fig { font-size:13.5px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.ir-fig i {
+  display:block; font-style:normal; font-family:var(--mono); font-size:var(--micro);
+  letter-spacing:.1em; text-transform:uppercase; color:var(--muted);
+}
+.ir-end { display:flex; align-items:center; gap:10px; justify-content:flex-end; flex-wrap:wrap; }
+.sep { font-style:normal; color:var(--muted); }
+.money-link { color:var(--green); text-decoration:none; border-bottom:1px solid transparent; }
+.money-link:hover, .money-link:focus-visible { border-bottom-color:var(--green); }
+@media (max-width:980px) {
+  .invoice-row { grid-template-columns:1fr; }
+  .ir-end { justify-content:flex-start; }
+}
+
+/* ---------- the project page's money block ---------- */
+.money-totals { margin:0 0 12px; display:flex; flex-wrap:wrap; align-items:flex-end; gap:6px 14px; }
+.money-rows { display:grid; gap:2px; margin:0 -12px -6px; }
+.money-row {
+  display:grid; gap:6px 16px; align-items:center; padding:12px; border-radius:var(--r-sm);
+  grid-template-columns:minmax(0, 1.6fr) minmax(0, auto) auto;
+}
+.money-row + .money-row { box-shadow:0 -1px 0 var(--line-soft); }
+.mr-id { min-width:0; font-size:14px; line-height:1.45; }
+.mr-id b { display:block; font-family:var(--mono); font-size:13px; }
+.mr-id span { display:block; color:var(--ink-2); overflow-wrap:anywhere; }
+.mr-figs { display:flex; flex-wrap:wrap; gap:4px 8px; font-size:13.5px; font-variant-numeric:tabular-nums; }
+.mr-open { color:var(--amber); }
+.mr-end { display:flex; align-items:center; gap:10px; justify-content:flex-end; flex-wrap:wrap; }
+.money-open { text-decoration:none; }
+.money-line { margin:8px 0 0; font-size:13.5px; color:var(--ink-2); font-variant-numeric:tabular-nums; }
+@media (max-width:760px) { .money-row { grid-template-columns:1fr; } .mr-end { justify-content:flex-start; } }
+
+/* ---------- the editor ---------- */
+.invoice-lines { display:grid; gap:14px; }
+.invoice-line {
+  display:grid; gap:0 10px; align-items:start; padding:12px; border-radius:var(--r-sm);
+  background:var(--soft-2); grid-template-columns:1.6fr 2.4fr .7fr 1fr auto; align-items:end;
+}
+.invoice-line > .field { margin:0; }
+.invoice-line .btn { align-self:end; }
+.prepay-box, .sub-form { margin:14px 0; padding:14px; border-radius:var(--r-sm); background:var(--soft-2); }
+.prepay-box[hidden] { display:none; }
+.sub-form > p:not(.label) { font-size:13.5px; color:var(--ink-2); line-height:1.5; margin:0 0 8px; }
+.totals-preview { margin-bottom:14px; }
+.totals-dark { color:var(--ink); }
+.totals-dark .total-row { border-bottom:1px solid var(--line-soft); }
+.client-rows { display:grid; gap:2px; margin:10px -8px; }
+.client-row {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:10px 8px; border-radius:var(--r-sm);
+}
+.client-row + .client-row { box-shadow:0 -1px 0 var(--line-soft); }
+.client-row small { display:block; color:var(--muted); font-size:12.5px; margin-top:2px; }
+.issued-head { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0 0 14px; font-size:13.5px; color:var(--ink-2); }
+.payments p { margin:2px 0; font-size:13.5px; color:var(--ink-2); }
+@media (max-width:600px) {
+  .editor { padding:18px; }
+  .invoice-line { grid-template-columns:1fr 1fr; }
+}
+
+/* ---------- the printed invoice ---------- */
+.print-bar { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin:14px 0 18px; }
+.print-bar p { margin:0; font-size:12.5px; color:var(--muted); }
+
+.paper {
+  /* Paper, not the dashboard: its own ink, one accent blue, one rule colour. */
+  --paper-ink:#14181F; --paper-muted:#6B7280; --paper-blue:#1D4ED8; --paper-line:#E3E7EE;
+  width:min(794px, 100%); margin:0 auto; background:#fff; color:var(--paper-ink);
+  font-family:var(--sans); font-size:13.5px; line-height:1.5;
+  padding:clamp(20px, 4.5vw, 44px); border-radius:10px; box-shadow:var(--shadow);
+}
+.paper p { margin:0; }
+.paper-top { display:flex; justify-content:space-between; gap:20px; flex-wrap:wrap; }
+.paper-brand { display:flex; gap:14px; align-items:flex-start; min-width:0; }
+.logo-box {
+  width:54px; height:54px; flex:none; border:1px solid var(--paper-line);
+  border-radius:12px; overflow:hidden; display:grid; place-items:center; background:#F6F8FB;
+}
+.logo-box img { width:100%; height:100%; object-fit:cover; }
+.issuer-name { color:var(--paper-blue); font-size:17px; font-weight:700; letter-spacing:-.01em; }
+.issuer-contact { color:var(--paper-muted); font-size:12.5px; margin-top:3px; }
+.paper-addr { text-align:right; color:var(--paper-muted); font-size:12.5px; min-width:0; }
+.paper-addr .tax-id { margin-top:6px; color:var(--paper-ink); }
+@media (max-width:620px) { .paper-addr { text-align:left; } }
+
+.paper-card { border:1px solid var(--paper-line); border-radius:18px; padding:clamp(16px, 3vw, 24px); margin-top:26px; }
+.paper-row { display:grid; gap:18px; grid-template-columns:1.5fr 1fr 1fr; }
+.paper-row + .paper-row { margin-top:20px; }
+.paper-row-2 { grid-template-columns:1.5fr 1fr; }
+@media (max-width:620px) { .paper-row, .paper-row-2 { grid-template-columns:1fr; } }
+.paper .pf-label { font-size:12px; color:var(--paper-muted); margin-bottom:5px; }
+.pf-right { text-align:right; }
+@media (max-width:620px) { .pf-right { text-align:left; } }
+.pf-strong { font-weight:600; }
+.pf-amount { color:var(--paper-blue); font-size:26px; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.billed b { display:block; }
+.billed-addr, .billed-vat { color:var(--paper-muted); font-size:12.5px; }
+.paper .billed-vat { margin-top:4px; }
+
+.paper-rule { border:0; border-top:1px solid var(--paper-line); margin:22px 0 14px; }
+.items-head {
+  display:flex; justify-content:space-between; gap:16px;
+  font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--paper-muted);
+}
+.items { margin-top:10px; }
+.item { display:flex; justify-content:space-between; gap:20px; padding:9px 0; }
+.item-text { min-width:0; }
+.item-text b { font-weight:600; }
+.item-text small { display:block; color:var(--paper-muted); font-size:12.5px; line-height:1.45; }
+.item .amt { white-space:nowrap; font-variant-numeric:tabular-nums; }
+
+.totals { display:grid; gap:4px; width:min(352px, 100%); margin-left:auto; }
+.total-row { display:grid; grid-template-columns:1fr auto; gap:20px; padding:4px 0; }
+/* A line with no amount — the tax sentence — is one column, not a label
+   squeezed into half the block. */
+.total-row.wide { grid-template-columns:1fr; }
+.total-row .t-label { color:var(--paper-muted); }
+.total-row .t-value { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.total-row.strong { font-size:15px; font-weight:700; }
+.total-row.strong .t-label { color:inherit; }
+.totals-dark .t-label { color:var(--muted); }
+@media (max-width:480px) { .totals { width:100%; } }
+
+.paper-foot { display:grid; justify-items:end; text-align:right; gap:16px; margin-top:34px; }
+.paper .pay-title { color:var(--paper-blue); font-weight:600; margin-bottom:4px; }
+.pay p, .terms p { font-size:12.5px; }
+.paper .terms-title { font-weight:600; font-size:13.5px; margin-bottom:2px; }
+.paper .paper-void { margin-top:20px; color:#B42318; font-weight:700; letter-spacing:.2em; }
+@media (max-width:620px) { .paper-foot { justify-items:start; text-align:left; } }
+
+/* The printed page is the page: the dashboard around it does not print, and
+   the paper drops its screen chrome and takes the A4 sheet itself. */
+@media print {
+  @page { size:A4; margin:14mm; }
+  html, body { background:#fff !important; }
+  .topbar, footer.nb, .no-print, .back-link, dialog { display:none !important; }
+  .wrap { max-width:none; margin:0; padding:0; }
+  .paper {
+    width:100%; max-width:none; margin:0; padding:0;
+    border-radius:0; box-shadow:none; font-size:10.5pt;
+  }
+  /* The one place 11px is allowed: the small-caps column header on paper. */
+  .paper .items-head, .paper .pf-label { font-size:8pt; }
+  .paper-card { break-inside:avoid; }
+}
+
+/* Phone: the two links the finance screens put inside a line of text take
+   their 40px hit area vertically, the way the project screen's do. */
+@media (max-width:480px) {
+  .money-link, .money-open { display:inline-flex; align-items:center; min-height:40px; }
+}

@@ -1,0 +1,244 @@
+// Money, dates and invoice wording — pure functions, no DOM, no fetch.
+//
+// Everything the finance screens print or type passes through here, and
+// nothing else converts money: the API speaks integer cents, the owner types
+// euros, and `centsFromEuros`/`eurosFromCents` are the only place the two
+// meet. test/finance-lib.test.js runs the whole file under plain Node.
+
+/** A validation failure the screen can put next to the field that caused it,
+ *  the same shape the API's 400 has (`message` + `field`). */
+export class FieldError extends Error {
+  constructor(message, field) {
+    super(message);
+    this.name = 'FieldError';
+    this.field = field;
+  }
+}
+
+/** €100,000,000.00 — db.js's CENTS_MAX. Anything above it is a typo, and a
+ *  typo caught here is a message next to the field instead of a 400. */
+const CENTS_MAX = 10_000_000_000;
+
+/**
+ * Euros as the owner types them -> integer cents. Accepts `1700`, `1700.00`,
+ * `1700,00` and spaces; refuses anything else by name, because a silent
+ * `Number('1.7o0') === NaN` reaches the database as a corrupt invoice.
+ */
+export function centsFromEuros(value, field = 'amount') {
+  const text = String(value ?? '').trim().replace(/\s/g, '').replace(',', '.');
+  if (!text) throw new FieldError('Enter an amount in euros, like 1700.00', field);
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) {
+    throw new FieldError('Amounts are euros with up to two decimals, like 1700.00', field);
+  }
+  const cents = Math.round(Number(text) * 100);
+  if (!Number.isSafeInteger(cents) || cents > CENTS_MAX) {
+    throw new FieldError('That amount is larger than this invoice can hold', field);
+  }
+  return cents;
+}
+
+/** Integer cents -> the euros string an input field shows: `1700.00`. */
+export function eurosFromCents(cents) {
+  const n = Number(cents ?? 0);
+  return (Math.abs(n) / 100).toFixed(2).replace(/^/, n < 0 ? '-' : '');
+}
+
+/** The printed totals form: `€1700.00`. No thousands separator — this is the
+ *  figure as it appears on the paper invoice. */
+export function money(cents) {
+  const n = Number(cents ?? 0);
+  return `${n < 0 ? '-' : ''}€${(Math.abs(n) / 100).toFixed(2)}`;
+}
+
+/** The printed line form: `€2000` when the amount is whole euros, `€2000.50`
+ *  when it is not — as on invoice 5.R.A.L.01. */
+export function lineMoney(cents) {
+  const n = Number(cents ?? 0);
+  const whole = Math.abs(n) % 100 === 0;
+  return `${n < 0 ? '-' : ''}€${whole ? String(Math.abs(n) / 100) : (Math.abs(n) / 100).toFixed(2)}`;
+}
+
+/** The on-screen form, for the dark dashboard: `€3,000`, `€1,234.56`. */
+export function shortMoney(cents) {
+  const n = Number(cents ?? 0);
+  const euros = Math.abs(n) / 100;
+  const body = Math.abs(n) % 100 === 0
+    ? euros.toLocaleString('en-US')
+    : euros.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${n < 0 ? '-' : ''}€${body}`;
+}
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+/** `2026-07-09` -> `09 JUL 2026`, the invoice's own date style. Anything that
+ *  is not a stored date answers '' rather than "Invalid Date". */
+export function formatDate(iso) {
+  if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return '';
+  const [year, month, day] = iso.slice(0, 10).split('-');
+  const name = MONTHS[Number(month) - 1];
+  if (!name) return '';
+  return `${day} ${name} ${year}`;
+}
+
+/** Whole days between a due date and today, 0 when it is not yet due. */
+export function daysOverdue(dueOn, today) {
+  if (typeof dueOn !== 'string' || typeof today !== 'string') return 0;
+  const due = Date.parse(`${dueOn.slice(0, 10)}T00:00:00Z`);
+  const now = Date.parse(`${today.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(due) || Number.isNaN(now)) return 0;
+  return Math.max(0, Math.round((now - due) / 86_400_000));
+}
+
+/**
+ * An invoice line is stored as one `description`; the print wants a bold
+ * title and a muted detail under it. The two are kept in one column with
+ * ' — ' between them, which is exactly how 5.R.A.L.01's lines were entered.
+ */
+export function splitLine(description) {
+  const text = String(description ?? '');
+  const at = text.indexOf(' — ');
+  if (at === -1) return { title: text.trim(), detail: '' };
+  return { title: text.slice(0, at).trim(), detail: text.slice(at + 3).trim() };
+}
+
+/** The inverse, for the editor's two fields. */
+export function joinLine(title, detail) {
+  const head = String(title ?? '').trim();
+  const tail = String(detail ?? '').trim();
+  return tail ? `${head} — ${tail}` : head;
+}
+
+/**
+ * What the list's pill says. Derived from the invoice's own fields, never
+ * from a stored label: a prepayment whose part 1 is settled while part 2 is
+ * still uninvoiced is not simply "Paid", and it is not a debt either.
+ */
+export function statusLabel(invoice = {}) {
+  const status = invoice.computed_status ?? (invoice.number ? 'issued' : 'draft');
+  if (invoice.status === 'void' || status === 'void') return { label: 'Void', cls: 't-none' };
+  if (status === 'draft' || !invoice.number) return { label: 'Draft', cls: 't-idle' };
+
+  const openPart = invoice.kind === 'prepayment' && Number(invoice.not_yet_requested_cents ?? 0) > 0;
+  if (status === 'paid') {
+    return openPart
+      ? { label: 'Part 1 paid – part 2 open', cls: 't-run' }
+      : { label: 'Paid', cls: 't-live' };
+  }
+  if (invoice.overdue) return { label: 'Overdue', cls: 't-bad' };
+  if (status === 'sent') return { label: 'Sent', cls: 't-warn' };
+  return { label: 'Issued', cls: 't-warn' };
+}
+
+/** The tax line as it is printed, per design addendum 4. The rate and the
+ *  sentence belong to the treatment; the API stores the treatment. */
+const TAX_LINES = Object.freeze({
+  reverse_charge: { label: 'Tax (0%) - Reverse charge may apply.', rate: 0 },
+  standard: { label: 'Tax (21%)', rate: 21 },
+  exempt_small: { label: 'Tax (0%) - Small business exemption.', rate: 0 },
+  export: { label: 'Tax (0%) - Export outside the EU.', rate: 0 },
+});
+
+export function taxLine(invoice = {}) {
+  const spec = TAX_LINES[invoice.vat_treatment] ?? TAX_LINES.reverse_charge;
+  return { label: spec.label, value: spec.rate ? money(invoice.vat_cents ?? 0) : '' };
+}
+
+/** `1,300` / `400` / `1.300,50` as written inside a payment label -> cents. */
+function parseEuroText(text) {
+  let t = String(text ?? '').trim();
+  if (/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(t)) t = t.replace(/,/g, '');
+  else if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+  else if (/^\d+,\d{1,2}$/.test(t)) t = t.replace(',', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  const cents = Math.round(Number(t) * 100);
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+
+/** "Prepayment website (50%) €1,300 + Digital marketing €400 (a note)" ->
+ *  the two request lines the print shows. A trailing parenthetical is the
+ *  bookkeeping note the owner wrote for himself, not a line of the invoice. */
+function parseLabel(label) {
+  const cleaned = String(label ?? '').replace(/\s*\([^()]*\)\s*$/, '').trim();
+  if (!cleaned) return null;
+  const out = [];
+  for (const segment of cleaned.split(/\s+\+\s+/)) {
+    const match = /^(.+?)\s*€\s*([\d.,]+)$/.exec(segment.trim());
+    if (!match) return null;
+    const cents = parseEuroText(match[2]);
+    if (cents === null) return null;
+    out.push({ label: match[1].trim(), cents });
+  }
+  return out.length ? out : null;
+}
+
+/**
+ * What a prepayment is asking for now, broken into the lines the invoice
+ * prints ("Prepayment website (50%)", "Digital marketing"). The breakdown
+ * lives in the payment labels the owner already writes; it is used only when
+ * it adds up to exactly what the invoice requested, so a half-parsed label
+ * can never turn into a wrong invoice — it falls back to the one figure.
+ */
+export function requestLines(invoice = {}) {
+  const requested = Number(
+    invoice.requested_cents ?? invoice.request_cents ?? invoice.total_cents ?? 0,
+  );
+  if (invoice.kind !== 'prepayment') return [];
+
+  const parsed = [];
+  for (const payment of invoice.payments ?? []) {
+    const lines = parseLabel(payment.label);
+    if (lines) parsed.push(...lines);
+  }
+  const sum = parsed.reduce((total, line) => total + line.cents, 0);
+  if (parsed.length && sum === requested) return parsed;
+
+  return [{ label: 'Prepayment requested now', cents: requested }];
+}
+
+/**
+ * The print's totals block, as rows. One function so the editor's live
+ * preview and the printed page can never drift apart.
+ *
+ * On 5.R.A.L.01 this is exactly:
+ *   Project Total €3000.00
+ *   Prepayment website (50%) €1300.00
+ *   Digital marketing €400.00
+ *   Tax (0%) - Reverse charge may apply.
+ *   Total for prepayment €1700.00
+ */
+export function totalsRows(invoice = {}) {
+  const prepayment = invoice.kind === 'prepayment';
+  const total = Number(invoice.total_cents ?? 0);
+  const requested = prepayment
+    ? Number(invoice.requested_cents ?? invoice.request_cents ?? total)
+    : total;
+
+  const rows = [{ label: 'Project Total', value: money(total) }];
+  if (prepayment) {
+    for (const line of requestLines(invoice)) rows.push({ label: line.label, value: money(line.cents) });
+  }
+  rows.push(taxLine(invoice));
+  rows.push({
+    label: prepayment ? 'Total for prepayment' : 'Total',
+    value: money(requested),
+    strong: true,
+  });
+  return rows;
+}
+
+/** The totals block as plain lines — what a test and a hint string read. */
+export const totalsText = (invoice) => totalsRows(invoice)
+  .map((row) => `${row.label} ${row.value}`.trim());
+
+/**
+ * The number this draft WILL be given: `<next seq>.R.<initials>.<that
+ * client's next NN>`, the same two counters issueInvoice allocates. A hint,
+ * not a promise — issuing another invoice first moves both.
+ */
+export function nextNumberHint(invoices = [], client = null) {
+  const initials = String(client?.initials ?? '').trim();
+  if (!initials) return null;
+  const seq = invoices.reduce((max, invoice) => Math.max(max, Number(invoice.seq) || 0), 0) + 1;
+  const mine = invoices.filter((invoice) => invoice.client_id === client.id && invoice.number).length + 1;
+  return `${seq}.R.${initials}.${String(mine).padStart(2, '0')}`;
+}

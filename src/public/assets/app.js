@@ -8,7 +8,7 @@ import { renderHQ } from './screens/hq.js';
 import { renderProjectsList, renderProjectDetail } from './screens/projects.js';
 import { renderMissions } from './screens/missions.js';
 import { renderLeads } from './screens/leads.js';
-import { renderFinance } from './screens/finance.js';
+import { renderFinance, renderInvoicePage } from './screens/finance.js';
 import { renderAdmin } from './screens/admin.js';
 
 const NAV = [
@@ -16,7 +16,7 @@ const NAV = [
   { path: '/projects', label: 'Projects', match: (r) => r.name === 'projects' || r.name === 'project-detail' },
   { path: '/missions', label: 'Missions', match: (r) => r.name === 'missions' },
   { path: '/leads', label: 'Leads', match: (r) => r.name === 'leads' },
-  { path: '/finance', label: 'Finance', match: (r) => r.name === 'finance' },
+  { path: '/finance', label: 'Finance', match: (r) => r.name === 'finance' || r.name === 'invoice' },
   { path: '/admin', label: 'Admin', match: (r) => r.name === 'admin' },
 ];
 
@@ -40,6 +40,11 @@ function parseRoute(pathname) {
   if (pathname === '/missions') return { name: 'missions' };
   if (pathname === '/leads') return { name: 'leads' };
   if (pathname === '/finance') return { name: 'finance' };
+  // /finance/<id> is the printed invoice. The Worker serves the shell for it
+  // (SHELL_PATHS plus this same shape), so it survives a reload and a
+  // bookmark, not only an in-app click.
+  const invoice = pathname.match(/^\/finance\/(\d+)\/?$/);
+  if (invoice) return { name: 'invoice', id: invoice[1] };
   if (pathname === '/admin') return { name: 'admin' };
   return { name: 'hq' };
 }
@@ -169,6 +174,7 @@ async function renderRoute() {
       case 'missions': content = await renderMissions(ctx); break;
       case 'leads': content = await renderLeads(ctx); break;
       case 'finance': content = await renderFinance(ctx); break;
+      case 'invoice': content = await renderInvoicePage(ctx, route.id); break;
       case 'admin': content = renderAdmin(ctx); break;
       case 'hq':
       default: content = await renderHQ(ctx); break;

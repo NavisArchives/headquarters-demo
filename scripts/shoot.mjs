@@ -38,10 +38,54 @@ const SHOTS = [
   { file: 'leads', path: '/leads' },
   { file: 'leads-popup', path: '/leads', popup: true },
   { file: 'finance', path: '/finance' },
+  // The invoice editor needs an invoice to edit. A draft is created through
+  // the API before the shot and deleted after it, so the run leaves the
+  // database exactly as it found it.
+  // A tall viewport for this one: the editor is a dialog, and the point of
+  // the shot is the whole form — fields, lines, the live totals preview and
+  // the actions — not the first screenful of it.
+  { file: 'finance-editor', path: '/finance', draft: true, click: '.invoice-row .btn', tall: 1750 },
+  { file: 'finance-invoice', path: '/finance/1' },
+  { file: 'finance-project', path: '/p/marc-aubin' },
   { file: 'admin', path: '/admin' },
   { file: 'login', path: '/login', anon: true },
   { file: 'home', path: '/' },
 ];
+
+/** Create the draft the editor shot opens; returns its id. */
+const makeDraft = (page) => page.evaluate(async () => {
+  const post = (url, body) => fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }).then((r) => r.json());
+  const clients = await fetch('/api/finance/clients').then((r) => r.json());
+  const { invoice } = await post('/api/finance/invoices', {
+    client_id: clients.clients[0].id,
+    kind: 'prepayment',
+    subject: 'Visual creation package - Prepayment',
+  });
+  await fetch(`/api/finance/invoices/${invoice.id}/lines`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      lines: [
+        { description: 'Website — Design, creation', qty: 1, unit_cents: 200000 },
+        { description: 'Website marketing — SEO + Google', qty: 1, unit_cents: 60000 },
+        { description: 'Digital marketing — Design + Post (3x a week) + website maintenance · monthly cost', qty: 1, unit_cents: 40000 },
+      ],
+    }),
+  });
+  await fetch(`/api/finance/invoices/${invoice.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ request_cents: 170000, kind: 'prepayment' }),
+  });
+  return invoice.id;
+});
+
+const dropDraft = (page, id) => page.evaluate(
+  (draftId) => fetch(`/api/finance/invoices/${draftId}`, { method: 'DELETE' }).then((r) => r.status),
+  id,
+);
 
 const WIDTHS = [{ w: 1280, h: 900 }, { w: 390, h: 844 }];
 
@@ -98,14 +142,19 @@ const AUDIT = `(() => {
   return out;
 })()`;
 
+// `HQ_ONLY=finance,finance-invoice node scripts/shoot.mjs` reshoots part of
+// the set without touching the other screens' files.
+const ONLY = (process.env.HQ_ONLY || '').split(',').map((n) => n.trim()).filter(Boolean);
+const SELECTED = ONLY.length ? SHOTS.filter((s) => ONLY.includes(s.file)) : SHOTS;
+
 const browser = await chromium.launch();
 const cookie = await sessionCookie();
 const report = [];
 
-for (const shot of SHOTS) {
+for (const shot of SELECTED) {
   for (const { w, h } of WIDTHS) {
     const context = await browser.newContext({
-      viewport: { width: w, height: h },
+      viewport: { width: w, height: shot.tall ?? h },
       deviceScaleFactor: 1,
       colorScheme: 'dark',
       isMobile: w <= 480,
@@ -118,16 +167,26 @@ for (const shot of SHOTS) {
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
     await page.goto(BASE + shot.path, { waitUntil: 'networkidle' });
+    let draftId = null;
+    if (shot.draft) {
+      draftId = await makeDraft(page);
+      await page.goto(BASE + shot.path, { waitUntil: 'networkidle' });
+    }
     if (shot.popup) {
       await page.locator('.leads tbody tr').first().click();
       await page.waitForSelector('.scrim', { state: 'visible' });
+    }
+    if (shot.click) {
+      await page.locator(shot.click).first().click();
+      await page.waitForSelector('dialog.editor', { state: 'visible' });
     }
     await page.waitForTimeout(450);
 
     const audit = await page.evaluate(AUDIT);
     const file = `${OUT}/${shot.file}-${w}.png`;
-    await page.screenshot({ path: file, fullPage: !shot.popup });
+    await page.screenshot({ path: file, fullPage: !shot.popup && !shot.click });
     report.push({ screen: shot.file, width: w, file, ...audit, errors });
+    if (draftId) await dropDraft(page, draftId);
     await context.close();
   }
 }

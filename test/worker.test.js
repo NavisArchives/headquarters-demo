@@ -82,6 +82,23 @@ describe('worker', () => {
     }
   );
 
+  it.each(['/finance/1', '/finance/42'])(
+    'serves the app shell for the printed invoice at %s',
+    async (path) => {
+      const response = await worker.fetch(get(path), makeEnv(), ctx);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('HQ');
+    }
+  );
+
+  it.each(['/finance/', '/finance/new', '/finance/1/edit', '/finance/abc'])(
+    'does not treat %s as an invoice route',
+    async (path) => {
+      const response = await worker.fetch(get(path), makeEnv(), ctx);
+      expect(response.status).toBe(302);
+    }
+  );
+
   it('404s an unknown project slug', async () => {
     const response = await worker.fetch(get('/p/nope'), makeEnv(), ctx);
     expect(response.status).toBe(404);

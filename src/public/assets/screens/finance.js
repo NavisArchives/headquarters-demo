@@ -1,137 +1,809 @@
-import { el, hero, emptyState } from '../dom.js';
-import { apiFetch } from '../api.js';
-import { input, select, button, modal, send, notice, money } from '../forms.js';
-const base = '/api/finance';
-const treatments = [['standard', 'Standard · 21%'], ['reverse_charge', 'Reverse charge · 0%'], ['exempt_small', 'Small business exemption · 0%'], ['export', 'Export · 0%']];
-const mentions = { reverse_charge: 'BTW verlegd — intracommunautaire dienst', exempt_small: 'Bijzondere vrijstellingsregeling kleine ondernemingen', export: 'Export outside the EU' };
+// Money in — the invoice list, the clients panel, the invoice editor, and
+// the printed invoice at /finance/<id>.
+//
+// Three rules hold this screen together:
+//   · euros are typed, cents are stored, and finance-lib.js is the only
+//     place the two meet;
+//   · every figure on the paper comes from finance-lib's totals block, so
+//     the editor's live preview and the printed page cannot drift apart;
+//   · an API 400 names a field, and that field shows the message — a toast
+//     alone would tell the owner something failed without saying where.
 
-export async function renderFinance() {
-  // The page is one column on the dashboard's own gap: header row, the three
-  // totals, the invoices panel. The action pills live inside the header row
-  // (as on Leads) rather than floating between it and the cards below.
-  const root = el('div', 'grid');
-  const head = hero('Money', 'in', 'Clients, invoices and payments · amounts in EUR');
-  const actions = el('div', 'hero-actions');
-  head.append(actions);
-  const totals = el('div', 'grid g-cards');
-  const list = el('section', 'card invoices');
-  let clients = [];
-  async function refresh() {
-    const [overview, customerData, invoiceData] = await Promise.all([apiFetch(`${base}/overview`), apiFetch(`${base}/clients`), apiFetch(`${base}/invoices`)]);
-    clients = customerData.clients;
-    totals.replaceChildren();
-    for (const [label, key] of [['Outstanding', 'outstanding_cents'], ['Overdue', 'overdue_cents'], ['Paid this year', 'paid_this_year_cents']]) {
-      const card = el('section', 'card stat'); card.append(el('p', 'eyebrow', label), el('h2', null, money(overview[key]))); totals.append(card);
-    }
-    list.replaceChildren(el('h2', null, 'Invoices'));
-    const rows = el('div', 'invoice-rows');
-    if (!invoiceData.invoices.length) list.append(emptyState('Your first invoice starts here', 'Create a client, then a draft invoice. Numbers are assigned when you issue it.'));
-    for (const invoice of invoiceData.invoices) {
-      const row = el('div', 'invoice-row');
-      row.append(el('p', null, `${invoice.number || 'Draft'} · ${invoice.subject || 'Untitled'} · ${clients.find(c => c.id === invoice.client_id)?.name || ''} · ${money(invoice.total_cents)} · ${invoice.overdue ? 'Overdue' : invoice.computed_status}`), button('Open invoice', () => openInvoice(invoice.id, clients, refresh)));
-      rows.append(row);
-    }
-    if (invoiceData.invoices.length) list.append(rows);
+import { el, hero, emptyState, tag } from '../dom.js';
+import { apiFetch } from '../api.js';
+import {
+  input, select, button, modal, send, notice,
+} from '../forms.js';
+import {
+  FieldError, centsFromEuros, eurosFromCents, money, lineMoney, shortMoney,
+  formatDate, splitLine, joinLine, statusLabel, totalsRows,
+  nextNumberHint,
+} from '../finance-lib.js';
+
+const base = '/api/finance';
+
+const TREATMENTS = [
+  ['reverse_charge', 'Reverse charge · 0%'],
+  ['standard', 'Standard · 21%'],
+  ['exempt_small', 'Small business exemption · 0%'],
+  ['export', 'Export · 0%'],
+];
+
+const KINDS = [
+  ['invoice', 'Invoice — asks for the whole total'],
+  ['prepayment', 'Prepayment — asks for part of the project now'],
+];
+
+/** The HQ placeholder mark. The real "RA" logo file is still missing; when it
+ *  lands it replaces this one path and nothing else. */
+const LOGO_SRC = '/assets/icons/hq-512.png';
+
+/* ------------------------------------------------------------- plumbing --- */
+
+/** An in-app anchor, the same behaviour as the project screen's: a real href
+ *  so it can be opened in a new tab, but a plain click stays in the SPA. */
+function inLink(href, text, navigate, className = 'money-link') {
+  const a = el('a', className, text);
+  a.href = href;
+  if (navigate) {
+    a.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      navigate(href);
+    });
   }
-  actions.append(button('New invoice', async () => {
-    if (!clients.length) { await clientEditor(null, refresh); return; }
-    const dialog = modal('New draft invoice');
-    const client = select('Client', clients.map(c => [String(c.id), c.name]), String(clients[0].id));
-    const subject = input('Subject / campaign');
-    const po = input('PO number');
-    const vat = select('VAT treatment', [['', 'Choose treatment'], ...treatments]);
-    dialog.append(client.wrap, subject.wrap, po.wrap, vat.wrap, el('p', 'hint', 'Choose the VAT treatment confirmed for your business and this client.'), button('Create draft', async () => {
-      if (!vat.control.value) throw new Error('Choose a VAT treatment');
-      const { invoice } = await send(`${base}/invoices`, 'POST', { client_id: Number(client.control.value), subject: subject.control.value, po_number: po.control.value || null, vat_treatment: vat.control.value });
-      dialog.close(); await refresh(); await openInvoice(invoice.id, clients, refresh);
-    }, 'btn primary'));
-  }, 'btn primary'), button('Clients', async () => {
-    const dialog = modal('Clients');
-    dialog.append(button('Add client', () => clientEditor(null, async () => { dialog.close(); await refresh(); })));
-    for (const client of clients) dialog.append(button(client.name, () => clientEditor(client, async () => { dialog.close(); await refresh(); })));
-  }), button('Invoice details', issuerEditor));
-  root.append(head, totals, list); await refresh(); return root;
+  return a;
 }
 
-async function clientEditor(client, refresh) {
+const LINE_FIELD = /^lines\[(\d+)\]\.(\w+)$/;
+const LINE_CONTROL = { description: 'title', qty: 'qty', unit_cents: 'price', quantity: 'qty' };
+
+/**
+ * Puts an error where the owner can act on it. A 400 that names a field (the
+ * API's shape, and FieldError's) writes the message under that field and
+ * focuses it; anything else — a 500, a dropped connection — is said once at
+ * the foot of the dialog. Never only a toast.
+ */
+function showError(parent, fields, lineRows, error) {
+  for (const node of parent.querySelectorAll('.err-line')) node.remove();
+
+  const key = error?.field ?? null;
+  let target = key ? fields[key] : null;
+  const lineMatch = key ? LINE_FIELD.exec(key) : null;
+  if (lineMatch) {
+    const row = (lineRows?.() ?? [])[Number(lineMatch[1])];
+    target = row?.[LINE_CONTROL[lineMatch[2]] ?? lineMatch[2]] ?? null;
+  }
+
+  if (target) {
+    target.wrap.append(el('p', 'err-line', error.message));
+    target.control.focus?.();
+    notice(parent, 'One field needs a change — it is marked below.', true);
+    return;
+  }
+  notice(parent, error?.message || 'Something went wrong. Try again.', true);
+}
+
+/** A button whose failures land next to the field the API named. */
+function action(label, run, { cls = 'btn', parent, fields = {}, lines = null } = {}) {
+  const node = el('button', cls, label);
+  node.type = 'button';
+  node.addEventListener('click', async () => {
+    node.disabled = true;
+    try {
+      await run();
+    } catch (error) {
+      showError(parent ?? node.closest('dialog') ?? node.parentElement, fields, lines, error);
+    } finally {
+      node.disabled = false;
+    }
+  });
+  return node;
+}
+
+/** A labelled figure: "TOTAL €3,000". The label is 12px, never smaller. */
+function figure(label, value) {
+  const wrap = el('span', 'ir-fig');
+  wrap.append(el('i', null, label), document.createTextNode(value));
+  return wrap;
+}
+
+/* ------------------------------------------------------------ the list --- */
+
+/**
+ * One invoice in the list: number · subject · client · project · the three
+ * money figures · what it is · Open. Exported so the render test can read a
+ * row without a browser.
+ */
+export function invoiceRow(invoice, { navigate, onOpen } = {}) {
+  const row = el('div', 'invoice-row');
+
+  const id = el('div', 'ir-id');
+  id.append(el('b', null, invoice.number || 'Draft'), el('span', null, invoice.subject || 'Untitled'));
+
+  const who = el('div', 'ir-who');
+  if (invoice.client_name) who.append(el('span', null, invoice.client_name));
+  if (invoice.slug) {
+    if (who.childElementCount) who.append(el('i', 'sep', '·'));
+    who.append(inLink(`/p/${invoice.slug}`, invoice.project_name || invoice.slug, navigate));
+  }
+
+  const figures = el('div', 'ir-figs');
+  figures.append(
+    figure('Total', shortMoney(invoice.total_cents)),
+    figure('Paid', shortMoney(invoice.paid_cents)),
+    figure('Due now', shortMoney(invoice.due_cents)),
+  );
+
+  const end = el('div', 'ir-end');
+  const status = statusLabel(invoice);
+  end.append(tag([status.cls, status.label]));
+  if (onOpen) end.append(button('Open', () => onOpen(invoice), 'btn small'));
+
+  row.append(id, who, figures, end);
+  return row;
+}
+
+/* ------------------------------------------------- the project's money --- */
+
+/**
+ * The Money block the project page shows under "Where to reach it". Returns
+ * null for a project with no finance at all — an empty card would be noise.
+ */
+export function moneyBlock(finance, navigate, onOpen) {
+  const invoices = finance?.invoices ?? [];
+  if (!invoices.length) return null;
+  const totals = finance.totals ?? {};
+
+  const card = el('section', 'card money-card');
+  card.append(el('p', 'eyebrow', 'Money'));
+
+  const line = el('p', 'money-totals');
+  const parts = [
+    ['Invoiced', totals.invoiced_cents],
+    ['Paid', totals.paid_cents],
+    ['Due now', totals.owed_now_cents],
+    ['Not yet invoiced', totals.not_yet_requested_cents],
+  ];
+  parts.forEach(([label, cents], index) => {
+    if (index) line.append(el('i', 'sep', '·'));
+    line.append(figure(label, shortMoney(cents)));
+  });
+  card.append(line);
+
+  const rows = el('div', 'money-rows');
+  for (const invoice of invoices) {
+    const row = el('div', 'money-row');
+    const head = el('div', 'mr-id');
+    head.append(el('b', null, invoice.number || 'Draft'), el('span', null, invoice.subject || 'Untitled'));
+
+    const figs = el('div', 'mr-figs');
+    figs.append(el('span', null, shortMoney(invoice.total_cents)));
+    figs.append(el('i', 'sep', '·'), el('span', null, `${shortMoney(invoice.paid_cents)} paid`));
+    const open = Number(invoice.not_yet_requested_cents ?? 0);
+    if (open > 0) figs.append(el('i', 'sep', '·'), el('span', 'mr-open', `part 2 ${shortMoney(open)} not yet invoiced`));
+
+    const end = el('div', 'mr-end');
+    const status = statusLabel(invoice);
+    end.append(tag([status.cls, status.label]));
+    if (invoice.number) {
+      end.append(onOpen
+        ? button('Open', () => onOpen(invoice), 'btn small')
+        : inLink(`/finance/${invoice.id}`, 'Open', navigate, 'btn small money-open'));
+    }
+
+    row.append(head, figs, end);
+    rows.append(row);
+  }
+  card.append(rows);
+  return card;
+}
+
+/* ------------------------------------------------------ the paper page --- */
+
+function paperField(label, node, className = '') {
+  const field = el('div', `pf ${className}`.trim());
+  field.append(el('p', 'pf-label', label));
+  if (node) field.append(node);
+  return field;
+}
+
+function addressLines(text, className) {
+  const wrap = el('div', className);
+  for (const line of String(text ?? '').split('\n')) {
+    if (line.trim()) wrap.append(el('p', null, line.trim()));
+  }
+  return wrap;
+}
+
+/**
+ * Invoice 5.R.A.L.01 as it is printed: white A4, the issuer above left, the
+ * three address lines above right, one rounded card with who it is for, the
+ * number and the amount, then the items and the totals block.
+ *
+ * Exported so the render test can assert on the totals without a browser.
+ */
+export function paperDoc(invoice, issuer = {}) {
+  const paper = el('article', 'paper');
+
+  const top = el('header', 'paper-top');
+  const brand = el('div', 'paper-brand');
+  const logo = el('div', 'logo-box');
+  const img = el('img');
+  img.src = LOGO_SRC;
+  img.alt = '';
+  logo.append(img);
+  const naming = el('div');
+  naming.append(el('p', 'issuer-name', issuer.name || ''));
+  const contact = el('div', 'issuer-contact');
+  if (issuer.phone) contact.append(el('p', null, issuer.phone));
+  if (issuer.email) contact.append(el('p', null, issuer.email));
+  naming.append(contact);
+  brand.append(logo, naming);
+
+  const addr = addressLines(issuer.address, 'paper-addr');
+  if (issuer.vat_number) {
+    addr.append(el('p', 'tax-id', `${issuer.tax_id_label || 'Tax ID'} ${issuer.vat_number}`));
+  }
+  top.append(brand, addr);
+
+  const card = el('section', 'paper-card');
+
+  const client = invoice.client ?? {};
+  const billed = el('div', 'billed');
+  billed.append(el('b', null, client.name || ''));
+  if (client.address) billed.append(addressLines(client.address, 'billed-addr'));
+  if (client.vat_number) billed.append(el('p', 'billed-vat', `VAT: ${client.vat_number}`));
+
+  const rowOne = el('div', 'paper-row');
+  rowOne.append(
+    paperField('Billed to', billed),
+    paperField('Invoice number', el('p', 'pf-value', invoice.number || 'Draft — not yet numbered')),
+    paperField(`Invoice of (${invoice.currency || 'EUR'})`, el('p', 'pf-amount', money(
+      invoice.requested_cents ?? invoice.request_cents ?? invoice.total_cents,
+    )), 'pf-right'),
+  );
+
+  const rowTwo = el('div', 'paper-row paper-row-2');
+  rowTwo.append(
+    paperField('Subject', el('p', 'pf-value pf-strong', invoice.subject || '')),
+    paperField('Date', el('p', 'pf-value', formatDate(invoice.issued_on) || formatDate(invoice.created_at) || '—')),
+  );
+  card.append(rowOne, rowTwo);
+
+  card.append(el('hr', 'paper-rule'));
+
+  const itemsHead = el('div', 'items-head');
+  itemsHead.append(el('span', null, 'Item detail'), el('span', null, 'Amount'));
+  card.append(itemsHead);
+
+  const items = el('div', 'items');
+  for (const line of invoice.lines ?? []) {
+    const { title, detail } = splitLine(line.description);
+    const item = el('div', 'item');
+    const text = el('div', 'item-text');
+    text.append(el('b', null, title));
+    if (detail) text.append(el('small', null, detail));
+    item.append(text, el('span', 'amt', line.no_charge ? 'NO CHARGE' : lineMoney(line.amount_cents)));
+    items.append(item);
+  }
+  card.append(items, el('hr', 'paper-rule'));
+
+  card.append(totalsBlock(invoice));
+
+  paper.append(top, card);
+
+  const foot = el('footer', 'paper-foot');
+  const pay = el('div', 'pay');
+  pay.append(el('p', 'pay-title', 'Payment Method'));
+  for (const value of [issuer.payment_name, issuer.iban ? `IBAN ${issuer.iban}` : '', issuer.bic ? `BIC ${issuer.bic}` : '']) {
+    if (value) pay.append(el('p', null, value));
+  }
+  const terms = el('div', 'terms');
+  terms.append(el('p', 'terms-title', 'Terms & Conditions'));
+  terms.append(el('p', null, `Please pay within ${issuer.payment_terms_days ?? 30} days of receiving this invoice.`));
+  foot.append(pay, terms);
+  paper.append(foot);
+
+  if (invoice.status === 'void') paper.append(el('p', 'paper-void', 'VOID'));
+  return paper;
+}
+
+/** The totals block — the same rows on the paper and in the editor preview. */
+export function totalsBlock(invoice, className = 'totals') {
+  const wrap = el('div', className);
+  for (const row of totalsRows(invoice)) {
+    const line = el('div', `total-row${row.strong ? ' strong' : ''}${row.value ? '' : ' wide'}`);
+    line.append(el('span', 't-label', row.label));
+    if (row.value) line.append(el('span', 't-value', row.value));
+    wrap.append(line);
+  }
+  return wrap;
+}
+
+/** `/finance/<id>` — the printed invoice, alone on the page. */
+export async function renderInvoicePage(ctx, id) {
+  const navigate = ctx?.navigate ?? (() => {});
+  const fragment = document.createDocumentFragment();
+
+  const back = el('button', 'back-link no-print', '← Money in');
+  back.type = 'button';
+  back.addEventListener('click', () => navigate('/finance'));
+  fragment.append(back);
+
+  let invoice = null;
+  let issuer = {};
+  try {
+    const [invoiceBody, issuerBody] = await Promise.all([
+      apiFetch(`${base}/invoices/${id}`),
+      apiFetch(`${base}/issuer`),
+    ]);
+    invoice = invoiceBody.invoice;
+    issuer = issuerBody.issuer ?? {};
+  } catch (error) {
+    const card = el('section', 'card');
+    card.append(emptyState('This invoice could not be opened', error?.message || 'It may have been deleted.'));
+    fragment.append(card);
+    return fragment;
+  }
+
+  const bar = el('div', 'print-bar no-print');
+  const print = el('button', 'btn primary', 'Print / Save PDF');
+  print.type = 'button';
+  print.addEventListener('click', () => window.print());
+  bar.append(print, el('p', null, 'Prints as one A4 page — the dashboard around it is not printed.'));
+
+  fragment.append(bar, paperDoc(invoice, issuer));
+  return fragment;
+}
+
+/* ------------------------------------------------------------- clients --- */
+
+const CLIENT_FIELDS = [
+  ['name', 'Name', 'text'],
+  ['initials', 'Initials for the invoice number', 'text'],
+  ['email', 'Email', 'text'],
+  ['address', 'Address', 'textarea'],
+  ['country', 'Country code', 'text'],
+  ['vat_number', 'VAT number', 'text'],
+];
+
+function clientEditor(client, state, onSaved) {
   const dialog = modal(client ? 'Edit client' : 'New client');
   const fields = {};
-  for (const [key, label] of [['name', 'Name'], ['initials', 'Initials for invoice number'], ['email', 'Email'], ['address', 'Address'], ['country', 'Country code'], ['vat_number', 'VAT number'], ['company_reg', 'Company registration']]) {
-    fields[key] = input(label, client?.[key] ?? (key === 'country' ? 'BE' : '')); dialog.append(fields[key].wrap);
+
+  for (const [key, label, type] of CLIENT_FIELDS) {
+    fields[key] = input(label, client?.[key] ?? (key === 'country' ? 'BE' : ''), type);
+    dialog.append(fields[key].wrap);
+    if (key === 'initials') {
+      dialog.append(el('p', 'hint', 'The initials are stitched into the invoice number — A.L makes 5.R.A.L.01 — so an invoice cannot be issued for a client without them.'));
+    }
   }
-  dialog.append(button('Save client', async () => {
-    const data = Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.control.value]));
-    await send(`${base}/clients${client ? `/${client.id}` : ''}`, client ? 'PATCH' : 'POST', data);
-    dialog.close(); await refresh();
+
+  fields.slug = select(
+    'Project',
+    [['', 'No project'], ...state.projects.map((project) => [project.slug, project.name])],
+    client?.slug ?? '',
+  );
+  dialog.append(fields.slug.wrap, el('p', 'hint', 'The project this client\'s invoices belong to — it is what puts the money on the project page.'));
+
+  dialog.append(action('Save client', async () => {
+    const data = Object.fromEntries(
+      Object.entries(fields).map(([key, field]) => [
+        key,
+        field.control.value === '' && key !== 'name' && key !== 'country' ? null : field.control.value,
+      ]),
+    );
+    const { client: saved } = await send(
+      `${base}/clients${client ? `/${client.id}` : ''}`,
+      client ? 'PATCH' : 'POST',
+      data,
+    );
+    dialog.close();
+    await onSaved(saved);
+  }, { cls: 'btn primary', parent: dialog, fields }));
+}
+
+function clientsPanel(state, refresh) {
+  const dialog = modal('Clients');
+  dialog.append(el('p', 'hint', 'A client needs initials before an invoice can be issued, and a project if its money should show on the project page.'));
+
+  const rows = el('div', 'client-rows');
+  if (!state.clients.length) rows.append(el('p', null, 'No clients yet.'));
+  for (const client of state.clients) {
+    const row = el('div', 'client-row');
+    const who = el('div');
+    who.append(el('b', null, client.name));
+    const sub = [
+      client.initials ? `Initials ${client.initials}` : 'No initials — cannot issue',
+      state.projects.find((project) => project.slug === client.slug)?.name || 'No project',
+      client.vat_number || 'No VAT number',
+    ].join(' · ');
+    who.append(el('small', null, sub));
+    row.append(who, button('Edit', () => {
+      dialog.close();
+      clientEditor(client, state, async () => { await refresh(); clientsPanel(state, refresh); });
+    }, 'btn small'));
+    rows.append(row);
+  }
+
+  dialog.append(rows, button('Add client', () => {
+    dialog.close();
+    clientEditor(null, state, async () => { await refresh(); clientsPanel(state, refresh); });
   }, 'btn primary'));
 }
+
 async function issuerEditor() {
   const { issuer } = await apiFetch(`${base}/issuer`);
   const dialog = modal('Your invoice details');
   const fields = {};
-  for (const key of ['name', 'address', 'vat_number', 'company_reg', 'phone', 'email', 'payment_name', 'iban', 'bic']) {
-    fields[key] = input(key.replaceAll('_', ' '), issuer[key]); dialog.append(fields[key].wrap);
+  for (const key of ['name', 'address', 'vat_number', 'phone', 'email', 'payment_name', 'iban', 'bic']) {
+    fields[key] = input(key.replaceAll('_', ' '), issuer[key] ?? '', key === 'address' ? 'textarea' : 'text');
+    dialog.append(fields[key].wrap);
   }
-  dialog.append(button('Save details', async () => {
-    await send(`${base}/issuer`, 'PUT', { ...issuer, ...Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.control.value])) });
-    notice(dialog, 'Saved');
-  }, 'btn primary'));
+  dialog.append(action('Save details', async () => {
+    await send(`${base}/issuer`, 'PUT', {
+      ...issuer,
+      ...Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.control.value])),
+    });
+    notice(dialog, 'Saved. The printed invoice uses these values.');
+  }, { cls: 'btn primary', parent: dialog, fields }));
 }
-async function openInvoice(id, clients, refresh) {
-  const [{ invoice }, { issuer }] = await Promise.all([apiFetch(`${base}/invoices/${id}`), apiFetch(`${base}/issuer`)]);
+
+/* -------------------------------------------------------- the editor ---- */
+
+function lineEditor(line = {}) {
+  const { title, detail } = splitLine(line.description);
+  const row = el('div', 'invoice-line');
+  const titleField = input('Title', title);
+  const detailField = input('Description', detail);
+  const qty = input('Qty', line.quantity ?? 1, 'number');
+  qty.control.step = '0.01';
+  qty.control.min = '0.01';
+  const price = input('Price (€)', eurosFromCents(line.unit_cents ?? 0), 'number');
+  price.control.step = '0.01';
+  price.control.min = '0';
+  row.append(titleField.wrap, detailField.wrap, qty.wrap, price.wrap);
+  return {
+    row, title: titleField, detail: detailField, qty, price,
+  };
+}
+
+/**
+ * One invoice, open. A draft is edited here; an issued invoice shows what it
+ * says and what can still be done to it. Both end at the printed page.
+ */
+async function openInvoice(ctx, id, state, refresh) {
+  const { invoice } = await apiFetch(`${base}/invoices/${id}`);
   const dialog = modal(invoice.number || 'Draft invoice');
-  if (!invoice.number) {
-    const subject = input('Subject', invoice.subject);
-    const po = input('PO number', invoice.po_number);
-    const notes = input('Notes', invoice.notes, 'textarea');
-    const vat = select('VAT treatment', treatments, invoice.vat_treatment);
-    dialog.append(subject.wrap, po.wrap, notes.wrap, vat.wrap);
-    const lineList = el('div', 'invoice-lines'); const rows = [];
-    function addLine(line = {}) {
-      const row = el('div', 'invoice-line');
-      const description = input('Description', line.description);
-      const qty = input('Quantity', line.quantity ?? 1, 'number'); qty.control.step = '0.01'; qty.control.min = '0.01';
-      const price = input('Unit price (€)', ((line.unit_cents ?? 0) / 100).toFixed(2), 'number'); price.control.step = '0.01'; price.control.min = '0';
-      const noCharge = select('No charge', [['0', 'No'], ['1', 'Yes']], String(line.no_charge || 0));
-      const entry = { row, description, qty, price, noCharge }; rows.push(entry);
-      row.append(description.wrap, qty.wrap, price.wrap, noCharge.wrap, button('Remove', () => { row.remove(); rows.splice(rows.indexOf(entry), 1); }));
-      lineList.append(row);
-    }
-    for (const line of invoice.lines.length ? invoice.lines : [{}]) addLine(line);
-    dialog.append(lineList, button('Add line', () => addLine()));
-    async function save() {
-      const lines = rows.map(r => ({ description: r.description.control.value, qty: Number(r.qty.control.value), unit_cents: Math.round(Number(r.price.control.value) * 100), no_charge: r.noCharge.control.value === '1' }));
-      if (!lines.length || lines.some(l => !l.description.trim() || l.qty <= 0 || !Number.isFinite(l.qty) || !Number.isSafeInteger(l.unit_cents) || l.unit_cents < 0)) throw new Error('Each line needs a description, positive quantity and valid price');
-      await send(`${base}/invoices/${id}`, 'PATCH', { subject: subject.control.value, po_number: po.control.value || null, notes: notes.control.value, vat_treatment: vat.control.value });
-      await send(`${base}/invoices/${id}/lines`, 'PUT', { lines });
-    }
-    dialog.append(button('Save draft', async () => { await save(); notice(dialog, 'Draft saved'); await refresh(); }, 'btn primary'));
-    const confirm = input('I checked issuer details, VAT treatment, and that numbering can start at the next HQ number', '', 'checkbox');
-    dialog.append(confirm.wrap, button('Issue invoice', async () => {
-      if (!confirm.control.checked) throw new Error('Check the invoice details and numbering before issuing');
-      await save(); await send(`${base}/invoices/${id}/issue`, 'POST', {}); dialog.close(); await refresh(); await openInvoice(id, clients, refresh);
-    }), button('Delete draft', async () => { await send(`${base}/invoices/${id}`, 'DELETE', {}); dialog.close(); await refresh(); }));
+  const client = state.clients.find((c) => c.id === invoice.client_id) ?? invoice.client ?? null;
+
+  const reopen = async () => { dialog.close(); await refresh(); await openInvoice(ctx, id, state, refresh); };
+
+  if (invoice.number) {
+    dialog.append(issuedInvoice(ctx, invoice, state, dialog, refresh, reopen));
     return;
   }
-  const printable = el('article', 'invoice-print');
-  printable.append(el('h1', null, `Invoice ${invoice.number}`));
-  if (invoice.status === 'void') printable.append(el('h2', null, 'VOID'));
-  const addresses = el('div', 'addresses');
-  addresses.append(el('p', null, `${issuer.name}\n${issuer.address}\nVAT ${issuer.vat_number}\n${issuer.email}`), el('p', null, `${invoice.client?.name}\n${invoice.client?.address || ''}\n${invoice.client?.country || ''}\nVAT ${invoice.client?.vat_number || '—'}\n${invoice.client?.company_reg || ''}`));
-  printable.append(addresses, el('h2', null, invoice.subject), el('p', null, `Issued ${invoice.issued_on} · Due ${invoice.due_on}${invoice.po_number ? ` · PO ${invoice.po_number}` : ''}`));
-  const table = el('table');
-  const head = el('tr'); for (const title of ['Description', 'Quantity', 'Unit price', 'Amount']) head.append(el('th', null, title)); table.append(head);
-  for (const line of invoice.lines) { const row = el('tr'); for (const value of [line.description, line.quantity, money(line.unit_cents), line.no_charge ? 'NO CHARGE' : money(line.amount_cents)]) row.append(el('td', null, value)); table.append(row); }
-  printable.append(table, el('p', null, `Subtotal ${money(invoice.subtotal_cents)} · VAT ${money(invoice.vat_cents)}`), el('h2', null, `Total ${money(invoice.total_cents)}`));
-  if (mentions[invoice.vat_treatment]) printable.append(el('p', null, mentions[invoice.vat_treatment]));
-  printable.append(el('p', null, invoice.notes), el('p', null, `Pay to ${issuer.payment_name} · IBAN ${issuer.iban} · BIC ${issuer.bic}\nReference: ${invoice.number}`));
-  dialog.append(printable, button('Print / Save PDF', () => window.print()));
-  for (const [action, label] of [['sent', 'Mark sent'], ['paid', 'Mark paid']]) if (invoice.status !== 'void' && !invoice[`${action}_on`]) dialog.append(button(label, async () => {
-    await send(`${base}/invoices/${id}/${action}`, 'POST', {}); dialog.close(); await refresh(); await openInvoice(id, clients, refresh);
-  }));
-  if (invoice.status !== 'void') {
-    const reason = input('Reason for voiding'); dialog.append(reason.wrap, button('Void invoice', async () => {
-      await send(`${base}/invoices/${id}/void`, 'POST', { reason: reason.control.value }); dialog.close(); await refresh();
-    }));
+
+  const fields = {};
+  const rows = [];
+  const lineFields = () => rows;
+
+  fields.client_id = select('Client', state.clients.map((c) => [String(c.id), c.name]), String(invoice.client_id));
+  fields.slug = select(
+    'Project',
+    [['', 'No project'], ...state.projects.map((project) => [project.slug, project.name])],
+    invoice.slug ?? '',
+  );
+  fields.kind = select('Kind', KINDS, invoice.kind || 'invoice');
+  fields.subject = input('Subject', invoice.subject ?? '');
+  fields.po_number = input('PO number', invoice.po_number ?? '');
+  fields.vat_treatment = select('VAT treatment', TREATMENTS, invoice.vat_treatment);
+  fields.request_cents = input('Requested now (€)', eurosFromCents(invoice.request_cents ?? 0), 'number');
+  fields.request_cents.control.step = '0.01';
+  fields.request_cents.control.min = '0';
+
+  dialog.append(
+    fields.client_id.wrap, fields.slug.wrap, fields.kind.wrap,
+    fields.subject.wrap, fields.po_number.wrap, fields.vat_treatment.wrap,
+  );
+
+  const prepaymentBox = el('div', 'prepay-box');
+  prepaymentBox.append(
+    fields.request_cents.wrap,
+    el('p', 'hint', 'The lines below are the whole project. This is what this invoice asks for now — the rest becomes part 2, later, when you choose to send it.'),
+  );
+  dialog.append(prepaymentBox);
+
+  const lineList = el('div', 'invoice-lines');
+  function addLine(line) {
+    const entry = lineEditor(line);
+    entry.remove = button('Remove line', () => {
+      entry.row.remove();
+      rows.splice(rows.indexOf(entry), 1);
+      preview();
+    }, 'btn small');
+    entry.row.append(entry.remove);
+    for (const field of [entry.qty, entry.price]) field.control.addEventListener('input', preview);
+    rows.push(entry);
+    lineList.append(entry.row);
   }
+
+  dialog.append(el('p', 'label', 'Lines'), lineList);
+  dialog.append(button('Add line', () => { addLine(); preview(); }, 'btn small'));
+
+  const previewWrap = el('div', 'totals-preview');
+  dialog.append(el('p', 'label', 'What the invoice will print'), previewWrap);
+
+  /** The draft as the totals block sees it — the same function the paper uses. */
+  function draftShape() {
+    let total = 0;
+    for (const row of rows) {
+      const qty = Number(row.qty.control.value);
+      let unit = 0;
+      try { unit = centsFromEuros(row.price.control.value, 'unit_cents'); } catch { unit = 0; }
+      total += Number.isFinite(qty) && qty > 0 ? Math.round(qty * unit) : 0;
+    }
+    const kind = fields.kind.control.value;
+    let requested = null;
+    try { requested = centsFromEuros(fields.request_cents.control.value, 'request_cents'); } catch { requested = null; }
+    return {
+      kind,
+      vat_treatment: fields.vat_treatment.control.value,
+      total_cents: total,
+      request_cents: kind === 'prepayment' ? requested : null,
+      requested_cents: kind === 'prepayment' ? (requested ?? total) : total,
+      payments: [],
+    };
+  }
+
+  function preview() {
+    prepaymentBox.hidden = fields.kind.control.value !== 'prepayment';
+    previewWrap.replaceChildren(totalsBlock(draftShape(), 'totals totals-dark'));
+    hint.textContent = numberHint();
+  }
+
+  function numberHint() {
+    const chosen = state.clients.find((c) => String(c.id) === fields.client_id.control.value);
+    const next = nextNumberHint(state.invoices, chosen);
+    return next
+      ? `Issuing allocates the next number — it will be ${next}.`
+      : 'This client has no initials yet, so no number can be allocated. Add them in Clients first.';
+  }
+
+  const hint = el('p', 'hint', '');
+  for (const key of ['kind', 'vat_treatment', 'client_id', 'request_cents']) {
+    fields[key].control.addEventListener(key === 'request_cents' ? 'input' : 'change', preview);
+  }
+  fields.client_id.control.addEventListener('change', () => {
+    const chosen = state.clients.find((c) => String(c.id) === fields.client_id.control.value);
+    if (chosen?.slug) fields.slug.control.value = chosen.slug;
+  });
+
+  for (const line of invoice.lines.length ? invoice.lines : [{}]) addLine(line);
+  preview();
+
+  async function save() {
+    const lines = rows.map((row, index) => ({
+      description: joinLine(row.title.control.value, row.detail.control.value),
+      qty: Number(row.qty.control.value),
+      unit_cents: centsFromEuros(row.price.control.value, `lines[${index}].unit_cents`),
+    }));
+    if (!lines.length) throw new FieldError('An invoice needs at least one line.', 'lines');
+    for (const [index, line] of lines.entries()) {
+      if (!line.description.trim()) throw new FieldError('Every line needs a title.', `lines[${index}].description`);
+      if (!Number.isFinite(line.qty) || line.qty <= 0) throw new FieldError('Quantity must be more than zero.', `lines[${index}].qty`);
+    }
+
+    const kind = fields.kind.control.value;
+    await send(`${base}/invoices/${id}`, 'PATCH', {
+      client_id: Number(fields.client_id.control.value),
+      slug: fields.slug.control.value || null,
+      kind,
+      subject: fields.subject.control.value,
+      po_number: fields.po_number.control.value || null,
+      vat_treatment: fields.vat_treatment.control.value,
+      request_cents: kind === 'prepayment' ? centsFromEuros(fields.request_cents.control.value, 'request_cents') : null,
+    });
+    await send(`${base}/invoices/${id}/lines`, 'PUT', { lines });
+  }
+
+  const opts = { parent: dialog, fields, lines: lineFields };
+  dialog.append(
+    hint,
+    action('Save draft', async () => {
+      await save();
+      await refresh();
+      notice(dialog, 'Draft saved.');
+    }, { ...opts, cls: 'btn primary' }),
+    action('Issue invoice', async () => {
+      await save();
+      await send(`${base}/invoices/${id}/issue`, 'POST', {});
+      await reopen();
+    }, opts),
+    action('Delete draft', async () => {
+      await send(`${base}/invoices/${id}`, 'DELETE', {});
+      dialog.close();
+      await refresh();
+    }, opts),
+  );
+}
+
+/** What an issued invoice offers: the facts, then the four things that can
+ *  still happen to it, then the printed page. */
+function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
+  const wrap = el('div', 'issued');
+  const status = statusLabel(invoice);
+
+  const head = el('p', 'issued-head');
+  head.append(tag([status.cls, status.label]));
+  head.append(el('span', null, `${invoice.subject || 'Untitled'} · issued ${formatDate(invoice.issued_on)} · due ${formatDate(invoice.due_on)}`));
+  wrap.append(head);
+
+  wrap.append(totalsBlock(invoice, 'totals totals-dark'));
+
+  if (invoice.payments?.length) {
+    const paid = el('div', 'payments');
+    paid.append(el('p', 'label', 'Payments'));
+    for (const payment of invoice.payments) {
+      paid.append(el('p', null, `${formatDate(payment.paid_on)} · ${shortMoney(payment.amount_cents)}${payment.label ? ` · ${payment.label}` : ''}`));
+    }
+    wrap.append(paid);
+  }
+
+  const fields = {};
+  const opts = { parent: dialog, fields };
+
+  wrap.append(action('Open print view', () => {
+    dialog.close();
+    (ctx?.navigate ?? ((path) => { window.location.href = path; }))(`/finance/${invoice.id}`);
+  }, { ...opts, cls: 'btn primary' }));
+
+  if (invoice.status !== 'void' && !invoice.sent_on) {
+    wrap.append(action('Mark sent', async () => {
+      await send(`${base}/invoices/${invoice.id}/sent`, 'POST', {});
+      await reopen();
+    }, opts));
+  }
+
+  if (invoice.status !== 'void' && invoice.due_cents > 0) {
+    const pay = el('div', 'sub-form');
+    pay.append(el('p', 'label', 'Record a payment'));
+    fields.amount_cents = input('Amount (€)', eurosFromCents(invoice.due_cents), 'number');
+    fields.amount_cents.control.step = '0.01';
+    fields.paid_on = input('Date', new Date().toISOString().slice(0, 10), 'date');
+    fields.label = input('Label (what this payment covers)', '');
+    pay.append(fields.amount_cents.wrap, fields.paid_on.wrap, fields.label.wrap);
+    pay.append(el('p', 'hint', 'The label is printed as the request line — "Prepayment website (50%) €1,300 + Digital marketing €400" becomes two lines on the invoice.'));
+    pay.append(action('Record payment', async () => {
+      await send(`${base}/invoices/${invoice.id}/payments`, 'POST', {
+        amount_cents: centsFromEuros(fields.amount_cents.control.value, 'amount_cents'),
+        paid_on: fields.paid_on.control.value || null,
+        label: fields.label.control.value,
+      });
+      await reopen();
+    }, opts));
+    wrap.append(pay);
+  }
+
+  if (invoice.kind === 'prepayment' && invoice.status !== 'void' && Number(invoice.not_yet_requested_cents ?? 0) > 0) {
+    const part = el('div', 'sub-form');
+    part.append(el('p', 'label', 'Part 2'));
+    part.append(el('p', null, `${shortMoney(invoice.not_yet_requested_cents)} of this project has not been invoiced. Creating part 2 drafts a new invoice for that amount, linked to this one — it is not sent, and nothing is owed until you issue it.`));
+    part.append(action('Create part 2', async () => {
+      const { invoice: draft } = await send(`${base}/invoices/${invoice.id}/part`, 'POST', {});
+      dialog.close();
+      await refresh();
+      await openInvoice(ctx, draft.id, state, refresh);
+    }, opts));
+    wrap.append(part);
+  }
+
+  if (invoice.status !== 'void') {
+    const voidBox = el('div', 'sub-form');
+    voidBox.append(el('p', 'label', 'Void'));
+    fields.reason = input('Reason (required — it stays on the record)', '');
+    voidBox.append(fields.reason.wrap, action('Void invoice', async () => {
+      if (!fields.reason.control.value.trim()) throw new FieldError('A void needs a reason.', 'reason');
+      await send(`${base}/invoices/${invoice.id}/void`, 'POST', { reason: fields.reason.control.value });
+      dialog.close();
+      await refresh();
+    }, opts));
+    wrap.append(voidBox);
+  }
+
+  return wrap;
+}
+
+/* --------------------------------------------------------- the screen --- */
+
+const STATS = [
+  ['Outstanding', 'outstanding_cents', 'Asked for and not paid yet.'],
+  ['Overdue', 'overdue_cents', 'Past its due date.'],
+  ['Paid this year', 'paid_this_year_cents', 'Money actually received.'],
+  ['Not yet invoiced', 'not_yet_requested_cents', 'Part 2 money — yours to send when you choose.'],
+];
+
+export async function renderFinance(ctx) {
+  const navigate = ctx?.navigate ?? ((path) => { window.location.href = path; });
+  const root = el('div', 'grid');
+  const head = hero('Money', 'in', 'Clients, invoices and payments · amounts in EUR');
+  const actions = el('div', 'hero-actions');
+  head.append(actions);
+
+  const totals = el('div', 'grid g-cards g-4');
+  const list = el('section', 'card invoices');
+
+  const state = {
+    clients: [], invoices: [], projects: [], overview: null,
+  };
+
+  async function refresh() {
+    const [overview, clientsBody, invoicesBody, projectsBody] = await Promise.all([
+      apiFetch(`${base}/overview`),
+      apiFetch(`${base}/clients`),
+      apiFetch(`${base}/invoices`),
+      apiFetch('/api/projects'),
+    ]);
+    state.overview = overview;
+    state.clients = clientsBody.clients ?? [];
+    state.projects = projectsBody.projects ?? [];
+    state.invoices = (invoicesBody.invoices ?? []).map((invoice) => ({
+      ...invoice,
+      client_name: state.clients.find((c) => c.id === invoice.client_id)?.name || '',
+    }));
+
+    totals.replaceChildren();
+    for (const [label, key, note] of STATS) {
+      const card = el('section', 'card stat');
+      card.append(el('p', 'eyebrow', label), el('h2', null, shortMoney(overview[key])), el('p', 'stat-note', note));
+      totals.append(card);
+    }
+
+    list.replaceChildren(el('h2', null, 'Invoices'));
+    if (!state.invoices.length) {
+      list.append(emptyState(
+        'Your first invoice starts here',
+        'Add a client with their initials, then a draft invoice. The number is allocated when you issue it.',
+      ));
+      return;
+    }
+    const rows = el('div', 'invoice-rows');
+    for (const invoice of state.invoices) {
+      rows.append(invoiceRow(invoice, {
+        navigate,
+        onOpen: () => openInvoice(ctx, invoice.id, state, refresh),
+      }));
+    }
+    list.append(rows);
+  }
+
+  actions.append(
+    button('New invoice', async () => {
+      if (!state.clients.length) { clientEditor(null, state, refresh); return; }
+      const dialog = modal('New draft invoice');
+      const fields = {};
+      fields.client_id = select('Client', state.clients.map((c) => [String(c.id), c.name]), String(state.clients[0].id));
+      fields.kind = select('Kind', KINDS, 'invoice');
+      fields.subject = input('Subject / campaign');
+      dialog.append(fields.client_id.wrap, fields.kind.wrap, fields.subject.wrap);
+      dialog.append(action('Create draft', async () => {
+        const { invoice } = await send(`${base}/invoices`, 'POST', {
+          client_id: Number(fields.client_id.control.value),
+          kind: fields.kind.control.value,
+          subject: fields.subject.control.value,
+        });
+        dialog.close();
+        await refresh();
+        await openInvoice(ctx, invoice.id, state, refresh);
+      }, { cls: 'btn primary', parent: dialog, fields }));
+    }, 'btn primary'),
+    button('Clients', () => clientsPanel(state, refresh)),
+    button('Invoice details', issuerEditor),
+  );
+
+  root.append(head, totals, list);
+  await refresh();
+  return root;
 }
