@@ -73,3 +73,57 @@ export async function fetchLeadsSummary(env, fetchImpl = fetch) {
     return null;
   }
 }
+
+const CACHE_KEY = 'status:v1';
+const CACHE_TTL_SEC = 300;
+
+const HTTP_LABELS = { up: 'Live', down: 'Down', unknown: 'Unknown' };
+
+/**
+ * Build the full status payload. Every probe runs concurrently and independently:
+ * one failure never removes a project from the result.
+ */
+export async function buildStatus(registry, env, { fetchImpl = fetch, now = Date.now() } = {}) {
+  const [deployTimes, leads] = await Promise.all([
+    fetchDeployTimes(env, fetchImpl),
+    fetchLeadsSummary(env, fetchImpl),
+  ]);
+
+  const entries = await Promise.all(registry.map(async (project) => {
+    const probe = project.status.probe;
+
+    if (probe === 'none') {
+      return [project.slug, { kind: 'none', label: 'Not set up' }];
+    }
+    if (probe === 'local') {
+      // Plan 2 replaces this with a real reading from the agent.
+      return [project.slug, { kind: 'unknown', label: 'Local only' }];
+    }
+
+    const result = await probeHttp(project.links.live, { fetchImpl });
+    const state = {
+      kind: result.kind,
+      label: HTTP_LABELS[result.kind],
+      detail: result.detail,
+    };
+    const deployed = deployTimes[project.status.worker];
+    if (deployed) state.deployed = deployed;
+    return [project.slug, state];
+  }));
+
+  return {
+    checkedAt: new Date(now).toISOString(),
+    projects: Object.fromEntries(entries),
+    leads,
+  };
+}
+
+/** buildStatus behind a five-minute KV cache. */
+export async function getStatus(registry, env, ctx, deps = {}) {
+  const cached = await env.STATUS.get(CACHE_KEY, 'json');
+  if (cached) return cached;
+
+  const status = await buildStatus(registry, env, deps);
+  ctx.waitUntil(env.STATUS.put(CACHE_KEY, JSON.stringify(status), { expirationTtl: CACHE_TTL_SEC }));
+  return status;
+}
