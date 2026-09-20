@@ -19,6 +19,3 @@ th, td { padding:12px 8px; border-bottom:1px solid var(--line); }
 .invoice-print .addresses { display:grid; grid-template-columns:1fr 1fr; gap:24px; white-space:pre-line; }
 @media(max-width:600px) { .editor { padding:18px; } .invoice-line { grid-template-columns:1fr 1fr; } .invoice-print .addresses { grid-template-columns:1fr; } }
 @media print { body > :not(.editor) { display:none !important; } .editor { position:static; display:block; width:100%; max-height:none; border:0; padding:0; overflow:visible; } .editor > :not(.invoice-print) { display:none !important; } .invoice-print { color:#111; background:white; } }
-.leads-workspace { display:block; width:100%; height:calc(100dvh - 95px); min-height:600px; border:0; }
-#main:has(.leads-workspace) { max-width:none; padding:0; margin:0; width:100%; }
-#main:has(.leads-workspace) > footer { display:none; }
