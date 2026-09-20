@@ -7,6 +7,7 @@ import {
   el, hero, emptyState, attentionRow, missionRow,
 } from '../dom.js';
 import { apiFetch } from '../api.js';
+import { projectRowsSection } from './projects.js';
 
 function heroSub(status) {
   const day = new Intl.DateTimeFormat('en', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
@@ -98,6 +99,10 @@ export async function renderHQ(ctx) {
   fragment.appendChild(heroNode);
 
   const [{ missions }, overview] = await Promise.all([apiFetch('/api/missions'), apiFetch('/api/overview')]);
+
+  // The same project picture as the Projects tab, full width under the hero:
+  // one click from home reaches any live site, admin or local server.
+  fragment.appendChild(projectRowsSection(store.merged, ctx.navigate));
 
   const grid = el('div', 'grid g-2');
   const left = el('div', 'grid');

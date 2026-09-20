@@ -4,11 +4,11 @@ import { validateRegistry } from '../src/shared/registry.js';
 const base = {
   slug: 'realis-studio',
   name: 'Realis Studio',
-  group: 'business',
+  kind: 'business',
   description: 'Trilingual portfolio and lead-generation site.',
   stack: 'Astro · Cloudflare Workers assets',
   status: { probe: 'http', worker: 'realis-studio' },
-  links: { live: 'https://realis-studio.owner.workers.dev' },
+  links: { live: { url: 'https://realis-studio.owner.workers.dev' } },
 };
 
 describe('validateRegistry', () => {
@@ -30,14 +30,14 @@ describe('validateRegistry', () => {
     expect(errors).toContain('projects[1].slug duplicates "realis-studio"');
   });
 
-  it('rejects an unknown group', () => {
-    const errors = validateRegistry([{ ...base, group: 'side-hustle' }]);
-    expect(errors).toContain('projects[0].group must be one of business, client, tool');
+  it('rejects an unknown kind', () => {
+    const errors = validateRegistry([{ ...base, kind: 'tool' }]);
+    expect(errors).toContain('projects[0].kind must be one of business, client, prospect');
   });
 
   it('rejects an http probe with no live link', () => {
     const errors = validateRegistry([{ ...base, links: {} }]);
-    expect(errors).toContain('projects[0] uses probe "http" but has no links.live');
+    expect(errors).toContain('projects[0] uses probe "http" but has no links.live.url');
   });
 
   it('rejects a local probe with no local block', () => {
@@ -112,8 +112,8 @@ describe('validateRegistry', () => {
     expect(errors).toContain('projects[0].local.services[1].id duplicates "site"');
   });
 
-  it('rejects a link that is not an absolute http(s) URL', () => {
-    const errors = validateRegistry([{ ...base, links: { live: '/somewhere' } }]);
-    expect(errors).toContain('projects[0].links.live must be an absolute http(s) URL');
+  it('rejects a live link that is not an absolute https URL', () => {
+    const errors = validateRegistry([{ ...base, links: { live: { url: '/somewhere' } } }]);
+    expect(errors).toContain('projects[0].links.live.url must be an absolute https URL');
   });
 });

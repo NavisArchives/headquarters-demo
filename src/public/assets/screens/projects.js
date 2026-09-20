@@ -2,9 +2,13 @@ import { apiFetch } from '../api.js';
 import { input, button, send, notice } from '../forms.js';
 // Projects — the registry, grouped, with real status pills; and the project
 // detail screen at /p/<slug>.
+//
+// The one question this screen exists to answer, for every project: if I press
+// on it, where can I reach it? Live, Admin, Local, Tools — always four rows,
+// and a missing fact is written out as a missing fact, never left blank.
 
 import {
-  groupOrder, relativeTime, isRunnable,
+  relativeTime, isRunnable,
 } from '../lib.js';
 import {
   el, hero, emptyState, tag,
@@ -27,18 +31,154 @@ function tagFor(state) {
   return [cls, state?.label || 'Unknown'];
 }
 
+/**
+ * What a project is to the business, in display order. Three groups, no more:
+ * there is no "Tools" group — Recall is a business, Archivio is a rebuild made
+ * to win the work, and LEADS is part of HQ itself, not a project.
+ */
+export function kindOrder() {
+  return [
+    { key: 'business', title: 'Businesses' },
+    { key: 'client', title: 'Clients' },
+    { key: 'prospect', title: 'Potential client' },
+  ];
+}
+
+export const KIND_LABEL = {
+  business: 'Business',
+  client: 'Client',
+  prospect: 'Potential client',
+};
+
+/** Load projects.css once, from whichever screen renders first. */
+export function ensureProjectStyles() {
+  if (document.getElementById('projects-css')) return;
+  const link = document.createElement('link');
+  link.id = 'projects-css';
+  link.rel = 'stylesheet';
+  link.href = '/assets/projects.css';
+  document.head.appendChild(link);
+}
+
+const isExternal = (url) => /^https?:\/\//.test(url);
+
+/** `links.admin` is one object or several (Recall has a family admin and an owner console). */
+export function adminEntries(project) {
+  const admin = project?.links?.admin;
+  if (!admin) return [];
+  return Array.isArray(admin) ? admin : [admin];
+}
+
+/**
+ * An anchor that leaves HQ. Always a new tab, always rel=noopener — and never
+ * an iframe anywhere in this file: andyssarchives' admin sets SameSite=Strict
+ * cookies, so an embedded copy is permanently logged out.
+ */
+function extLink(href, text, className = 'rx-a') {
+  const a = el('a', className, text);
+  a.href = href;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  return a;
+}
+
+/** An anchor that stays inside HQ (the Leads screen, another project page). */
+function inLink(href, text, navigate, className = 'rx-a') {
+  const a = el('a', className, text);
+  a.href = href;
+  a.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    navigate(href);
+  });
+  return a;
+}
+
+function anyLink(href, text, navigate, className) {
+  return isExternal(href) || !navigate
+    ? extLink(href, text, className)
+    : inLink(href, text, navigate, className);
+}
+
+/** A button that copies a command. The command is visible either way. */
+function commandChip(command) {
+  const chip = el('button', 'rx-chip');
+  chip.type = 'button';
+  const body = el('span', null, command);
+  const hint = el('span', 'rx-copy', 'Copy');
+  chip.append(body, hint);
+  chip.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(command);
+      hint.textContent = 'Copied';
+    } catch {
+      hint.textContent = 'Select it';
+    }
+    setTimeout(() => { hint.textContent = 'Copy'; }, 1400);
+  });
+  return chip;
+}
+
+/** `cd "<path>" && PORT=3017 python3 server.py` — env included, or it starts elsewhere. */
+function serviceCommand(project, service) {
+  const env = service.env
+    ? `${Object.entries(service.env).map(([k, v]) => `${k}=${v}`).join(' ')} `
+    : '';
+  return `cd "${project.local.path}" && ${env}${service.run.join(' ')}`;
+}
+
+/** The command that starts `links.local`, wherever the registry keeps it. */
+export function localCommand(project) {
+  const local = project?.links?.local;
+  if (!local) return null;
+  if (local.command) {
+    return local.cwd ? `cd "${local.cwd}" && ${local.command}` : local.command;
+  }
+  const service = project.local?.services?.find((s) => s.id === local.service);
+  return service ? serviceCommand(project, service) : null;
+}
+
+/* ---------------------------------------------------------------- pills --- */
+
+/**
+ * The compact row used on cards and on the Headquarters home: Live · Admin ·
+ * Local, only the ones that exist, each one a real link out.
+ */
+export function reachPills(project, navigate) {
+  const wrap = el('div', 'rx-pills');
+  const { links = {} } = project;
+
+  if (links.live?.url) wrap.appendChild(extLink(links.live.url, 'Live', 'rx-pill'));
+  for (const admin of adminEntries(project)) {
+    const label = adminEntries(project).length > 1 && admin.label ? admin.label : 'Admin';
+    wrap.appendChild(anyLink(admin.url, label, navigate, 'rx-pill'));
+  }
+  if (links.local?.url) wrap.appendChild(extLink(links.local.url, 'Local', 'rx-pill'));
+
+  if (!wrap.childElementCount) {
+    wrap.appendChild(el('span', 'rx-pill rx-ghost', project.stage === 'not_started' ? 'Not started' : 'Nothing to open yet'));
+  }
+  // A card is itself a click target; a real link inside it must not navigate.
+  wrap.addEventListener('click', (e) => e.stopPropagation());
+  return wrap;
+}
+
+/* ------------------------------------------------------- projects list --- */
+
 function plural(n, singular, pluralWord = `${singular}s`) {
   return `${n} ${n === 1 ? singular : pluralWord}`;
 }
 
 function projectsSub(projects) {
-  const counts = { business: 0, client: 0, tool: 0 };
-  for (const p of projects) if (counts[p.group] !== undefined) counts[p.group] += 1;
+  const counts = { business: 0, client: 0, prospect: 0 };
+  for (const p of projects) if (counts[p.kind] !== undefined) counts[p.kind] += 1;
   return [
     plural(projects.length, 'project'),
     plural(counts.business, 'business', 'businesses'),
     plural(counts.client, 'client'),
-    plural(counts.tool, 'tool'),
+    `${counts.prospect} potential`,
   ].join(' · ');
 }
 
@@ -52,32 +192,6 @@ function metaLine(project) {
   return bits.filter(Boolean).join(' · ') || '—';
 }
 
-const LINK_LABELS = { live: 'Live site', admin: 'Admin', reference: 'Reference', repo: 'Repo' };
-
-function linkLabel(key) {
-  return LINK_LABELS[key] || (key.charAt(0).toUpperCase() + key.slice(1));
-}
-
-function linksRow(links) {
-  const wrap = el('div', 'links');
-  const entries = Object.entries(links || {});
-  if (!entries.length) {
-    wrap.appendChild(el('span', 'lk ghost', 'Nothing to open yet'));
-    return wrap;
-  }
-  for (const [key, href] of entries) {
-    const a = el('a', 'lk', linkLabel(key));
-    a.href = href;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    // The card itself is a big click target that navigates to the detail
-    // screen; a real link inside it must not also trigger that navigation.
-    a.addEventListener('click', (e) => e.stopPropagation());
-    wrap.appendChild(a);
-  }
-  return wrap;
-}
-
 function projectCard(project, navigate) {
   const card = el('div', `pcard${project.state?.kind === 'none' ? ' empty' : ''}`);
   card.tabIndex = 0;
@@ -86,12 +200,18 @@ function projectCard(project, navigate) {
 
   const top = el('div', 'top');
   top.appendChild(el('h3', null, project.name));
-  top.appendChild(tag(tagFor(project.state)));
+  const tags = el('div', 'rx-line');
+  tags.appendChild(tag(tagFor(project.state)));
+  for (const extra of project.state?.extra ?? []) tags.appendChild(tag(tagFor(extra)));
+  top.appendChild(tags);
   card.appendChild(top);
 
   card.appendChild(el('p', null, project.description));
   card.appendChild(el('div', 'meta', metaLine(project)));
-  card.appendChild(linksRow(project.links));
+
+  const links = el('div', 'links');
+  links.appendChild(reachPills(project, navigate));
+  card.appendChild(links);
 
   const go = () => navigate(`/p/${project.slug}`);
   card.addEventListener('click', go);
@@ -102,13 +222,61 @@ function projectCard(project, navigate) {
   return card;
 }
 
+/**
+ * The same projects, as compact rows: name, status dot, and the link pills.
+ * Used by the Headquarters home so one click from there reaches any site.
+ */
+export function projectRowsSection(merged, navigate) {
+  ensureProjectStyles();
+  const section = el('section', 'card');
+  section.appendChild(el('p', 'eyebrow', 'Projects'));
+
+  if (!merged.length) {
+    section.appendChild(emptyState('No projects yet', 'The registry in projects.json is empty.'));
+    return section;
+  }
+
+  for (const group of kindOrder()) {
+    const inGroup = merged.filter((p) => p.kind === group.key);
+    if (!inGroup.length) continue;
+    const block = el('div', 'rx-group');
+    block.appendChild(el('p', 'rx-gtitle', group.title));
+    const rows = el('div', 'rx-prows');
+    for (const project of inGroup) {
+      const row = el('div', 'rx-prow');
+      const dotKind = TAG_CLASS_FOR_KIND[project.state?.kind] || 't-idle';
+      const dot = el('i', `dot ${{
+        't-live': 'd-ok', 't-run': 'd-ok', 't-warn': 'd-warn', 't-bad': 'd-bad',
+      }[dotKind] || 'd-idle'}`);
+      row.appendChild(dot);
+
+      const name = el('div', 'rx-pname');
+      const open = el('button', null, project.name);
+      open.type = 'button';
+      open.addEventListener('click', () => navigate(`/p/${project.slug}`));
+      name.appendChild(open);
+      const sub = [project.state?.label, ...(project.state?.extra ?? []).map((x) => x.label)]
+        .filter(Boolean).join(' · ');
+      if (sub) name.appendChild(el('small', null, sub));
+      row.appendChild(name);
+
+      row.appendChild(reachPills(project, navigate));
+      rows.appendChild(row);
+    }
+    block.appendChild(rows);
+    section.appendChild(block);
+  }
+  return section;
+}
+
 export function renderProjectsList(ctx) {
+  ensureProjectStyles();
   const { store, navigate } = ctx;
   const fragment = document.createDocumentFragment();
   fragment.appendChild(hero('Every', 'project', projectsSub(store.projects)));
 
-  for (const group of groupOrder()) {
-    const inGroup = store.merged.filter((p) => p.group === group.key);
+  for (const group of kindOrder()) {
+    const inGroup = store.merged.filter((p) => p.kind === group.key);
     if (!inGroup.length) continue;
     fragment.appendChild(el('h2', 'section', group.title));
     const grid = el('div', 'grid g-cards');
@@ -119,27 +287,157 @@ export function renderProjectsList(ctx) {
   return fragment;
 }
 
+/* ------------------------------------------------- where to reach it --- */
+
+function reachRow(label, node) {
+  const row = el('div', 'rx-row');
+  row.appendChild(el('div', 'rx-k', label));
+  const value = el('div', 'rx-v');
+  value.appendChild(node);
+  row.appendChild(value);
+  return row;
+}
+
+const missing = (text) => el('p', 'rx-none', text);
+
+function lineWith(node, ...extras) {
+  const line = el('div', 'rx-line');
+  line.appendChild(node);
+  for (const extra of extras) if (extra) line.appendChild(extra);
+  return line;
+}
+
+function liveValue(project) {
+  const live = project.links?.live;
+  const value = el('div', 'rx-v');
+  if (!live?.url) {
+    value.appendChild(missing('Not deployed — there is no public address yet.'));
+    return value;
+  }
+  value.appendChild(lineWith(
+    extLink(live.url, live.url),
+    el('span', 'rx-out', 'New tab'),
+  ));
+  if (live.label) value.appendChild(el('p', 'rx-sub', live.label));
+  return value;
+}
+
+function adminValue(project, navigate) {
+  const admins = adminEntries(project);
+  const value = el('div', 'rx-v');
+  if (!admins.length) {
+    value.appendChild(missing('No admin — this project has nothing to sign in to.'));
+    return value;
+  }
+  const extras = project.state?.extra ?? [];
+  for (const admin of admins) {
+    const pill = extras.find((x) => x.id === 'admin');
+    value.appendChild(lineWith(
+      anyLink(admin.url, admin.label ? `${admin.label} — ${admin.url}` : admin.url, navigate),
+      isExternal(admin.url) ? el('span', 'rx-out', 'New tab') : null,
+      admin.local_only ? el('span', 'rx-out', 'Local only') : null,
+      admins.length === 1 && pill ? tag(tagFor(pill)) : null,
+    ));
+    const how = el('p', 'rx-sub');
+    how.appendChild(el('b', null, 'How: '));
+    how.appendChild(document.createTextNode(admin.how));
+    value.appendChild(how);
+    const auth = el('p', 'rx-sub');
+    auth.appendChild(el('b', null, 'Sign in: '));
+    auth.appendChild(document.createTextNode(admin.auth));
+    value.appendChild(auth);
+    if (admin.note) value.appendChild(el('p', 'rx-sub', admin.note));
+  }
+  return value;
+}
+
+function localValue(project) {
+  const local = project.links?.local;
+  const value = el('div', 'rx-v');
+  if (!local?.url) {
+    value.appendChild(missing('No local server — nothing to run on this Mac.'));
+    return value;
+  }
+  value.appendChild(lineWith(
+    extLink(local.url, local.url),
+    el('span', 'rx-out', isRunnable(project) ? 'Open once it is up' : 'Open'),
+  ));
+  const command = localCommand(project);
+  if (command) value.appendChild(commandChip(command));
+  if (local.note) value.appendChild(el('p', 'rx-sub', local.note));
+  return value;
+}
+
+function toolsValue(project, navigate) {
+  const tools = project.links?.tools ?? [];
+  const value = el('div', 'rx-v');
+  if (!tools.length) {
+    value.appendChild(missing('No separate tools — everything is in the commands above.'));
+    return value;
+  }
+  const list = el('div', 'rx-tools');
+  for (const tool of tools) {
+    const item = el('div', 'rx-tool');
+    const name = el('div', 'rx-t-name');
+    name.appendChild(document.createTextNode(tool.name));
+    name.appendChild(el('span', null, ` — ${tool.purpose}`));
+    item.appendChild(name);
+    if (tool.url) {
+      item.appendChild(lineWith(
+        anyLink(tool.url, tool.url, navigate),
+        isExternal(tool.url) ? el('span', 'rx-out', 'New tab') : null,
+      ));
+    }
+    if (tool.command) item.appendChild(commandChip(tool.command));
+    list.appendChild(item);
+  }
+  value.appendChild(list);
+  return value;
+}
+
+/**
+ * The block the project page opens with. Four rows, always in this order,
+ * always all four — a project with no admin says so in words.
+ */
+export function reachBlock(project, navigate, projects = []) {
+  const card = el('section', 'card');
+  card.appendChild(el('p', 'eyebrow', 'Where to reach it'));
+
+  if (project.stage === 'not_started') {
+    const block = el('div', 'rx-notstarted');
+    block.appendChild(el('h4', null, 'Not started'));
+    block.appendChild(el('p', null, project.note || 'Nothing exists for this project yet.'));
+    if (project.parent) {
+      const parent = projects.find((p) => p.slug === project.parent);
+      const line = el('p', 'rx-sub');
+      line.appendChild(document.createTextNode('Lives inside '));
+      line.appendChild(inLink(`/p/${project.parent}`, parent?.name || project.parent, navigate));
+      line.appendChild(document.createTextNode(' for now — a case study card in its src/data/projects.ts.'));
+      block.appendChild(line);
+    }
+    card.appendChild(block);
+    return card;
+  }
+
+  const reach = el('div', 'rx-reach');
+  reach.appendChild(reachRow('Live', liveValue(project)));
+  reach.appendChild(reachRow('Admin', adminValue(project, navigate)));
+  reach.appendChild(reachRow('Local', localValue(project)));
+  reach.appendChild(reachRow('Tools', toolsValue(project, navigate)));
+  card.appendChild(reach);
+  return card;
+}
+
+/* ------------------------------------------------------ detail screen --- */
+
 function copyableCommand(service, project) {
-  const cmd = `cd "${project.local.path}" && ${service.run.join(' ')}`;
+  const cmd = serviceCommand(project, service);
 
   const block = el('div', 'service-block');
   const head = el('div', 'service-head');
   head.appendChild(el('h4', null, `${service.label} · localhost:${service.port}`));
-  const copyBtn = el('button', 'btn quiet small', 'Copy');
-  copyBtn.type = 'button';
-  copyBtn.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(cmd);
-      copyBtn.textContent = 'Copied';
-    } catch {
-      copyBtn.textContent = 'Select & copy manually';
-    }
-    setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
-  });
-  head.appendChild(copyBtn);
   block.appendChild(head);
-
-  block.appendChild(el('div', 'box mono', cmd));
+  block.appendChild(commandChip(cmd));
   return block;
 }
 
@@ -151,6 +449,7 @@ function fieldBlock(labelText, node) {
 }
 
 export async function renderProjectDetail(ctx, slug) {
+  ensureProjectStyles();
   const { store, navigate } = ctx;
   const fragment = document.createDocumentFragment();
 
@@ -169,6 +468,10 @@ export async function renderProjectDetail(ctx, slug) {
   }
 
   fragment.appendChild(hero(project.name, '', project.description));
+  fragment.appendChild(el('p', 'rx-kind', KIND_LABEL[project.kind] || ''));
+
+  // The answer to "where can I reach it" comes before anything else.
+  fragment.appendChild(reachBlock(project, navigate, store.merged));
 
   const grid = el('div', 'grid g-2');
   const left = el('div', 'grid');
@@ -176,6 +479,9 @@ export async function renderProjectDetail(ctx, slug) {
   const statusCard = el('section', 'card');
   statusCard.appendChild(el('p', 'eyebrow', 'Status'));
   statusCard.appendChild(fieldBlock('State', tag(tagFor(project.state))));
+  for (const extra of project.state?.extra ?? []) {
+    statusCard.appendChild(fieldBlock(extra.name || extra.id, tag(tagFor(extra))));
+  }
   if (project.state?.detail) {
     statusCard.appendChild(fieldBlock('Detail', el('p', 'value', project.state.detail)));
   }
@@ -187,10 +493,19 @@ export async function renderProjectDetail(ctx, slug) {
   }
   left.appendChild(statusCard);
 
-  const linksCard = el('section', 'card');
-  linksCard.appendChild(el('p', 'eyebrow', 'Links'));
-  linksCard.appendChild(linksRow(project.links));
-  left.appendChild(linksCard);
+  const others = ['reference', 'repo'].filter((key) => project.links?.[key]?.url);
+  if (others.length) {
+    const linksCard = el('section', 'card');
+    linksCard.appendChild(el('p', 'eyebrow', 'Other links'));
+    for (const key of others) {
+      const entry = project.links[key];
+      const value = el('div', 'rx-v');
+      value.appendChild(lineWith(extLink(entry.url, entry.url), el('span', 'rx-out', 'New tab')));
+      if (entry.label) value.appendChild(el('p', 'rx-sub', entry.label));
+      linksCard.appendChild(fieldBlock(key === 'repo' ? 'Repository' : 'Reference', value));
+    }
+    left.appendChild(linksCard);
+  }
 
   grid.appendChild(left);
 
@@ -199,10 +514,10 @@ export async function renderProjectDetail(ctx, slug) {
   if (project.local) {
     const localCard = el('section', 'card');
     const eyebrow = el('p', 'eyebrow');
-    eyebrow.appendChild(document.createTextNode('Local'));
+    eyebrow.appendChild(document.createTextNode('Local services'));
     if (isRunnable(project)) eyebrow.appendChild(el('span', 'tag t-idle', 'Runnable now'));
     localCard.appendChild(eyebrow);
-    localCard.appendChild(el('p', null, `Run/Stop aren't wired up yet — copy the command below and run it yourself.`));
+    localCard.appendChild(el('p', null, 'Run/Stop aren\'t wired up yet — copy the command and run it yourself, then use the Local link above.'));
     for (const service of project.local.services) {
       localCard.appendChild(copyableCommand(service, project));
     }
@@ -212,7 +527,23 @@ export async function renderProjectDetail(ctx, slug) {
     right.appendChild(localCard);
   }
 
-  if (project.note) {
+  if (project.notes?.length) {
+    const notesCard = el('section', 'card soft');
+    notesCard.appendChild(el('p', 'eyebrow', 'Notes from the project'));
+    const list = el('div', 'rx-notes');
+    for (const note of project.notes) {
+      const row = el('div', 'rx-note');
+      const when = el('time', null, note.date);
+      when.dateTime = note.date;
+      row.appendChild(when);
+      row.appendChild(el('span', null, note.text));
+      list.appendChild(row);
+    }
+    notesCard.appendChild(list);
+    right.appendChild(notesCard);
+  }
+
+  if (project.note && project.stage !== 'not_started') {
     const noteCard = el('section', 'card soft');
     noteCard.appendChild(el('p', 'eyebrow', 'Note'));
     noteCard.appendChild(el('p', null, project.note));

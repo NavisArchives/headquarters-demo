@@ -1,0 +1,260 @@
+/* Projects — "Where to reach it".
+   Everything here rides the palette tokens defined in index.html, so it
+   follows the OS light/dark setting and the data-theme override without
+   declaring a single colour of its own. Class names are rx-* so nothing
+   collides with the shell's stylesheet. */
+
+/* ---------- the four-row block ---------- */
+
+.rx-reach {
+  display: grid;
+  gap: 0;
+}
+
+.rx-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 8px 18px;
+  align-items: start;
+  padding: 14px 0;
+  border-top: 1px solid var(--line-soft);
+}
+.rx-row:first-child { border-top: 0; padding-top: 4px; }
+
+.rx-k {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding-top: 3px;
+  white-space: nowrap;
+}
+
+.rx-v {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* A value line: the link or the plain truth, plus optional trailing pills. */
+.rx-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rx-a {
+  color: var(--green);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.rx-a:hover, .rx-a:focus-visible { border-bottom-color: var(--green); }
+
+.rx-out {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .1em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+/* The explicit absence. Never a blank row. */
+.rx-none {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.rx-sub {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.rx-sub b { font-weight: 500; color: var(--ink-2); }
+
+/* ---------- copyable command chip ---------- */
+
+.rx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  font: inherit;
+  text-align: left;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  background: var(--soft-2);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-sm);
+  padding: 7px 10px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.rx-chip:hover, .rx-chip:focus-visible { border-color: var(--muted); color: var(--ink); }
+.rx-chip .rx-copy {
+  flex: none;
+  font-size: 9.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* ---------- tools ---------- */
+
+.rx-tools { display: grid; gap: 12px; }
+.rx-tool { display: grid; gap: 6px; min-width: 0; }
+.rx-tool > .rx-t-name {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.rx-tool > .rx-t-name span { color: var(--muted); font-weight: 400; }
+
+/* ---------- small link pills (cards, home rows) ---------- */
+
+.rx-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.rx-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: var(--ink-2);
+  background: var(--soft-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  padding: 4px 9px;
+  white-space: nowrap;
+}
+.rx-pill:hover, .rx-pill:focus-visible {
+  background: var(--green);
+  border-color: var(--green);
+  color: var(--on-green);
+}
+.rx-pill.rx-ghost {
+  background: transparent;
+  color: var(--muted);
+  border-style: dashed;
+}
+
+/* ---------- not started ---------- */
+
+.rx-notstarted {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-sm);
+  background: transparent;
+}
+.rx-notstarted h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.rx-notstarted p { margin: 0; font-size: 13.5px; color: var(--ink-2); line-height: 1.55; }
+
+/* ---------- dated notes from a project's own session ---------- */
+
+.rx-notes { display: grid; gap: 10px; }
+.rx-note {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 12px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.rx-note time { font-family: var(--mono); font-size: 10.5px; padding-top: 2px; }
+
+/* ---------- kind label under a project title ---------- */
+
+.rx-kind {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: -6px 0 0;
+}
+
+/* ---------- compact project rows (Headquarters home) ---------- */
+
+.rx-prows { display: grid; gap: 2px; }
+
+.rx-prow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 0;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.rx-prow:hover { background: var(--soft-2); }
+.rx-pname {
+  font-size: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rx-pname button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.rx-pname button:hover { color: var(--green); }
+.rx-pname small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 1px;
+}
+.rx-group + .rx-group { margin-top: 16px; }
+.rx-group > .rx-gtitle {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 6px;
+  padding: 0 12px;
+}
+
+@media (max-width: 560px) {
+  .rx-row { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px 0; }
+  .rx-k { padding-top: 0; }
+  .rx-prow { grid-template-columns: auto minmax(0, 1fr); row-gap: 8px; }
+  .rx-prow > .rx-pills { grid-column: 2 / -1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-a, .rx-pill, .rx-chip { transition: none; }
+}

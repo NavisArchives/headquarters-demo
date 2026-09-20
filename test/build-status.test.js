@@ -3,7 +3,7 @@ import { buildStatus, getStatus } from '../src/worker/status.js';
 
 const registry = [
   { slug: 'realis-studio', status: { probe: 'http', worker: 'realis-studio' },
-    links: { live: 'https://realis.example' } },
+    links: { live: { url: 'https://realis.example' } } },
   { slug: 'marc-aubin', status: { probe: 'local' }, links: {} },
   { slug: 'victor-lemaire', status: { probe: 'none' }, links: {} },
 ];

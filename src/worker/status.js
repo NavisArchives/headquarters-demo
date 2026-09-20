@@ -1,21 +1,36 @@
 const DEFAULT_TIMEOUT_MS = 5000;
 
 /**
+ * The only two verbs a probe may ever use. Anything else — anything that could
+ * publish, upload, save, translate or revoke on the far end — is coerced to
+ * HEAD here, so no registry edit and no caller can turn a liveness check into
+ * an action. andyssarchives' admin is one POST away from a 15-minute lockout;
+ * Recall's /api/owner endpoints write. This is the guard for both.
+ */
+const SAFE_METHODS = ['GET', 'HEAD'];
+export const safeMethod = (method) => (SAFE_METHODS.includes(method) ? method : 'HEAD');
+
+/**
  * Probe a public URL. A 401 or 403 counts as up: it proves something answered.
+ * `expect` adds codes a specific door is known to answer with — the
+ * andyssarchives admin answers 401 when it is healthy and reachable.
  * Never throws — a failed probe is a result, not an error.
  */
-export async function probeHttp(url, { fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+export async function probeHttp(url, {
+  fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS, method = 'HEAD', expect = [],
+} = {}) {
   const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetchImpl(url, {
-      method: 'HEAD',
+      method: safeMethod(method),
       redirect: 'follow',
       signal: controller.signal,
     });
-    const answered = response.ok || response.status === 401 || response.status === 403;
+    const answered = response.ok || response.status === 401 || response.status === 403
+      || (Array.isArray(expect) && expect.includes(response.status));
     return {
       kind: answered ? 'up' : 'down',
       code: response.status,
@@ -78,6 +93,30 @@ const CACHE_KEY = 'status:v1';
 const CACHE_TTL_SEC = 300;
 
 const HTTP_LABELS = { up: 'Live', down: 'Down', unknown: 'Unknown' };
+const EXTRA_LABELS = { up: 'online', down: 'offline', unknown: 'unreachable' };
+
+/**
+ * Secondary probes — andyssarchives' admin tunnel, Recall's backend — carried
+ * in the registry as `status.extra`. Each becomes its own pill so a project
+ * can read "Live" and "Admin offline" at once, which is the truth on the card
+ * the design brief calls the hard case.
+ */
+async function probeExtras(project, fetchImpl) {
+  const extras = project.status?.extra ?? [];
+  if (!extras.length) return undefined;
+  return Promise.all(extras.map(async (extra) => {
+    const result = await probeHttp(extra.url, {
+      fetchImpl, method: extra.method, expect: extra.expect,
+    });
+    return {
+      id: extra.id,
+      name: extra.label,
+      kind: result.kind,
+      label: `${extra.label} ${EXTRA_LABELS[result.kind]}`,
+      detail: result.detail,
+    };
+  }));
+}
 
 /**
  * Build the full status payload. Every probe runs concurrently and independently:
@@ -91,21 +130,27 @@ export async function buildStatus(registry, env, { fetchImpl = fetch, now = Date
 
   const entries = await Promise.all(registry.map(async (project) => {
     const probe = project.status.probe;
+    // Secondary probes are independent of the main one: a local-only project
+    // can still have a hosted door worth checking, and vice versa.
+    const extra = await probeExtras(project, fetchImpl);
+    const withExtra = (state) => (extra ? { ...state, extra } : state);
 
     if (probe === 'none') {
-      return [project.slug, { kind: 'none', label: 'Not set up' }];
+      return [project.slug, withExtra({ kind: 'none', label: 'Not set up' })];
     }
     if (probe === 'local') {
       // Plan 2 replaces this with a real reading from the agent.
-      return [project.slug, { kind: 'unknown', label: 'Local only' }];
+      return [project.slug, withExtra({ kind: 'unknown', label: 'Local only' })];
     }
 
-    const result = await probeHttp(project.links.live, { fetchImpl });
-    const state = {
+    const result = await probeHttp(project.status.url ?? project.links.live.url, {
+      fetchImpl, method: project.status.method, expect: project.status.expect,
+    });
+    const state = withExtra({
       kind: result.kind,
       label: HTTP_LABELS[result.kind],
       detail: result.detail,
-    };
+    });
     const deployed = deployTimes[project.status.worker];
     if (deployed) state.deployed = deployed;
     return [project.slug, state];
