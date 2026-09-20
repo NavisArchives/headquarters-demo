@@ -29,8 +29,14 @@ export async function probeHttp(url, {
       redirect: 'follow',
       signal: controller.signal,
     });
-    const answered = response.ok || response.status === 401 || response.status === 403
-      || (Array.isArray(expect) && expect.includes(response.status));
+    // When a door's answer is known, that answer is the whole test: the
+    // andyssarchives admin says 401 when it is healthy, so a 200 there means
+    // the password gate is gone — information worth surfacing as "down",
+    // not a success to wave through.
+    const hasExpectation = Array.isArray(expect) && expect.length > 0;
+    const answered = hasExpectation
+      ? expect.includes(response.status)
+      : (response.ok || response.status === 401 || response.status === 403);
     return {
       kind: answered ? 'up' : 'down',
       code: response.status,
@@ -130,9 +136,16 @@ export async function buildStatus(registry, env, { fetchImpl = fetch, now = Date
 
   const entries = await Promise.all(registry.map(async (project) => {
     const probe = project.status.probe;
-    // Secondary probes are independent of the main one: a local-only project
-    // can still have a hosted door worth checking, and vice versa.
-    const extra = await probeExtras(project, fetchImpl);
+    // Secondary probes are independent of the main one — a local-only project
+    // can still have a hosted door worth checking — so the two run together.
+    const [extra, result] = await Promise.all([
+      probeExtras(project, fetchImpl),
+      probe === 'http'
+        ? probeHttp(project.status.url ?? project.links.live.url, {
+          fetchImpl, method: project.status.method, expect: project.status.expect,
+        })
+        : null,
+    ]);
     const withExtra = (state) => (extra ? { ...state, extra } : state);
 
     if (probe === 'none') {
@@ -143,9 +156,6 @@ export async function buildStatus(registry, env, { fetchImpl = fetch, now = Date
       return [project.slug, withExtra({ kind: 'unknown', label: 'Local only' })];
     }
 
-    const result = await probeHttp(project.status.url ?? project.links.live.url, {
-      fetchImpl, method: project.status.method, expect: project.status.expect,
-    });
     const state = withExtra({
       kind: result.kind,
       label: HTTP_LABELS[result.kind],

@@ -7,9 +7,7 @@ import { input, button, send, notice } from '../forms.js';
 // on it, where can I reach it? Live, Admin, Local, Tools — always four rows,
 // and a missing fact is written out as a missing fact, never left blank.
 
-import {
-  relativeTime, isRunnable,
-} from '../lib.js';
+import { relativeTime } from '../lib.js';
 import {
   el, hero, emptyState, tag,
 } from '../dom.js';
@@ -61,6 +59,10 @@ export function ensureProjectStyles() {
 }
 
 const isExternal = (url) => /^https?:\/\//.test(url);
+
+const safeOrigin = (url) => {
+  try { return new URL(url).origin; } catch { return null; }
+};
 
 /** `links.admin` is one object or several (Recall has a family admin and an owner console). */
 export function adminEntries(project) {
@@ -138,6 +140,33 @@ export function localCommand(project) {
   }
   const service = project.local?.services?.find((s) => s.id === local.service);
   return service ? serviceCommand(project, service) : null;
+}
+
+/**
+ * Which secondary probe belongs to a given door, matched by origin rather
+ * than by a hardcoded id: Recall's `backend` probe must not decorate its
+ * `/admin` row, and an admin probe named anything at all still finds its row.
+ */
+export function extraFor(project, url) {
+  const origin = safeOrigin(url);
+  if (!origin) return null;
+  const spec = (project?.status?.extra ?? []).find((x) => safeOrigin(x.url) === origin);
+  if (!spec) return null;
+  return (project?.state?.extra ?? []).find((x) => x.id === spec.id) ?? null;
+}
+
+/**
+ * What the Local row may honestly promise. HQ only has a reading on a port it
+ * probes, and `buildStatus` only ever emits none/unknown/up/down — so "Open"
+ * is offered when, and only when, something answered there.
+ */
+export function localHint(project) {
+  if (project?.status?.probe !== 'local') {
+    return { action: 'Start', note: 'HQ does not watch this port — start it below, then open.' };
+  }
+  const kind = project?.state?.kind;
+  if (kind === 'up' || kind === 'running') return { action: 'Open', note: null };
+  return { action: 'Start', note: 'Not running — run the command below, then open.' };
 }
 
 /* ---------------------------------------------------------------- pills --- */
@@ -289,11 +318,10 @@ export function renderProjectsList(ctx) {
 
 /* ------------------------------------------------- where to reach it --- */
 
-function reachRow(label, node) {
+/** A labelled row. `value` is already an `.rx-v` built by one of the four below. */
+function reachRow(label, value) {
   const row = el('div', 'rx-row');
   row.appendChild(el('div', 'rx-k', label));
-  const value = el('div', 'rx-v');
-  value.appendChild(node);
   row.appendChild(value);
   return row;
 }
@@ -329,14 +357,13 @@ function adminValue(project, navigate) {
     value.appendChild(missing('No admin — this project has nothing to sign in to.'));
     return value;
   }
-  const extras = project.state?.extra ?? [];
   for (const admin of admins) {
-    const pill = extras.find((x) => x.id === 'admin');
+    const pill = extraFor(project, admin.url);
     value.appendChild(lineWith(
       anyLink(admin.url, admin.label ? `${admin.label} — ${admin.url}` : admin.url, navigate),
       isExternal(admin.url) ? el('span', 'rx-out', 'New tab') : null,
       admin.local_only ? el('span', 'rx-out', 'Local only') : null,
-      admins.length === 1 && pill ? tag(tagFor(pill)) : null,
+      pill ? tag(tagFor(pill)) : null,
     ));
     const how = el('p', 'rx-sub');
     how.appendChild(el('b', null, 'How: '));
@@ -347,6 +374,14 @@ function adminValue(project, navigate) {
     auth.appendChild(document.createTextNode(admin.auth));
     value.appendChild(auth);
     if (admin.note) value.appendChild(el('p', 'rx-sub', admin.note));
+    // The one thing worth having at the moment the door is shut.
+    if (admin.restart && pill && (pill.kind === 'down' || pill.kind === 'unknown')) {
+      const back = el('p', 'rx-sub');
+      back.appendChild(el('b', null, 'Bring it back: '));
+      value.appendChild(back);
+      value.appendChild(commandChip(admin.restart.command));
+      if (admin.restart.note) value.appendChild(el('p', 'rx-sub', admin.restart.note));
+    }
   }
   return value;
 }
@@ -358,10 +393,12 @@ function localValue(project) {
     value.appendChild(missing('No local server — nothing to run on this Mac.'));
     return value;
   }
+  const hint = localHint(project);
   value.appendChild(lineWith(
     extLink(local.url, local.url),
-    el('span', 'rx-out', isRunnable(project) ? 'Open once it is up' : 'Open'),
+    el('span', 'rx-out', hint.action),
   ));
+  if (hint.note) value.appendChild(el('p', 'rx-sub', hint.note));
   const command = localCommand(project);
   if (command) value.appendChild(commandChip(command));
   if (local.note) value.appendChild(el('p', 'rx-sub', local.note));
@@ -513,10 +550,7 @@ export async function renderProjectDetail(ctx, slug) {
 
   if (project.local) {
     const localCard = el('section', 'card');
-    const eyebrow = el('p', 'eyebrow');
-    eyebrow.appendChild(document.createTextNode('Local services'));
-    if (isRunnable(project)) eyebrow.appendChild(el('span', 'tag t-idle', 'Runnable now'));
-    localCard.appendChild(eyebrow);
+    localCard.appendChild(el('p', 'eyebrow', 'Local services'));
     localCard.appendChild(el('p', null, 'Run/Stop aren\'t wired up yet — copy the command and run it yourself, then use the Local link above.'));
     for (const service of project.local.services) {
       localCard.appendChild(copyableCommand(service, project));

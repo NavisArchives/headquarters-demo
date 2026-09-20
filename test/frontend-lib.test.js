@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import registry from '../projects.json' with { type: 'json' };
 import {
-  merge, summarise, groupOrder, relativeTime, isRunnable, macOnline,
+  merge, summarise, relativeTime, isRunnable, macOnline,
 } from '../src/public/assets/lib.js';
 
 const realisStudio = registry.find((p) => p.slug === 'realis-studio');
@@ -65,16 +65,6 @@ describe('summarise', () => {
 
   it('treats a missing state as contributing nothing', () => {
     expect(summarise([{}])).toEqual({ live: 0, running: 0, pending: 0, attention: 0 });
-  });
-});
-
-describe('groupOrder', () => {
-  it('lists business, client, tool in that order with display titles', () => {
-    expect(groupOrder()).toEqual([
-      { key: 'business', title: 'Businesses' },
-      { key: 'client', title: 'Clients' },
-      { key: 'tool', title: 'Tools' },
-    ]);
   });
 });
 

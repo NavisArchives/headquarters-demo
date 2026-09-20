@@ -20,7 +20,8 @@ const PROBE_METHODS = ['GET', 'HEAD'];
 const LINK_KEYS = ['live', 'admin', 'local', 'tools', 'reference', 'repo'];
 const SIMPLE_LINK_KEYS = ['live', 'reference', 'repo'];
 const SIMPLE_LINK_FIELDS = ['url', 'label'];
-const ADMIN_FIELDS = ['url', 'label', 'how', 'auth', 'local_only', 'note'];
+const ADMIN_FIELDS = ['url', 'label', 'how', 'auth', 'local_only', 'note', 'restart'];
+const RESTART_FIELDS = ['command', 'note'];
 const LOCAL_FIELDS = ['url', 'command', 'service', 'cwd', 'note'];
 const TOOL_FIELDS = ['name', 'url', 'command', 'purpose'];
 const PROBE_FIELDS = ['probe', 'worker', 'url', 'method', 'expect', 'extra'];
@@ -40,13 +41,24 @@ export function urlPort(url) {
   }
 }
 
-/** The path a URL addresses, or null when it does not parse. */
+/** The path a URL addresses, lowercased, or null when it does not parse. */
 function urlPath(url) {
   try {
-    return new URL(url).pathname;
+    return new URL(url).pathname.toLowerCase();
   } catch {
     return null;
   }
+}
+
+/**
+ * True for any path that reaches an API surface: `/api/login`, `/API/login`,
+ * or a bare `/api`. Those endpoints act — publish, upload, save, translate,
+ * revoke — and a probe must never land on one.
+ */
+export function touchesApi(url) {
+  const path = urlPath(url);
+  if (!path) return false;
+  return path.includes('/api/') || path === '/api' || path.endsWith('/api');
 }
 
 function checkKeys(errors, at, value, allowed) {
@@ -75,8 +87,7 @@ function checkUrl(errors, at, value, { https = false, allowInternal = false } = 
 function checkProbeSpec(errors, at, spec, { requireUrl = false } = {}) {
   if (spec.url !== undefined) {
     checkUrl(errors, `${at}.url`, spec.url);
-    const path = urlPath(spec.url);
-    if (path && path.includes('/api/')) {
+    if (touchesApi(spec.url)) {
       errors.push(`${at}.url must not probe an /api/ path — probes read, endpoints act`);
     }
   } else if (requireUrl) {
@@ -142,6 +153,20 @@ function checkLinks(errors, at, project) {
       for (const key of ['label', 'note']) {
         if (admin[key] !== undefined && !isText(admin[key])) {
           errors.push(`${aat}.${key} must be a non-empty string`);
+        }
+      }
+      // What to run when the door is shut. The page shows it only then.
+      if (admin.restart !== undefined) {
+        if (!isObject(admin.restart)) {
+          errors.push(`${aat}.restart must be an object`);
+        } else {
+          checkKeys(errors, `${aat}.restart`, admin.restart, RESTART_FIELDS);
+          if (!isText(admin.restart.command)) {
+            errors.push(`${aat}.restart.command is required — say what brings it back`);
+          }
+          if (admin.restart.note !== undefined && !isText(admin.restart.note)) {
+            errors.push(`${aat}.restart.note must be a non-empty string`);
+          }
         }
       }
     });
@@ -292,6 +317,11 @@ export function validateRegistry(data) {
     }
     if (probe === 'http' && !p.links?.live?.url && !status.url) {
       errors.push(`${at} uses probe "http" but has no links.live.url`);
+    }
+    // With no status.url, links.live.url IS what gets probed, so it carries
+    // the probe rule too.
+    if (probe === 'http' && !status.url && p.links?.live?.url && touchesApi(p.links.live.url)) {
+      errors.push(`${at}.links.live.url is probed, so it must not be an /api/ path`);
     }
     if (probe === 'local' && !p.local) {
       errors.push(`${at} uses probe "local" but has no local block`);

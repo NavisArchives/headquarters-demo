@@ -40,14 +40,8 @@ export function summarise(merged) {
   return summary;
 }
 
-/** The registry's three groups, in display order, with their section titles. */
-export function groupOrder() {
-  return [
-    { key: 'business', title: 'Businesses' },
-    { key: 'client', title: 'Clients' },
-    { key: 'tool', title: 'Tools' },
-  ];
-}
+// The registry's groups live with the screen that renders them:
+// `kindOrder()` in screens/projects.js. There is no "Tools" group.
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
