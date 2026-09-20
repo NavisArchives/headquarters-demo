@@ -10,3 +10,5 @@ modules/leads/.gmail/
 *.log
 __pycache__/
 HQ.app/
+modules/leads/deploy/.hq-secret
+modules/leads/deploy/.wrangler/
