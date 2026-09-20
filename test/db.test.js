@@ -55,7 +55,7 @@ describe('listMissions', () => {
     const db = fakeDb({ all: [] });
     await listMissions(db, { status: 'blocked' });
     expect(db.calls[0].sql).toContain('?');
-    expect(db.calls[0].sql).not.toContain('blocked');
+    expect(db.calls[0].sql).not.toContain("'blocked'");
     expect(db.calls[0].args).toContain('blocked');
   });
 
@@ -157,7 +157,8 @@ describe('updateMission', () => {
   it('ignores fields a caller may not set', async () => {
     const db = fakeDb({ first: row() });
     await updateMission(db, 1, { title: 'new', id: 99, created_at: 'forged' });
-    expect(db.calls[0].sql).not.toContain('created_at');
+    const setClause = db.calls[0].sql.split('WHERE')[0];
+    expect(setClause).not.toContain('created_at');
     expect(db.calls[0].args).not.toContain('forged');
   });
 

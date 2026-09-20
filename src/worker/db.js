@@ -48,6 +48,8 @@ function assertBlockedReason(status, blockedOn) {
   return reason;
 }
 
+const COLUMNS = 'id, title, detail, slug, status, blocked_on, due, position, created_at, updated_at, done_at';
+
 export async function listMissions(db, filter = {}) {
   const where = [];
   const args = [];
@@ -61,7 +63,7 @@ export async function listMissions(db, filter = {}) {
     args.push(filter.slug);
   }
 
-  const sql = 'SELECT * FROM missions'
+  const sql = `SELECT ${COLUMNS} FROM missions`
     + (where.length ? ` WHERE ${where.join(' AND ')}` : '')
     + ' ORDER BY position ASC, id ASC';
 
@@ -71,7 +73,7 @@ export async function listMissions(db, filter = {}) {
 
 export async function getMission(db, id) {
   assertId(id);
-  return db.prepare('SELECT * FROM missions WHERE id = ?').bind(id).first();
+  return db.prepare(`SELECT ${COLUMNS} FROM missions WHERE id = ?`).bind(id).first();
 }
 
 export async function createMission(db, input = {}) {
@@ -83,7 +85,7 @@ export async function createMission(db, input = {}) {
   return db.prepare(
     `INSERT INTO missions (title, detail, slug, status, blocked_on, due, position, created_at, updated_at, done_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     RETURNING *`,
+     RETURNING ${COLUMNS}`,
   ).bind(
     title,
     typeof input.detail === 'string' ? input.detail : '',
@@ -138,7 +140,7 @@ export async function updateMission(db, id, patch = {}) {
   args.push(id);
 
   return db.prepare(
-    `UPDATE missions SET ${sets.join(', ')} WHERE id = ? RETURNING *`,
+    `UPDATE missions SET ${sets.join(', ')} WHERE id = ? RETURNING ${COLUMNS}`,
   ).bind(...args).first();
 }
 
