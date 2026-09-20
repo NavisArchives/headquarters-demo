@@ -89,4 +89,48 @@ describe('worker', () => {
     const response = await worker.fetch(get('/api/status'), makeEnv(), ctx);
     expect(response.headers.get('Cache-Control')).toBe('no-store');
   });
+
+  it('passes the team domain and audience from env, never from the request', async () => {
+    const env = makeEnv();
+    const request = new Request(
+      'https://hq.example.com/?ACCESS_TEAM=evil.cloudflareaccess.com&aud=evil',
+      {
+        headers: {
+          'Cf-Access-Jwt-Assertion': 'token',
+          ACCESS_TEAM: 'evil.cloudflareaccess.com',
+          'X-Access-Team': 'evil.cloudflareaccess.com',
+          'Cf-Access-Team': 'evil.cloudflareaccess.com',
+        },
+      }
+    );
+
+    await worker.fetch(request, env, ctx);
+
+    expect(verifyAccessJwt).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ teamDomain: env.ACCESS_TEAM, aud: env.ACCESS_AUD })
+    );
+    const serializedArgs = JSON.stringify(verifyAccessJwt.mock.calls[0]);
+    expect(serializedArgs).not.toContain('evil');
+  });
+
+  it.each(['/', '/api/status', '/api/projects', '/api/missions', '/p/realis-studio', '/assets/app.js', '/anything-else'])(
+    'refuses %s when Access verification fails',
+    async (path) => {
+      verifyAccessJwt.mockRejectedValue(new AccessError('no token', 'missing'));
+      const response = await worker.fetch(get(path, {}), makeEnv(), ctx);
+      expect(response.status).toBe(403);
+    }
+  );
+
+  it('the rejection body is identical for every failure reason', async () => {
+    const bodies = [];
+    for (const code of ['expired', 'aud', 'signature']) {
+      verifyAccessJwt.mockRejectedValue(new AccessError(`rejected: ${code}`, code));
+      const response = await worker.fetch(get('/', {}), makeEnv(), ctx);
+      bodies.push(await response.text());
+    }
+    expect(bodies[0]).toBe(bodies[1]);
+    expect(bodies[1]).toBe(bodies[2]);
+  });
 });
