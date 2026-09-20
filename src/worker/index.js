@@ -1,10 +1,15 @@
 import registry from '../../projects.json' with { type: 'json' };
-import { verifyAccessJwt, createKeyCache } from '../shared/access-jwt.js';
+import { createKeyCache } from '../shared/access-jwt.js';
+import { authenticate, handleLoginRoutes } from './auth.js';
 import { getStatus } from './status.js';
 import { handleMissions } from './api/missions.js';
 
 const keyCache = createKeyCache();
 const SLUGS = new Set(registry.map((p) => p.slug));
+
+// Every top-level route the single-page app answers to. Each one gets the
+// same shell (index.html) — the app's own router takes it from there.
+const SHELL_PATHS = new Set(['/', '/projects', '/missions', '/leads', '/finance', '/admin']);
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -24,19 +29,16 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    // Nothing is served before this succeeds. Cloudflare Access protects the
-    // hostname; this protects the Worker.
-    let identity;
-    try {
-      identity = await verifyAccessJwt(request.headers.get('Cf-Access-Jwt-Assertion'), {
-        teamDomain: env.ACCESS_TEAM,
-        aud: env.ACCESS_AUD,
-        keyCache,
-      });
-    } catch {
-      // Deliberately uninformative: the reason is for the logs, not the caller.
-      return text('Forbidden', 403);
-    }
+    // /login and /logout, only when the deployment is in password mode.
+    const loginResponse = await handleLoginRoutes(request, env, url);
+    if (loginResponse) return loginResponse;
+
+    // Nothing else is served before this succeeds. Cloudflare Access (or the
+    // password-cookie fallback while Access isn't configured yet) protects
+    // the hostname; this protects the Worker.
+    const auth = await authenticate(request, env, keyCache);
+    if (!auth.ok) return auth.response;
+    const { identity } = auth;
 
     const missions = await handleMissions(request, env, url);
     if (missions) return missions;
@@ -55,7 +57,11 @@ export default {
       return env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
     }
 
-    if (url.pathname === '/' || url.pathname.startsWith('/assets/')) {
+    if (SHELL_PATHS.has(url.pathname)) {
+      return env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
+    }
+
+    if (url.pathname.startsWith('/assets/')) {
       return env.ASSETS.fetch(request);
     }
 

@@ -74,6 +74,14 @@ describe('worker', () => {
     expect(response.status).toBe(200);
   });
 
+  it.each(['/', '/projects', '/missions', '/leads', '/finance', '/admin'])(
+    'serves the app shell for the %s route',
+    async (path) => {
+      const response = await worker.fetch(get(path), makeEnv(), ctx);
+      expect(response.status).toBe(200);
+    }
+  );
+
   it('404s an unknown project slug', async () => {
     const response = await worker.fetch(get('/p/nope'), makeEnv(), ctx);
     expect(response.status).toBe(404);
