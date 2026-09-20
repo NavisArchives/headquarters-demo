@@ -577,19 +577,21 @@ export const VAT_TREATMENTS = Object.freeze({
 /** Seeded into settings.issuer on first read. From invoice 14-R.S.I.002 —
  *  see design addendum 2. Editable later from the Admin screen; not here. */
 const ISSUER_DEFAULTS = Object.freeze({
-  name: 'Realis Agency',
-  address: 'Rue de la Démo 1, 1000 Testville',
-  vat_number: '0000.000.000',
-  company_reg: '0000.000.000',
+  name: "ANDY's ARCHIVES",
+  // Three printed lines; the invoice layout renders it with white-space: pre-line.
+  address: 'Demo Street 1,\nBuilding 1\nDemo District, Testville',
+  tax_id_label: 'Tax ID',
+  vat_number: '0000000000',
+  company_reg: '0000000000',
   phone: '+32 400 00 00 00',
   email: 'owner@example.com',
   payment_name: 'Huizenga Andy',
-  iban: 'BE00 0000 0000 0002',
-  bic: 'KREDBEBB',
+  iban: 'BE00 0000 0000 0001',
+  bic: 'TRWIBEB1XXX',
   payment_terms_days: 30,
 });
 
-/** Reads settings.issuer, seeding it with the addendum-2 constants the first
+/** Reads settings.issuer, seeding it with the values from invoice 5.R.A.L.01 (addendum 4) the first
  *  time anything asks. Every later read returns whatever is stored, so an
  *  edit from the Admin screen (a later task) sticks. */
 export async function getIssuer(db) {
