@@ -46,8 +46,10 @@ try {
   ).bind(nlClient.id, status, vat).run();
   await assert.rejects(badInsert('sent', 'standard'), /CHECK constraint failed/, 'status CHECK not enforced');
   await assert.rejects(badInsert('draft', 'made_up'), /CHECK constraint failed/, 'vat_treatment CHECK not enforced');
-  const seqIndex = await database.prepare("SELECT sql FROM sqlite_master WHERE name = 'invoices_seq_per_year'").first();
-  assert.match(seqIndex?.sql ?? '', /WHERE seq IS NOT NULL/, 'partial unique index invoices_seq_per_year missing after 0005');
+  // 0006 moved the partial unique index off (year, seq) onto seq alone: the
+  // real numbering is one running counter and does not restart in January.
+  const seqIndex = await database.prepare("SELECT sql FROM sqlite_master WHERE name = 'invoices_seq_unique'").first();
+  assert.match(seqIndex?.sql ?? '', /ON invoices\(seq\) WHERE seq IS NOT NULL/, 'partial unique index invoices_seq_unique missing after 0006');
 
   // Changing vat_treatment must recompute vat/total from the stored lines (fixed in 7904dec).
   const rc = await db.createInvoice(database, { client_id: nlClient.id, subject: 'VAT recompute' }); // defaults to reverse_charge
@@ -69,15 +71,21 @@ try {
   await assert.rejects(db.setInvoiceLines(database, invoice.id, [{ description: '', qty: 1, unit_cents: 5 }]));
   assert.equal((await db.getInvoice(database, invoice.id)).lines.length, 2);
   const issued = await db.issueInvoice(database, invoice.id, '2026-09-20');
-  assert.equal(issued.number, '1.R.TEST.26');
+  assert.equal(issued.number, '1.R.TEST.01'); // <seq>.R.<initials>.<that client's NN>
   await assert.rejects(db.issueInvoice(database, invoice.id, '2026-09-20'));
   await assert.rejects(db.deleteDraft(database, invoice.id));
   await db.markSent(database, invoice.id, '2026-09-20');
   assert.equal((await db.financeOverview(database, '2026-11-01')).overdue_cents, 24200);
+  // Payments (0006): a part payment leaves a balance, markPaid clears it.
+  await db.recordPayment(database, invoice.id, { amount_cents: 4200, paid_on: '2026-10-01', label: 'Part' });
+  assert.equal((await db.getInvoice(database, invoice.id)).due_cents, 20000);
+  assert.equal((await db.financeOverview(database, '2026-11-01')).outstanding_cents, 20000);
   await db.markPaid(database, invoice.id, '2026-10-01');
   assert.equal((await db.financeOverview(database, '2026-11-01')).outstanding_cents, 0);
+  assert.equal((await db.financeOverview(database, '2026-11-01')).paid_this_year_cents, 24200);
+  assert.equal((await db.getInvoice(database, invoice.id)).computed_status, 'paid');
   await db.voidInvoice(database, invoice.id, 'Test finished');
   assert.equal((await db.getInvoice(database, invoice.id)).computed_status, 'void');
 
-  console.log(`PASS: ${migrations.length} migrations applied to real D1 (Miniflare), CHECK constraints enforced, VAT recomputed on treatment change, invoice totals, invalid-line rollback, numbering, issue lock, sent, overdue, payment and void lifecycle. No production data used.`);
+  console.log(`PASS: ${migrations.length} migrations applied to real D1 (Miniflare), CHECK constraints enforced, VAT recomputed on treatment change, invoice totals, invalid-line rollback, numbering, issue lock, sent, overdue, part payments and void lifecycle. No production data used.`);
 } finally { await mf.dispose(); }

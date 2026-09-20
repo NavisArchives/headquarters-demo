@@ -5,6 +5,7 @@ import {
   listClients, createClient, updateClient,
   listInvoices, getInvoice, createInvoice, updateInvoice, setInvoiceLines,
   issueInvoice, markSent, markPaid, voidInvoice, deleteDraft,
+  recordPayment, listPayments, createPartInvoice,
   financeOverview, getIssuer,
   ValidationError,
 } from '../src/worker/db.js';
@@ -146,13 +147,28 @@ describe('clients', () => {
 });
 
 describe('createInvoice', () => {
+  /** A draft with no slug of its own first reads its client's project, so
+   *  the INSERT is not always the first statement. */
+  const insert = (db) => db.calls.find((c) => c.sql.includes('INSERT INTO invoices'));
+
   it('needs only a client_id, defaulting vat_treatment to reverse_charge and status to draft', async () => {
     const db = fakeDb({ first: invoiceRow() });
     const inv = await createInvoice(db, { client_id: 5 });
     expect(inv.status).toBe('draft');
     expect(inv.number).toBeNull();
-    expect(db.calls[0].sql).toContain("'draft'");
-    expect(db.calls[0].args).toContain('reverse_charge');
+    expect(insert(db).sql).toContain("'draft'");
+    expect(insert(db).args).toContain('reverse_charge');
+  });
+
+  it("takes its client's project when no slug is given, and nothing when the slug is an explicit null", async () => {
+    const inherits = fakeDb({ first: { slug: 'marc-aubin' } });
+    await createInvoice(inherits, { client_id: 5 });
+    expect(inherits.calls[0].sql).toContain('SELECT slug FROM clients WHERE id = ?');
+    expect(insert(inherits).args).toContain('marc-aubin');
+
+    const detached = fakeDb({ first: invoiceRow() });
+    await createInvoice(detached, { client_id: 5, slug: null });
+    expect(detached.calls.some((c) => c.sql.includes('SELECT slug FROM clients'))).toBe(false);
   });
 
   it('rejects a missing client_id before querying', async () => {
@@ -170,7 +186,7 @@ describe('createInvoice', () => {
   it('a draft has no number, seq or year (bound as NULL, not omitted)', async () => {
     const db = fakeDb({ first: invoiceRow() });
     await createInvoice(db, { client_id: 5 });
-    expect(db.calls[0].sql).toMatch(/VALUES \(NULL, NULL, NULL,/);
+    expect(insert(db).sql).toMatch(/VALUES \(NULL, NULL, NULL,/);
   });
 });
 
@@ -353,8 +369,10 @@ describe('setInvoiceLines — the money rule', () => {
 
   it('refuses a quantity finer than four decimal places rather than silently rounding it', async () => {
     const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'standard' } });
+    // The field names the line, like every other per-line refusal, so the
+    // form can highlight the row that is wrong (review finding O-2).
     await expect(setInvoiceLines(db, 5, [{ description: 'x', qty: 1.23456, unit_cents: 100 }]))
-      .rejects.toMatchObject({ field: 'quantity' });
+      .rejects.toMatchObject({ field: 'lines[0].quantity' });
     expect(db.calls.some((c) => c.sql.includes('INSERT INTO invoice_lines'))).toBe(false);
   });
 
@@ -406,35 +424,51 @@ describe('setInvoiceLines — the money rule', () => {
 });
 
 describe('issueInvoice — numbering', () => {
-  it('allocates the number via a per-year subquery in the same UPDATE, not a prior JS read', async () => {
+  /*
+   * `<seq>.R.<CLIENT INITIALS>.<NN>` — 5.R.A.L.01 (design addendum 4). `seq`
+   * is ONE running counter over every invoice ever issued, not one per year:
+   * the trailing pair is that client's own counter, not a year, and nothing
+   * restarts in January.
+   */
+  it('allocates both counters by subquery in the same UPDATE, not from a prior JS read', async () => {
     const db = fakeDb({
       first: {
-        id: 5, vat_treatment: 'reverse_charge', initials: 'SC', vat_number: 'NL123456789B01',
-        seq: 1, year: 2026, number: '1.R.SC.26', status: 'issued',
+        id: 5, client_id: 5, vat_treatment: 'reverse_charge', initials: 'SC', vat_number: 'NL123456789B01',
+        seq: 6, year: 2026, number: '6.R.SC.01', status: 'issued', total_cents: 0,
       },
     });
     const inv = await issueInvoice(db, 5, '2026-01-15');
 
-    expect(inv.number).toBe('1.R.SC.26');
-    expect(inv.seq).toBe(1);
+    expect(inv.number).toBe('6.R.SC.01');
+    expect(inv.seq).toBe(6);
 
     const update = db.calls.find((c) => c.sql.trim().startsWith('UPDATE invoices'));
-    expect(update.sql).toMatch(/COALESCE\(MAX\(seq\), 0\) \+ 1/);
-    expect(update.sql).toMatch(/WHERE year = \?/);
+    expect(update.sql).toMatch(/COALESCE\(MAX\(seq\), 0\) \+ 1 FROM invoices\)/);
+    expect(update.sql).toMatch(/COUNT\(\*\) \+ 1 FROM invoices WHERE client_id = \? AND number IS NOT NULL/);
     expect(update.sql).toMatch(/WHERE id = \? AND number IS NULL/);
-    // year is bound twice (seq subquery + number's subquery) plus once as a column.
-    expect(update.args.filter((a) => a === 2026)).toHaveLength(3);
+  });
+
+  /** The counter is global now: no `WHERE year = ?` may narrow it, or the
+   *  numbering restarts every January and 5.R.A.L.01 is followed by 1.R.… */
+  it('never scopes the running sequence to a year', async () => {
+    const db = fakeDb({ first: { id: 5, client_id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null } });
+    await issueInvoice(db, 5, '2026-01-15');
+
+    const update = db.calls.find((c) => c.sql.trim().startsWith('UPDATE invoices'));
+    expect(update.sql).not.toMatch(/MAX\(seq\), 0\) \+ 1 FROM invoices WHERE year/);
+    // `year` is still filled — as a column, bound once, counted by nothing.
+    expect(update.args.filter((a) => a === 2026)).toHaveLength(1);
   });
 
   /*
    * The number format is asserted from the SQL itself, never from the fake's
-   * canned RETURNING row. A test that cans `number: '1.R.SC.26'` and asserts
-   * '1.R.SC.26' back only proves the fake works — `1.R.26.SC` would pass it
-   * just as happily. What actually decides the format is the concatenation
-   * `<per-year subquery> || '.R.' || ? || '.' || ?` and which value lands in
-   * which of those two placeholders, so that is what is checked.
+   * canned RETURNING row. A test that cans `number: '6.R.SC.01'` and asserts
+   * '6.R.SC.01' back only proves the fake works — `6.R.01.SC` would pass it
+   * just as happily. What decides the format is the concatenation
+   * `<seq subquery> || '.R.' || ? || '.' || printf('%02d', <client subquery>)`
+   * and which value lands in which placeholder, so that is what is checked.
    */
-  const NUMBER_CONCAT = /number = (\(SELECT COALESCE\(MAX\(seq\), 0\) \+ 1 FROM invoices WHERE year = \?\)) \|\| '\.R\.' \|\| \? \|\| '\.' \|\| \?/;
+  const NUMBER_CONCAT = /number = \(SELECT COALESCE\(MAX\(seq\), 0\) \+ 1 FROM invoices\) \|\| '\.R\.' \|\| \? \|\| '\.' \|\| printf\('%02d', \(SELECT COUNT\(\*\) \+ 1 FROM invoices WHERE client_id = \? AND number IS NOT NULL\)\)/;
 
   /** Where the initials placeholder sits in the bind list: the number of `?`
    *  that precede it in the statement text. */
@@ -449,53 +483,57 @@ describe('issueInvoice — numbering', () => {
     return db.calls.find((c) => c.sql.trim().startsWith('UPDATE invoices'));
   }
 
-  it('builds <seq>.R.<INITIALS>.<YY> in that order: subquery, then initials, then the two-digit year', async () => {
-    const db = fakeDb({ first: { id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null } });
+  it("builds <seq>.R.<INITIALS>.<NN> in that order: sequence, initials, then the client's own counter", async () => {
+    const db = fakeDb({ first: { id: 5, client_id: 7, vat_treatment: 'standard', initials: 'SC', vat_number: null } });
     await issueInvoice(db, 5, '2026-03-01');
 
     const update = issuingUpdate(db);
     // The whole shape in one go — '.R.' before the initials, the initials
-    // before the year. `1.R.26.SC` cannot match this.
+    // before the per-client counter. `6.R.01.SC` cannot match this.
     expect(update.sql).toMatch(NUMBER_CONCAT);
-    // ... and it is still the same in-statement per-year subquery as `seq`.
-    expect(update.sql).toMatch(/seq = \(SELECT COALESCE\(MAX\(seq\), 0\) \+ 1 FROM invoices WHERE year = \?\)/);
+    // ... and `seq` is the same in-statement global subquery.
+    expect(update.sql).toMatch(/seq = \(SELECT COALESCE\(MAX\(seq\), 0\) \+ 1 FROM invoices\)/);
     expect(update.sql).toMatch(/WHERE id = \? AND number IS NULL/);
 
     const at = initialsBindIndex(update.sql);
-    expect(update.args[at]).toBe('SC');       // the <INITIALS> placeholder
-    expect(update.args[at + 1]).toBe('26');   // the <YY> placeholder
+    expect(update.args[at]).toBe('SC');  // the <INITIALS> placeholder
+    expect(update.args[at + 1]).toBe(7); // the client the <NN> subquery counts
   });
 
-  it('binds the two-digit year of the issue date, not the client or a four-digit year', async () => {
-    const db = fakeDb({ first: { id: 9, vat_treatment: 'standard', initials: 'RA', vat_number: null } });
+  it('pads the per-client counter to two digits in SQL, not in JS', async () => {
+    const db = fakeDb({ first: { id: 5, client_id: 7, vat_treatment: 'standard', initials: 'A.L', vat_number: null } });
+    await issueInvoice(db, 5, '2026-03-01');
+    expect(issuingUpdate(db).sql).toContain("printf('%02d'");
+  });
+
+  it('binds the client, never the year, as the per-client counter\'s scope', async () => {
+    const db = fakeDb({ first: { id: 9, client_id: 3, vat_treatment: 'standard', initials: 'RA', vat_number: null } });
     await issueInvoice(db, 9, '2031-07-04');
 
     const update = issuingUpdate(db);
     const at = initialsBindIndex(update.sql);
     expect(update.args[at]).toBe('RA');
-    expect(update.args[at + 1]).toBe('31');
-    expect(update.args[at + 1]).not.toBe('2031');
-    // The year column itself stays four digits; only the printed number is short.
+    expect(update.args[at + 1]).toBe(3);
+    expect(update.args[at + 1]).not.toBe('31'); // the old <YY> is gone
+    // The year column itself is still filled, four digits.
     expect(update.args).toContain(2031);
   });
 
-  it('never computes seq in JS: no SELECT of seq precedes the allocating UPDATE', async () => {
-    const db = fakeDb({ first: { id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null } });
+  it('never computes either counter in JS: no SELECT of seq precedes the allocating UPDATE', async () => {
+    const db = fakeDb({ first: { id: 5, client_id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null } });
     await issueInvoice(db, 5, '2026-01-10');
 
     const update = issuingUpdate(db);
     const before = db.calls.slice(0, db.calls.indexOf(update));
     for (const call of before) expect(call.sql).not.toMatch(/\bMAX\(seq\)|\bseq\b\s*FROM/);
-    // Both the seq and the number read the same year snapshot inside the one
-    // statement: year is bound three times (two subqueries + the column).
-    expect(update.args.filter((a) => a === 2026)).toHaveLength(3);
+    for (const call of before) expect(call.sql).not.toMatch(/COUNT\(\*\)/);
   });
 
   it('sets due_on to issued_on + 30 days', async () => {
     const db = fakeDb({
       first: {
-        id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null,
-        seq: 1, year: 2026, number: '1.R.SC.26', issued_on: '2026-01-15', due_on: '2026-02-14',
+        id: 5, client_id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null,
+        seq: 1, year: 2026, number: '1.R.SC.01', issued_on: '2026-01-15', due_on: '2026-02-14',
       },
     });
     await issueInvoice(db, 5, '2026-01-15');
@@ -505,7 +543,7 @@ describe('issueInvoice — numbering', () => {
 
   it('refuses to issue a reverse_charge invoice when the client has no VAT number', async () => {
     const db = fakeDb({
-      first: { id: 5, vat_treatment: 'reverse_charge', initials: 'SC', vat_number: null },
+      first: { id: 5, client_id: 5, vat_treatment: 'reverse_charge', initials: 'SC', vat_number: null },
     });
     await expect(issueInvoice(db, 5, '2026-01-15')).rejects.toMatchObject({ field: 'vat_number' });
     // Refused before the allocating UPDATE ever runs.
@@ -513,7 +551,12 @@ describe('issueInvoice — numbering', () => {
   });
 
   it('refuses to issue without client initials', async () => {
-    const db = fakeDb({ first: { id: 5, vat_treatment: 'standard', initials: null, vat_number: null } });
+    const db = fakeDb({ first: { id: 5, client_id: 5, vat_treatment: 'standard', initials: null, vat_number: null } });
+    await expect(issueInvoice(db, 5, '2026-01-15')).rejects.toMatchObject({ field: 'initials' });
+  });
+
+  it('refuses to issue when the stored initials are not usable in a number', async () => {
+    const db = fakeDb({ first: { id: 5, client_id: 5, vat_treatment: 'standard', initials: '   ', vat_number: null } });
     await expect(issueInvoice(db, 5, '2026-01-15')).rejects.toMatchObject({ field: 'initials' });
   });
 
@@ -528,7 +571,7 @@ describe('issueInvoice — numbering', () => {
     // needs a call-indexed fake rather than test/db.test.js's static one.
     const calls = [];
     const responses = [
-      { id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null }, // the precheck select
+      { id: 5, client_id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null }, // the precheck select
       null, // the guarded UPDATE ... RETURNING: no row, because it was already issued
     ];
     const db = {
@@ -563,13 +606,28 @@ describe('markSent / markPaid', () => {
     expect(update(db).args).toContain('2026-02-01');
   });
 
-  it('markPaid binds the paid_on date', async () => {
-    const db = fakeDb({ first: issued({ paid_on: '2026-03-01' }) });
-    const inv = await markPaid(db, 5, '2026-03-01');
-    expect(inv.paid_on).toBe('2026-03-01');
-    expect(update(db).sql).toMatch(/paid_on = \?/);
-    expect(update(db).args).toContain('2026-03-01'); // bound, not interpolated
-    expect(update(db).sql).not.toContain('2026-03-01');
+  /** markPaid is now a thin wrapper: "paid in full" is one payment for
+   *  whatever is still due, so money arrives by exactly one path. */
+  it('markPaid records a payment for the whole amount still due, on the given date', async () => {
+    const db = fakeDb({ first: issued({ total_cents: 130000, request_cents: null, paid_cents: 0, due_cents: 130000 }) });
+    await markPaid(db, 5, '2026-03-01');
+
+    const insert = db.calls.find((c) => c.sql.includes('INSERT INTO payments'));
+    expect(insert).toBeTruthy();
+    expect(insert.args).toContain(130000);
+    expect(insert.args).toContain('2026-03-01'); // bound, not interpolated
+    expect(insert.sql).not.toContain('2026-03-01');
+    // No UPDATE writes paid_on directly any more: it is recomputed from the
+    // payments, inside the statement that follows the insert.
+    const paidOnUpdate = db.calls.find((c) => c.sql.includes('SET paid_on'));
+    expect(paidOnUpdate.sql).toMatch(/SELECT CASE WHEN COALESCE\(SUM\(p\.amount_cents\), 0\)/);
+    expect(paidOnUpdate.sql).not.toMatch(/paid_on = \?/);
+  });
+
+  it('markPaid refuses an invoice with nothing left due rather than writing a zero payment', async () => {
+    const db = fakeDb({ first: issued({ total_cents: 170000, request_cents: 170000, paid_cents: 170000, due_cents: 0 }) });
+    await expect(markPaid(db, 5, '2026-03-01')).rejects.toMatchObject({ field: 'status' });
+    expect(db.calls.some((c) => c.sql.includes('INSERT INTO payments'))).toBe(false);
   });
 
   // Previously a silent null — the caller could not tell "that is a draft"
@@ -645,14 +703,22 @@ describe('date validation', () => {
 describe('voidInvoice', () => {
   it('keeps the number: void never clears or reassigns it', async () => {
     const db = fakeDb({
-      first: invoiceRow({ number: '1.R.SC.26', status: 'void', notes: 'Voided: client cancelled the campaign' }),
+      first: invoiceRow({ number: '1.R.SC.01', status: 'issued', notes: 'Voided: client cancelled the campaign' }),
     });
     const inv = await voidInvoice(db, 5, 'client cancelled the campaign');
-    expect(inv.number).toBe('1.R.SC.26');
+    expect(inv.number).toBe('1.R.SC.01');
     const update = db.calls.find((c) => c.sql.trim().startsWith('UPDATE invoices'));
     const setClause = update.sql.split('WHERE')[0];
     expect(setClause).not.toMatch(/\bnumber\s*=/);
     expect(update.sql).toContain("status = 'void'");
+  });
+
+  /** Review finding O-4: voiding a void invoice passed the number guard and
+   *  appended a second "Voided: ..." line to its notes. */
+  it('refuses to void an invoice that is already void', async () => {
+    const db = fakeDb({ first: invoiceRow({ number: '1.R.SC.01', status: 'void' }) });
+    await expect(voidInvoice(db, 5, 'again')).rejects.toMatchObject({ field: 'status' });
+    expect(db.calls).toHaveLength(1); // the guard read only; no UPDATE fired
   });
 
   it('requires a reason', async () => {
@@ -714,11 +780,60 @@ describe('listInvoices / getInvoice — derived status and overdue', () => {
 
   it('a paid invoice is never reported overdue even if due_on has passed', async () => {
     const db = fakeDb({
-      all: [invoiceRow({ number: '1.R.SC.26', status: 'issued', due_on: '2020-01-01', paid_on: '2020-06-01' })],
+      all: [invoiceRow({
+        number: '1.R.SC.01', status: 'issued', due_on: '2020-01-01', paid_on: '2020-06-01',
+        total_cents: 24200, paid_cents: 24200, requested_cents: 24200, due_cents: 0, balance_cents: 0,
+      })],
     });
     const [inv] = await listInvoices(db);
     expect(inv.computed_status).toBe('paid');
     expect(inv.overdue).toBe(false);
+  });
+
+  /** Invoice 5.R.A.L.01: €3000.00 total, €1700.00 asked for, €1700.00 paid.
+   *  The remaining €1300.00 is part 2 — not yet invoiced, so the invoice is
+   *  paid, is not overdue, and owes nothing today. */
+  it('a prepayment whose requested amount is paid reads paid, not overdue, with the rest still to invoice', async () => {
+    const db = fakeDb({
+      all: [invoiceRow({
+        number: '5.R.A.L.01', status: 'issued', kind: 'prepayment',
+        issued_on: '2026-07-09', due_on: '2026-08-08', sent_on: '2026-07-09', paid_on: '2026-07-09',
+        subtotal_cents: 300000, total_cents: 300000, request_cents: 170000,
+        paid_cents: 170000, requested_cents: 170000, due_cents: 0,
+        balance_cents: 130000, not_yet_requested_cents: 130000,
+      })],
+    });
+    const [inv] = await listInvoices(db);
+    expect(inv.computed_status).toBe('paid');
+    expect(inv.overdue).toBe(false);
+    expect(inv.due_cents).toBe(0);
+    expect(inv.balance_cents).toBe(130000);
+    expect(inv.not_yet_requested_cents).toBe(130000);
+  });
+
+  it('an unpaid prepayment is overdue only for what it actually asked for', async () => {
+    const db = fakeDb({
+      all: [invoiceRow({
+        number: '5.R.A.L.01', status: 'issued', kind: 'prepayment',
+        due_on: '2020-01-01', total_cents: 300000, request_cents: 170000,
+        paid_cents: 0, requested_cents: 170000, due_cents: 170000,
+        balance_cents: 300000, not_yet_requested_cents: 130000,
+      })],
+    });
+    const [inv] = await listInvoices(db);
+    expect(inv.overdue).toBe(true);
+    expect(inv.due_cents).toBe(170000); // never the 300000 project total
+  });
+
+  it('reads paid_cents / due_cents / balance_cents from SQL, not from a stored column', async () => {
+    const db = fakeDb({ all: [] });
+    await listInvoices(db);
+    const sql = db.calls[0].sql;
+    expect(sql).toMatch(/SUM\(p\.amount_cents\)[\s\S]*FROM payments p WHERE p\.invoice_id = invoices\.id/);
+    expect(sql).toContain('AS paid_cents');
+    expect(sql).toContain('AS due_cents');
+    expect(sql).toContain('AS balance_cents');
+    expect(sql).toContain('AS not_yet_requested_cents');
   });
 
   it('a void invoice is never overdue regardless of dates', async () => {
@@ -777,10 +892,11 @@ describe('financeOverview', () => {
     });
     const overview = await financeOverview(db, '2026-09-20');
     expect(Object.keys(overview).sort()).toEqual(
-      ['by_client', 'by_month', 'outstanding_cents', 'overdue_cents', 'paid_this_year_cents'].sort(),
+      ['by_client', 'by_month', 'not_yet_requested_cents', 'outstanding_cents', 'overdue_cents', 'paid_this_year_cents'].sort(),
     );
     expect(overview.outstanding_cents).toBe(1000);
     expect(overview.overdue_cents).toBe(1000);
+    expect(overview.not_yet_requested_cents).toBe(1000);
     expect(overview.paid_this_year_cents).toBe(1000);
     expect(overview.by_month).toEqual([{ month: '2026-01', cents: 500 }]);
     expect(overview.by_client).toEqual([{ month: '2026-01', cents: 500 }]);
@@ -849,5 +965,366 @@ describe('0005_finance_constraints.sql', () => {
     const header = sql.slice(0, sql.indexOf('DROP TABLE'));
     expect(header).toMatch(/2026-09-20/);
     expect(header).toMatch(/empty/i);
+  });
+});
+
+/**
+ * Payments (0006). The fact that forced them: invoice 5.R.A.L.01 has a
+ * €3000.00 total, asked for €1700.00, and has been paid €1700.00. `paid_on`
+ * alone can only say "paid" or "not paid", and both are wrong about it.
+ */
+describe('recordPayment', () => {
+  const issued = (over) => invoiceRow({
+    id: 5, number: '5.R.A.L.01', status: 'issued', total_cents: 300000,
+    kind: 'prepayment', request_cents: 170000, requested_cents: 170000,
+    paid_cents: 0, due_cents: 170000, ...over,
+  });
+
+  it('inserts an integer-cent payment with every value bound', async () => {
+    const db = fakeDb({ first: issued() });
+    await recordPayment(db, 5, {
+      amount_cents: 170000,
+      paid_on: '2026-07-09',
+      label: "Prepayment website (50%) €1,300 + Digital marketing €400",
+    });
+
+    const insert = db.calls.find((c) => c.sql.includes('INSERT INTO payments'));
+    expect(insert.args).toEqual([
+      5, 170000, '2026-07-09', "Prepayment website (50%) €1,300 + Digital marketing €400", null,
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    ]);
+    expect(insert.sql).not.toContain('170000');
+  });
+
+  it('refuses an amount above what the invoice asked for, naming the field', async () => {
+    const db = fakeDb({ first: issued({ paid_cents: 170000, due_cents: 0 }) });
+    await expect(recordPayment(db, 5, { amount_cents: 1 }))
+      .rejects.toMatchObject({ field: 'amount_cents' });
+    expect(db.calls.some((c) => c.sql.includes('INSERT INTO payments'))).toBe(false);
+  });
+
+  it('never lets a prepayment be paid beyond its request — the rest is a later invoice', async () => {
+    const db = fakeDb({ first: issued() });
+    // 300000 is the project total; only 170000 was ever asked for here.
+    await expect(recordPayment(db, 5, { amount_cents: 300000 }))
+      .rejects.toMatchObject({ field: 'amount_cents' });
+  });
+
+  it('refuses a non-integer, zero or negative amount before touching the database', async () => {
+    for (const amount of [1.5, 0, -100, '100', null, undefined]) {
+      const db = fakeDb({ first: issued() });
+      await expect(recordPayment(db, 5, { amount_cents: amount }))
+        .rejects.toMatchObject({ field: 'amount_cents' });
+      expect(db.calls).toHaveLength(0);
+    }
+  });
+
+  it('refuses a malformed or impossible date', async () => {
+    await expect(recordPayment(fakeDb({ first: issued() }), 5, { amount_cents: 100, paid_on: '2026-7-9' }))
+      .rejects.toMatchObject({ field: 'paid_on' });
+    await expect(recordPayment(fakeDb({ first: issued() }), 5, { amount_cents: 100, paid_on: '2026-02-30' }))
+      .rejects.toMatchObject({ field: 'paid_on' });
+  });
+
+  it('refuses a draft and a void invoice with a status error, not a silent null', async () => {
+    await expect(recordPayment(fakeDb({ first: issued({ number: null, status: 'draft' }) }), 5, { amount_cents: 100 }))
+      .rejects.toMatchObject({ field: 'status' });
+    await expect(recordPayment(fakeDb({ first: issued({ status: 'void' }) }), 5, { amount_cents: 100 }))
+      .rejects.toMatchObject({ field: 'status' });
+  });
+
+  it('returns null for a missing invoice', async () => {
+    expect(await recordPayment(fakeDb({ first: null }), 999, { amount_cents: 100 })).toBeNull();
+  });
+
+  it('recomputes invoices.paid_on from the payments rather than setting it', async () => {
+    const db = fakeDb({ first: issued() });
+    await recordPayment(db, 5, { amount_cents: 170000, paid_on: '2026-07-09' });
+
+    const sync = db.calls.find((c) => c.sql.includes('SET paid_on'));
+    expect(sync.sql).toMatch(/FROM payments p WHERE p\.invoice_id = invoices\.id/);
+    expect(sync.sql).toMatch(/MAX\(p\.paid_on\)/);
+    // It settles against what was asked for, not the project total.
+    expect(sync.sql).toContain('COALESCE(invoices.request_cents, invoices.total_cents)');
+  });
+
+  it('refuses a label or method that is not text', async () => {
+    await expect(recordPayment(fakeDb({ first: issued() }), 5, { amount_cents: 100, label: 42 }))
+      .rejects.toMatchObject({ field: 'label' });
+    await expect(recordPayment(fakeDb({ first: issued() }), 5, { amount_cents: 100, method: { via: 'wise' } }))
+      .rejects.toMatchObject({ field: 'method' });
+  });
+});
+
+describe('listPayments', () => {
+  it('returns the invoice payments oldest first', async () => {
+    const db = fakeDb({
+      first: { id: 5 },
+      all: [{ id: 1, invoice_id: 5, amount_cents: 170000, paid_on: '2026-07-09', label: '', method: null, created_at: 'x' }],
+    });
+    const payments = await listPayments(db, 5);
+    expect(payments).toHaveLength(1);
+    expect(db.calls[1].sql).toMatch(/ORDER BY paid_on ASC, id ASC/);
+    expect(db.calls[1].args).toEqual([5]);
+  });
+
+  // `[]` means "issued, nothing paid yet"; `null` means "no such invoice".
+  it('answers null — not [] — for a missing invoice', async () => {
+    const db = fakeDb({ first: null });
+    expect(await listPayments(db, 999)).toBeNull();
+    expect(db.calls).toHaveLength(1);
+  });
+});
+
+describe('prepayment invoices (kind / request_cents)', () => {
+  const insertInvoice = (db) => db.calls.find((c) => c.sql.includes('INSERT INTO invoices'));
+
+  it('createInvoice defaults to kind invoice with no request_cents', async () => {
+    const db = fakeDb({ first: invoiceRow() });
+    await createInvoice(db, { client_id: 5 });
+    expect(insertInvoice(db).args).toContain('invoice');
+    expect(insertInvoice(db).sql).toContain('kind, request_cents');
+  });
+
+  it('accepts a prepayment with the amount asked for now', async () => {
+    const db = fakeDb({ first: invoiceRow({ kind: 'prepayment', request_cents: 170000 }) });
+    const inv = await createInvoice(db, { client_id: 5, kind: 'prepayment', request_cents: 170000 });
+    expect(inv.kind).toBe('prepayment');
+    expect(insertInvoice(db).args).toContain(170000);
+  });
+
+  it('refuses an unknown kind', async () => {
+    await expect(createInvoice(fakeDb(), { client_id: 5, kind: 'quote' }))
+      .rejects.toMatchObject({ field: 'kind' });
+  });
+
+  // request_cents says "this asks for less than the total", which is exactly
+  // what a prepayment is; on an ordinary invoice it is a contradiction.
+  it('refuses request_cents on an ordinary invoice', async () => {
+    await expect(createInvoice(fakeDb(), { client_id: 5, request_cents: 170000 }))
+      .rejects.toMatchObject({ field: 'request_cents' });
+  });
+
+  it('refuses a request_cents that is not whole cents above zero', async () => {
+    for (const amount of [0, -1, 1700.5]) {
+      await expect(createInvoice(fakeDb(), { client_id: 5, kind: 'prepayment', request_cents: amount }))
+        .rejects.toMatchObject({ field: 'request_cents' });
+    }
+  });
+
+  it('updateInvoice clears request_cents when a draft goes back to an ordinary invoice', async () => {
+    const db = fakeDb({ first: { id: 5, number: null, kind: 'prepayment', request_cents: 170000 } });
+    await updateInvoice(db, 5, { kind: 'invoice' });
+    const update = db.calls.find((c) => c.sql.startsWith('UPDATE invoices SET'));
+    expect(update.sql).toContain('request_cents = NULL');
+  });
+});
+
+describe('createPartInvoice — part 2 of a prepayment', () => {
+  const parent = (over = {}) => invoiceRow({
+    id: 1, number: '5.R.A.L.01', status: 'issued', kind: 'prepayment',
+    subject: 'Visual creation package - Prepayment',
+    subtotal_cents: 300000, total_cents: 300000, request_cents: 170000,
+    requested_cents: 170000, children_cents: 0, not_yet_requested_cents: 130000,
+    ...over,
+  });
+
+  /** The static fake answers every `.first()` with the same row, and this
+   *  path reads a parent (issued) and then writes a draft (not issued), so it
+   *  needs a call-indexed fake — same shape as the one in the numbering
+   *  tests. Anything past the listed responses answers null. */
+  function sequencedDb(responses) {
+    const calls = [];
+    return {
+      calls,
+      prepare(sql) {
+        const call = { sql, args: [] };
+        calls.push(call);
+        const index = calls.length - 1;
+        const stmt = {
+          bind(...args) { call.args = args; return stmt; },
+          async all() { return { results: Array.isArray(responses[index]) ? responses[index] : [] }; },
+          async first() { return Array.isArray(responses[index]) ? null : (responses[index] ?? null); },
+          async run() { return { success: true, meta: { last_row_id: 1, changes: 1 } }; },
+        };
+        return stmt;
+      },
+    };
+  }
+
+  /** parent read, sibling list, the INSERT, then setInvoiceLines' own guard. */
+  const partCalls = (over = {}) => [
+    parent(over), [], invoiceRow({ id: 2, number: null, parent_id: 1 }),
+    { id: 2, number: null, vat_treatment: 'reverse_charge' },
+  ];
+
+  it('drafts a new invoice for what has not been invoiced yet, pointing at its parent', async () => {
+    const db = sequencedDb(partCalls());
+    await createPartInvoice(db, 1);
+
+    const insert = db.calls.find((c) => c.sql.includes('INSERT INTO invoices'));
+    expect(insert.args).toContain('Visual creation package - Prepayment - Part 2');
+    expect(insert.args).toContain(1); // parent_id, bound
+    const line = db.calls.find((c) => c.sql.includes('INSERT INTO invoice_lines'));
+    expect(line.args).toContain('Balance of Visual creation package - Prepayment');
+    expect(line.args).toContain(130000);
+  });
+
+  it('refuses when nothing is left to invoice', async () => {
+    const db = fakeDb({ first: parent({ not_yet_requested_cents: 0 }), all: [] });
+    await expect(createPartInvoice(db, 1)).rejects.toMatchObject({ field: 'request_cents' });
+    expect(db.calls.some((c) => c.sql.includes('INSERT INTO invoices'))).toBe(false);
+  });
+
+  it('refuses an ordinary invoice, a draft and a void one', async () => {
+    await expect(createPartInvoice(fakeDb({ first: parent({ kind: 'invoice' }) }), 1))
+      .rejects.toMatchObject({ field: 'kind' });
+    await expect(createPartInvoice(fakeDb({ first: parent({ number: null, status: 'draft' }) }), 1))
+      .rejects.toMatchObject({ field: 'status' });
+    await expect(createPartInvoice(fakeDb({ first: parent({ status: 'void' }) }), 1))
+      .rejects.toMatchObject({ field: 'status' });
+  });
+
+  it('returns null for a missing invoice', async () => {
+    expect(await createPartInvoice(fakeDb({ first: null }), 999)).toBeNull();
+  });
+
+  /** The child's total stops being "not yet invoiced" on the parent only once
+   *  the child is issued — a draft is not an invoice anyone has been sent. */
+  it('counts only issued children against the parent figure', async () => {
+    const db = sequencedDb(partCalls());
+    await createPartInvoice(db, 1);
+    const read = db.calls[0];
+    expect(read.sql).toMatch(/FROM invoices ch\s+WHERE ch\.parent_id = invoices\.id AND ch\.number IS NOT NULL AND ch\.status != 'void'/);
+  });
+});
+
+describe('client initials', () => {
+  it('accepts the real shapes: A.L, SC, S.A', async () => {
+    for (const initials of ['A.L', 'SC', 'S.A']) {
+      const db = fakeDb({ first: clientRow({ initials }) });
+      await createClient(db, { name: 'X', initials });
+      expect(db.calls[0].args).toContain(initials);
+    }
+  });
+
+  // They are stitched into `number`, which is on a legal document forever.
+  it('refuses initials that cannot go in an invoice number', async () => {
+    for (const initials of ['', '   ', 'TOO LONG', 'A/L', 'ABCDEFG', '123', '...']) {
+      const value = initials.trim() === '' ? 'x' : initials; // '' is "not given", tested below
+      if (value === 'x') continue;
+      await expect(createClient(fakeDb(), { name: 'X', initials }))
+        .rejects.toMatchObject({ field: 'initials' });
+    }
+  });
+
+  it('treats blank initials as none rather than as a number fragment', async () => {
+    const db = fakeDb({ first: clientRow({ initials: null }) });
+    await createClient(db, { name: 'X', initials: '   ' });
+    expect(db.calls[0].args).toContain(null);
+  });
+
+  it('validates them on update too', async () => {
+    await expect(updateClient(fakeDb(), 5, { initials: 'WAY TOO LONG' }))
+      .rejects.toMatchObject({ field: 'initials' });
+  });
+});
+
+/**
+ * Review finding O-3: `requireTextOrNull` answered `null` for an explicit
+ * `null`, which then reached SQLite as a NOT NULL constraint failure — a 500
+ * where the round's whole intent was a 400 naming the field.
+ */
+describe('NOT NULL text columns refuse an explicit null by name', () => {
+  it('invoices.subject / currency / notes', async () => {
+    for (const field of ['subject', 'currency', 'notes']) {
+      const db = fakeDb({ first: { id: 5, number: null, kind: 'invoice', request_cents: null } });
+      await expect(updateInvoice(db, 5, { [field]: null })).rejects.toMatchObject({ field });
+      expect(db.calls.some((c) => c.sql.startsWith('UPDATE invoices SET'))).toBe(false);
+    }
+  });
+
+  it('clients.country', async () => {
+    await expect(updateClient(fakeDb(), 5, { country: null })).rejects.toMatchObject({ field: 'country' });
+  });
+
+  it('but an optional column still takes one', async () => {
+    const db = fakeDb({ first: { id: 5, number: null, kind: 'invoice', request_cents: null } });
+    await updateInvoice(db, 5, { po_number: null });
+    expect(db.calls.find((c) => c.sql.startsWith('UPDATE invoices SET')).args).toContain(null);
+  });
+});
+
+describe('financeOverview — every figure comes from the payments', () => {
+  it('outstanding and overdue count what was asked for, minus what was paid', async () => {
+    const db = fakeDb({ first: { cents: 0 }, all: [] });
+    await financeOverview(db, '2026-09-20');
+
+    const outstanding = db.calls[0];
+    expect(outstanding.sql).toContain('COALESCE(invoices.request_cents, invoices.total_cents)');
+    expect(outstanding.sql).toMatch(/FROM payments p WHERE p\.invoice_id = invoices\.id/);
+    expect(outstanding.sql).not.toMatch(/paid_on IS NULL/); // no all-or-nothing column any more
+  });
+
+  it('paid this year sums the payments by their own date, not the invoice total', async () => {
+    const db = fakeDb({ first: { cents: 0 }, all: [] });
+    await financeOverview(db, '2026-09-20');
+
+    const paid = db.calls.find((c) => c.sql.includes('substr(p.paid_on, 1, 4)'));
+    expect(paid.sql).toMatch(/SUM\(p\.amount_cents\)/);
+    expect(paid.sql).toMatch(/JOIN invoices i ON i\.id = p\.invoice_id/);
+    expect(paid.sql).toMatch(/i\.status != 'void'/); // a void invoice's money is not revenue
+    expect(paid.args).toContain('2026');
+  });
+
+  it('reports what has not been invoiced yet separately, and only for prepayments', async () => {
+    const db = fakeDb({ first: { cents: 0 }, all: [] });
+    await financeOverview(db, '2026-09-20');
+
+    const notYet = db.calls.find((c) => c.sql.includes("kind = 'prepayment'"));
+    expect(notYet).toBeTruthy();
+    expect(notYet.sql).toMatch(/MAX\(invoices\.total_cents - COALESCE/);
+  });
+
+  it('by_client owes what its invoices asked for and were not paid', async () => {
+    const db = fakeDb({ first: { cents: 0 }, all: [] });
+    await financeOverview(db, '2026-09-20');
+
+    const byClient = db.calls.find((c) => c.sql.includes('AS outstanding_cents'));
+    expect(byClient.sql).toContain('COALESCE(i.request_cents, i.total_cents)');
+    expect(byClient.sql).toMatch(/FROM payments p WHERE p\.invoice_id = i\.id/);
+  });
+});
+
+/**
+ * 0006 is additive: by the time it runs, `clients`, `invoices` and
+ * `invoice_lines` hold the real running invoice, so unlike 0005 it may not
+ * drop a finance table.
+ */
+describe('0006_payments.sql', () => {
+  const sql = readFileSync(new URL('../migrations/0006_payments.sql', import.meta.url), 'utf8');
+
+  it('never drops a finance table — the tables are no longer empty', () => {
+    expect(sql).not.toMatch(/DROP TABLE/i);
+  });
+
+  it('creates payments with a positive-cents CHECK and a cascade from invoices', () => {
+    expect(sql).toMatch(/CREATE TABLE IF NOT EXISTS payments/);
+    expect(sql).toMatch(/amount_cents INTEGER NOT NULL CHECK \(amount_cents > 0\)/);
+    expect(sql).toMatch(/invoice_id\s+INTEGER NOT NULL REFERENCES invoices\(id\) ON DELETE CASCADE/);
+    expect(sql).toMatch(/CREATE INDEX IF NOT EXISTS payments_by_invoice ON payments\(invoice_id, paid_on\)/);
+  });
+
+  it('adds kind, request_cents and parent_id to invoices', () => {
+    expect(sql).toMatch(/ALTER TABLE invoices ADD COLUMN kind TEXT NOT NULL DEFAULT 'invoice' CHECK \(kind IN \('invoice','prepayment'\)\)/);
+    expect(sql).toMatch(/ALTER TABLE invoices ADD COLUMN request_cents INTEGER/);
+    expect(sql).toMatch(/ALTER TABLE invoices ADD COLUMN parent_id INTEGER REFERENCES invoices\(id\)/);
+  });
+
+  // The real numbering does not restart in January: 5.R.A.L.01 is followed by
+  // 6.R.…, so the counter may not be unique per year only.
+  it('moves the unique sequence off (year, seq) onto seq alone', () => {
+    expect(sql).toMatch(/DROP INDEX IF EXISTS invoices_seq_per_year/);
+    expect(sql).toMatch(/CREATE UNIQUE INDEX IF NOT EXISTS invoices_seq_unique ON invoices\(seq\) WHERE seq IS NOT NULL/);
   });
 });

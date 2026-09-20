@@ -9,12 +9,61 @@ async function body(request) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new db.ValidationError('Expected an object', 'body');
   return value;
 }
-const result = (key, value, status = 200) => value ? json({ [key]: value }, status) : json({ error: 'Not found or action unavailable' }, 404);
+const result = (key, value, status = 200) => (value ? json({ [key]: value }, status) : json({ error: 'Not found or action unavailable' }, 404));
 
-export async function handleFinance(request, env, url) {
+/** An id is a positive decimal integer, nothing else. `\d+` also matched `0`
+ *  and `007`, which are not ids any row ever has: they reached the database
+ *  as a lookup that could only miss, or (for `0`) as an id `assertId` refuses,
+ *  which is a 400 where the honest answer is 404. */
+const ID = '([1-9]\\d*)';
+const CLIENT_PATH = new RegExp(`^/api/finance/clients/${ID}$`);
+const INVOICE_PATH = new RegExp(`^/api/finance/invoices/${ID}(?:/(lines|issue|sent|paid|void|part|payments))?$`);
+const PROJECT_PATH = /^\/api\/finance\/projects\/([^/]+)$/;
+
+/** An invoice belongs to a project by `slug` — the registry's slug, the same
+ *  one the project page uses. The registry is the app's own deploy-time
+ *  artifact, not data, so it is handed in from index.js rather than imported
+ *  here: the name is attached to each invoice on the way out, never stored,
+ *  and a slug that is not in the registry is refused on the way in.
+ *
+ *  `projects` omitted (a direct call, a test) means no registry is available:
+ *  nothing is decorated and no slug is refused. */
+function projectHelpers(projects) {
+  const names = new Map((projects ?? []).map((p) => [p.slug, p.name]));
+  return {
+    known: (slug) => (projects ? names.has(slug) : true),
+    decorate(invoice) {
+      if (!invoice || typeof invoice !== 'object') return invoice;
+      return { ...invoice, project_name: invoice.slug ? (names.get(invoice.slug) ?? null) : null };
+    },
+    /** Refuses a slug no project has, before it is written to a row that the
+     *  project page would then never find. */
+    check(input) {
+      if (!projects || !input || typeof input !== 'object') return input;
+      if (typeof input.slug === 'string' && input.slug && !names.has(input.slug)) {
+        throw new db.ValidationError('slug must be a project in the registry', 'slug');
+      }
+      return input;
+    },
+  };
+}
+
+export async function handleFinance(request, env, url, projects) {
   const path = url.pathname;
   if (!path.startsWith('/api/finance/')) return null;
   const method = request.method;
+  const client = path.match(CLIENT_PATH);
+  const item = path.match(INVOICE_PATH);
+  const project = path.match(PROJECT_PATH);
+  const { known, decorate, check } = projectHelpers(projects);
+  const invoiceResult = (value, status) => result('invoice', value && decorate(value), status);
+  // A path this router knows, asked with a method it does not support, is 405;
+  // anything else under /api/finance/ is 404. They are different answers and
+  // the screen tells them apart.
+  const knownPath = path === '/api/finance/overview' || path === '/api/finance/issuer'
+    || path === '/api/finance/clients' || path === '/api/finance/invoices'
+    || !!client || !!item || !!project;
+
   try {
     if (path === '/api/finance/overview' && method === 'GET') return json(await db.financeOverview(env.DB));
     if (path === '/api/finance/issuer') {
@@ -30,38 +79,55 @@ export async function handleFinance(request, env, url) {
     }
     if (path === '/api/finance/clients') {
       if (method === 'GET') return json({ clients: await db.listClients(env.DB) });
-      if (method === 'POST') return result('client', await db.createClient(env.DB, await body(request)), 201);
+      if (method === 'POST') return result('client', await db.createClient(env.DB, check(await body(request))), 201);
     }
-    const client = path.match(/^\/api\/finance\/clients\/(\d+)$/);
-    if (client && method === 'PATCH') return result('client', await db.updateClient(env.DB, Number(client[1]), await body(request)));
+    if (client && method === 'PATCH') return result('client', await db.updateClient(env.DB, Number(client[1]), check(await body(request))));
+    if (project && method === 'GET') {
+      // An unknown slug is not a project, so there is nothing to answer with
+      // — the same 404 /api/projects/<slug>/meta gives.
+      if (!known(project[1])) return json({ error: 'No such project' }, 404);
+      const money = await db.financeProject(env.DB, project[1]);
+      return json({ ...money, invoices: money.invoices.map(decorate) });
+    }
     if (path === '/api/finance/invoices') {
-      if (method === 'GET') return json({ invoices: await db.listInvoices(env.DB, Object.fromEntries(url.searchParams)) });
-      if (method === 'POST') return result('invoice', await db.createInvoice(env.DB, await body(request)), 201);
+      if (method === 'GET') {
+        const invoices = await db.listInvoices(env.DB, Object.fromEntries(url.searchParams));
+        return json({ invoices: invoices.map(decorate) });
+      }
+      if (method === 'POST') return invoiceResult(await db.createInvoice(env.DB, check(await body(request))), 201);
     }
-    const item = path.match(/^\/api\/finance\/invoices\/(\d+)(?:\/(lines|issue|sent|paid|void))?$/);
     if (item) {
       const id = Number(item[1]);
       const action = item[2];
-      if (!action && method === 'GET') return result('invoice', await db.getInvoice(env.DB, id));
-      if (!action && method === 'PATCH') return result('invoice', await db.updateInvoice(env.DB, id, await body(request)));
+      if (!action && method === 'GET') return invoiceResult(await db.getInvoice(env.DB, id));
+      if (!action && method === 'PATCH') return invoiceResult(await db.updateInvoice(env.DB, id, check(await body(request))));
       if (!action && method === 'DELETE') return result('deleted', await db.deleteDraft(env.DB, id));
-      if (action === 'lines' && method === 'PUT') return result('invoice', await db.setInvoiceLines(env.DB, id, (await body(request)).lines));
+      if (action === 'lines' && method === 'PUT') return invoiceResult(await db.setInvoiceLines(env.DB, id, (await body(request)).lines));
+      if (action === 'payments' && method === 'GET') return result('payments', await db.listPayments(env.DB, id));
+      if (action === 'payments' && method === 'POST') {
+        const payment = await db.recordPayment(env.DB, id, await body(request));
+        if (!payment) return result('payment', null);
+        return json({ payment, invoice: decorate(await db.getInvoice(env.DB, id)) }, 201);
+      }
       if (method === 'POST' && action) {
         const input = await body(request);
         if (action === 'issue') {
           const invoice = await db.getInvoice(env.DB, id);
           if (!invoice) return result('invoice', null);
           if (!invoice.lines.length) throw new db.ValidationError('Add invoice lines before issuing', 'lines');
-          return result('invoice', await db.issueInvoice(env.DB, id));
+          return invoiceResult(await db.issueInvoice(env.DB, id));
         }
-        if (action === 'sent') return result('invoice', await db.markSent(env.DB, id));
-        if (action === 'paid') return result('invoice', await db.markPaid(env.DB, id));
-        if (action === 'void') return result('invoice', await db.voidInvoice(env.DB, id, input.reason));
+        if (action === 'sent') return invoiceResult(await db.markSent(env.DB, id));
+        if (action === 'paid') return invoiceResult(await db.markPaid(env.DB, id));
+        if (action === 'void') return invoiceResult(await db.voidInvoice(env.DB, id, input.reason));
+        if (action === 'part') return invoiceResult(await db.createPartInvoice(env.DB, id), 201);
       }
     }
-    return json({ error: 'Method or route not available' }, 405);
+    return json({ error: knownPath ? 'Method or route not available' : 'Not found' }, knownPath ? 405 : 404);
   } catch (error) {
     if (error instanceof db.ValidationError) return json({ error: error.message, field: error.field }, 400);
+    // The D1 error text can name columns, constraints and values; it goes to
+    // the log, never into a response body.
     console.error('finance api:', error);
     return json({ error: 'Finance could not be saved or loaded' }, 500);
   }

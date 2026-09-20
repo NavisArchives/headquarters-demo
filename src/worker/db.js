@@ -554,10 +554,18 @@ export async function setSetting(db, key, value) {
  * client can be billed for 2.5 hours). Every cents figure — unit_cents,
  * amount_cents, subtotal/vat/total_cents — is always Number.isInteger.
  *
- * Invoice numbers (`<n>.R.<INITIALS>.<YY>`) are allocated at issue, inside
- * the single UPDATE that flips a draft to issued, via a correlated subquery
- * over invoices for that year — so two concurrent issues cannot collide and
- * the sequence is never computed in JS from a prior read.
+ * Invoice numbers (`<seq>.R.<CLIENT INITIALS>.<NN>`, e.g. 5.R.A.L.01) are
+ * allocated at issue, inside the single UPDATE that flips a draft to issued,
+ * via correlated subqueries — so two concurrent issues cannot collide and
+ * neither counter is ever computed in JS from a prior read. `seq` is one
+ * unbroken global counter (it does NOT restart per year); `NN` counts that
+ * client's invoices. The trailing pair is not a year — design addendum 4.
+ *
+ * What has been paid is never a boolean: it is the `payments` rows (0006).
+ * `paid_cents`/`balance_cents` are derived in SQL on every read, an invoice
+ * is settled when its payments cover its total, and `invoices.paid_on` is
+ * kept only as the date the last payment settled it — recomputed from the
+ * payments, never set on its own.
  * ---------------------------------------------------------------------- */
 
 /** Treatment -> rate and the mention it requires on the printed invoice.
@@ -574,8 +582,9 @@ export const VAT_TREATMENTS = Object.freeze({
   export: Object.freeze({ rate: 0, mention: 'Export outside the EU' }),
 });
 
-/** Seeded into settings.issuer on first read. From invoice 14-R.S.I.002 —
- *  see design addendum 2. Editable later from the Admin screen; not here. */
+/** Seeded into settings.issuer on first read. Verbatim from invoice
+ *  5.R.A.L.01 — see design addendum 4, which replaces addendum 2's issuer.
+ *  Editable later from the Admin screen; not here. */
 const ISSUER_DEFAULTS = Object.freeze({
   name: "ANDY's ARCHIVES",
   // Three printed lines; the invoice layout renders it with white-space: pre-line.
@@ -635,6 +644,32 @@ function requireTextOrNull(value, field) {
   return value;
 }
 
+/** The same, for a NOT NULL text column. `requireTextOrNull` answers null for
+ *  an explicit null, which then reaches SQLite as a constraint failure — a 500
+ *  where naming the field is a 400. `invoices.subject/currency/notes` and
+ *  `clients.country` are NOT NULL, so they come through here instead. */
+function requireText(value, field) {
+  if (typeof value !== 'string') throw new ValidationError(`${field} must be text`, field);
+  return value;
+}
+
+/** The letters printed in an invoice number: `A.L`, `SC`, `S.A`. Kept to
+ *  letters and dots and to six characters because they are stitched into
+ *  `number` — anything else makes an unparseable invoice number, and a number
+ *  is on a legal document forever. */
+const INITIALS_RE = /^(?=.*[A-Za-z])[A-Za-z.]{1,6}$/;
+
+function requireInitialsOrNull(value, field = 'initials') {
+  const text = requireTextOrNull(value, field);
+  if (text === null) return null;
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  if (!INITIALS_RE.test(trimmed)) {
+    throw new ValidationError(`${field} must be 1-6 characters, letters and dots only`, field);
+  }
+  return trimmed;
+}
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Dates are stored and compared as text: '2026-9-5' binds happily and then
@@ -684,7 +719,7 @@ export async function createClient(db, input = {}) {
      RETURNING ${CLIENT_COLUMNS}`,
   ).bind(
     name,
-    requireTextOrNull(input.initials, 'initials'),
+    requireInitialsOrNull(input.initials),
     requireTextOrNull(input.slug, 'slug'),
     requireTextOrNull(input.email, 'email'),
     requireTextOrNull(input.address, 'address'),
@@ -704,6 +739,10 @@ export async function updateClient(db, id, patch = {}) {
   for (const field of CLIENT_WRITABLE) {
     if (patch[field] === undefined) continue;
     if (field === 'name') { sets.push('name = ?'); args.push(requireString(patch.name, 'name')); continue; }
+    if (field === 'initials') { sets.push('initials = ?'); args.push(requireInitialsOrNull(patch.initials)); continue; }
+    // country is NOT NULL: an explicit null is refused by name rather than
+    // handed to SQLite as a constraint failure.
+    if (field === 'country') { sets.push('country = ?'); args.push(requireText(patch.country, 'country')); continue; }
     sets.push(`${field} = ?`);
     args.push(requireTextOrNull(patch[field], field));
   }
@@ -721,36 +760,112 @@ export async function updateClient(db, id, patch = {}) {
 const INVOICE_COLUMNS = [
   'id', 'number', 'seq', 'year', 'client_id', 'slug', 'subject', 'po_number', 'status',
   'issued_on', 'due_on', 'sent_on', 'paid_on', 'currency', 'vat_treatment',
-  'subtotal_cents', 'vat_cents', 'total_cents', 'notes', 'created_at', 'updated_at',
+  'subtotal_cents', 'vat_cents', 'total_cents', 'kind', 'request_cents', 'parent_id',
+  'notes', 'created_at', 'updated_at',
 ].join(', ');
 
-const INVOICE_WRITABLE = Object.freeze(['client_id', 'slug', 'subject', 'po_number', 'vat_treatment', 'currency', 'notes']);
+const INVOICE_WRITABLE = Object.freeze([
+  'client_id', 'slug', 'subject', 'po_number', 'vat_treatment', 'currency',
+  'kind', 'request_cents', 'notes',
+]);
+
+const INVOICE_KINDS = Object.freeze(['invoice', 'prepayment']);
 
 const LINE_COLUMNS = 'id, invoice_id, description, quantity, unit_cents, amount_cents, no_charge, position';
 
-/** draft (no number) -> issued -> sent (has sent_on) -> paid (has paid_on);
- *  void overrides all of it. Never stored — computed here, at read time,
- *  every time, so it can never go stale. */
+const PAYMENT_COLUMNS = 'id, invoice_id, amount_cents, paid_on, label, method, created_at';
+
+/** What has been paid against an invoice, in SQL, from the payments rows.
+ *  Every read derives it; nothing stores it, so it can never disagree with
+ *  the payments. `table` is the name or alias the enclosing statement gives
+ *  `invoices` — it is never caller data, only a literal from this module. */
+const paidCentsSql = (table = 'invoices') =>
+  `(SELECT COALESCE(SUM(p.amount_cents), 0) FROM payments p WHERE p.invoice_id = ${table}.id)`;
+
+/** What this invoice ASKS FOR — the whole total, or a prepayment's
+ *  `request_cents`. The difference is the whole point of `kind`: on
+ *  5.R.A.L.01 the total is €3000.00 but only €1700.00 was ever asked for, so
+ *  only €1700.00 could ever be owed or overdue on it. */
+const requestedCentsSql = (table = 'invoices') =>
+  `COALESCE(${table}.request_cents, ${table}.total_cents)`;
+
+/** Still owed NOW: what was asked for, minus what was paid. Never negative in
+ *  practice — recordPayment refuses a payment above it. */
+const dueCentsSql = (table = 'invoices') =>
+  `(${requestedCentsSql(table)} - ${paidCentsSql(table)})`;
+
+/** Totals of this invoice's issued children (a part-2 invoice points back at
+ *  its parent). Money that has moved onto another document is no longer
+ *  waiting to be invoiced here. */
+const issuedChildrenCentsSql = (table = 'invoices') =>
+  `(SELECT COALESCE(SUM(ch.total_cents), 0) FROM invoices ch
+     WHERE ch.parent_id = ${table}.id AND ch.number IS NOT NULL AND ch.status != 'void')`;
+
+/** The part of a prepayment's project that has not been asked for on any
+ *  invoice yet — €1300.00 (part 2) on 5.R.A.L.01, and 0 the moment part 2 is
+ *  issued. Reported on its own; never counted as outstanding or overdue. */
+const notYetRequestedCentsSql = (table = 'invoices') =>
+  `MAX(${table}.total_cents - ${requestedCentsSql(table)} - ${issuedChildrenCentsSql(table)}, 0)`;
+
+/** An invoice is settled when its payments cover what it asked for — never
+ *  when a flag says so. The `> 0` keeps a €0 invoice with no payments out. */
+const settledSql = (table = 'invoices') =>
+  `(${paidCentsSql(table)} >= ${requestedCentsSql(table)} AND ${paidCentsSql(table)} > 0)`;
+
+/** The read projection: every stored column plus the derived money figures.
+ *  Not usable in RETURNING — SQLite forbids subqueries there — so mutations
+ *  go through `withBalance` instead.
+ *
+ *  `due_cents` is what the client owes on this invoice today; `balance_cents`
+ *  is what is left of the whole project on it (they differ only on a
+ *  prepayment, where the rest is a later invoice, not a debt). */
+const INVOICE_READ_COLUMNS = [
+  INVOICE_COLUMNS,
+  `${paidCentsSql()} AS paid_cents`,
+  `${requestedCentsSql()} AS requested_cents`,
+  `${dueCentsSql()} AS due_cents`,
+  `total_cents - ${paidCentsSql()} AS balance_cents`,
+  `${notYetRequestedCentsSql()} AS not_yet_requested_cents`,
+].join(', ');
+
+/** draft (no number) -> issued -> sent (has sent_on) -> paid (payments cover
+ *  the total); void overrides all of it. Never stored — computed here, at read
+ *  time, every time, so it can never go stale. */
 function withComputedStatus(row, day) {
+  const paidCents = Number(row.paid_cents ?? 0);
+  const requestedCents = Number(row.requested_cents ?? row.request_cents ?? row.total_cents);
+  const dueCents = Number(row.due_cents ?? (requestedCents - paidCents));
+  const balanceCents = Number(row.balance_cents ?? (row.total_cents - paidCents));
+  const settled = paidCents > 0 && dueCents <= 0;
+
   let computedStatus = 'void';
   if (row.status !== 'void') {
     if (!row.number) computedStatus = 'draft';
-    else if (row.paid_on) computedStatus = 'paid';
+    else if (settled) computedStatus = 'paid';
     else if (row.sent_on) computedStatus = 'sent';
     else computedStatus = 'issued';
   }
 
   const overdue = row.status !== 'void'
-    && !!row.due_on && row.due_on < day && !row.paid_on;
+    && !!row.due_on && row.due_on < day && !settled;
 
-  return { ...row, computed_status: computedStatus, overdue };
+  return {
+    ...row,
+    paid_cents: paidCents,
+    requested_cents: requestedCents,
+    due_cents: dueCents,
+    balance_cents: balanceCents,
+    not_yet_requested_cents: Number(row.not_yet_requested_cents ?? Math.max(row.total_cents - requestedCents, 0)),
+    computed_status: computedStatus,
+    overdue,
+  };
 }
 
 const INVOICE_STATUS_FILTERS = Object.freeze({
   draft: 'number IS NULL',
-  issued: "number IS NOT NULL AND sent_on IS NULL AND status != 'void'",
-  sent: "sent_on IS NOT NULL AND paid_on IS NULL AND status != 'void'",
-  paid: "paid_on IS NOT NULL AND status != 'void'",
+  issued: `number IS NOT NULL AND sent_on IS NULL AND status != 'void' AND NOT ${settledSql()}`,
+  sent: `sent_on IS NOT NULL AND status != 'void' AND NOT ${settledSql()}`,
+  paid: `status != 'void' AND ${settledSql()}`,
   void: "status = 'void'",
 });
 
@@ -760,11 +875,15 @@ export async function listInvoices(db, filter = {}) {
 
   if (filter.client_id !== undefined) { where.push('client_id = ?'); args.push(requireInt(filter.client_id, 'client_id')); }
   if (filter.year !== undefined) { where.push('year = ?'); args.push(requireInt(filter.year, 'year')); }
+  // The project an invoice belongs to: the same slug the registry and the
+  // project page use, so "the website I am making" and "the invoice for it"
+  // are one thing in two places.
+  if (filter.slug !== undefined) { where.push('slug = ?'); args.push(requireString(filter.slug, 'slug')); }
 
   const day = todayDate();
   if (filter.status !== undefined) {
     if (filter.status === 'overdue') {
-      where.push('due_on IS NOT NULL AND due_on < ? AND paid_on IS NULL AND status != \'void\'');
+      where.push(`number IS NOT NULL AND due_on IS NOT NULL AND due_on < ? AND status != 'void' AND NOT ${settledSql()}`);
       args.push(day);
     } else if (INVOICE_STATUS_FILTERS[filter.status]) {
       where.push(INVOICE_STATUS_FILTERS[filter.status]);
@@ -774,7 +893,7 @@ export async function listInvoices(db, filter = {}) {
     }
   }
 
-  const sql = `SELECT ${INVOICE_COLUMNS} FROM invoices`
+  const sql = `SELECT ${INVOICE_READ_COLUMNS} FROM invoices`
     + (where.length ? ` WHERE ${where.join(' AND ')}` : '')
     + ' ORDER BY id DESC';
 
@@ -785,37 +904,98 @@ export async function listInvoices(db, filter = {}) {
 export async function getInvoice(db, id) {
   assertId(id);
 
-  const invoice = await db.prepare(`SELECT ${INVOICE_COLUMNS} FROM invoices WHERE id = ?`).bind(id).first();
+  const invoice = await db.prepare(`SELECT ${INVOICE_READ_COLUMNS} FROM invoices WHERE id = ?`).bind(id).first();
   if (!invoice) return null;
 
   const client = await db.prepare(`SELECT ${CLIENT_COLUMNS} FROM clients WHERE id = ?`).bind(invoice.client_id).first();
   const { results: lines } = await db.prepare(
     `SELECT ${LINE_COLUMNS} FROM invoice_lines WHERE invoice_id = ? ORDER BY position ASC, id ASC`,
   ).bind(id).all();
+  const { results: payments } = await db.prepare(
+    `SELECT ${PAYMENT_COLUMNS} FROM payments WHERE invoice_id = ? ORDER BY paid_on ASC, id ASC`,
+  ).bind(id).all();
 
-  return { ...withComputedStatus(invoice, todayDate()), client: client ?? null, lines: lines ?? [] };
+  return {
+    ...withComputedStatus(invoice, todayDate()),
+    client: client ?? null,
+    lines: lines ?? [],
+    payments: payments ?? [],
+  };
+}
+
+/** A mutation returns its row through `UPDATE ... RETURNING`, where SQLite
+ *  allows no subquery, so the two derived figures are fetched by one extra
+ *  bound SELECT rather than left off some responses and not others. */
+async function withBalance(db, row) {
+  if (!row) return row;
+  const paid = await db.prepare(
+    'SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM payments WHERE invoice_id = ?',
+  ).bind(row.id).first();
+  const paidCents = Number(paid?.cents ?? 0);
+  const requestedCents = row.request_cents ?? row.total_cents;
+  return {
+    ...row,
+    paid_cents: paidCents,
+    requested_cents: requestedCents,
+    due_cents: requestedCents - paidCents,
+    balance_cents: row.total_cents - paidCents,
+  };
+}
+
+/** 'invoice' (asks for the whole total) or 'prepayment' (asks for part of a
+ *  project now — `request_cents`). Matches the CHECK in 0006. */
+function assertKind(value) {
+  if (!INVOICE_KINDS.includes(value)) {
+    throw new ValidationError(`kind must be one of ${INVOICE_KINDS.join(', ')}`, 'kind');
+  }
+  return value;
+}
+
+/** The amount asked for now. NULL means the whole total, which is what an
+ *  ordinary invoice always asks for — so a number here only makes sense on a
+ *  prepayment, and the pair is checked together rather than each alone. */
+function assertRequestCents(value, kind) {
+  if (value === null || value === undefined) return null;
+  assertCents(value, 'request_cents');
+  if (value <= 0) throw new ValidationError('request_cents must be more than zero', 'request_cents');
+  if (kind !== 'prepayment') {
+    throw new ValidationError("request_cents is only for kind 'prepayment'", 'request_cents');
+  }
+  return value;
 }
 
 export async function createInvoice(db, input = {}) {
   const clientId = requireInt(input.client_id, 'client_id');
   const vatTreatment = assertVatTreatment(input.vat_treatment ?? 'reverse_charge');
+  const kind = assertKind(input.kind ?? 'invoice');
+  const requestCents = assertRequestCents(input.request_cents, kind);
   const at = nowIso();
+
+  // A draft belongs to its client's project unless it is told otherwise. An
+  // explicit null still means "no project" — only an omitted slug inherits.
+  let slug = requireTextOrNull(input.slug, 'slug');
+  if (input.slug === undefined) {
+    const client = await db.prepare('SELECT slug FROM clients WHERE id = ?').bind(clientId).first();
+    slug = client?.slug ?? null;
+  }
 
   return db.prepare(
     `INSERT INTO invoices (
        number, seq, year, client_id, slug, subject, po_number, status,
        issued_on, due_on, sent_on, paid_on, currency, vat_treatment,
-       subtotal_cents, vat_cents, total_cents, notes, created_at, updated_at
+       subtotal_cents, vat_cents, total_cents, kind, request_cents, notes, created_at, updated_at
      )
-     VALUES (NULL, NULL, NULL, ?, ?, ?, ?, 'draft', NULL, NULL, NULL, NULL, ?, ?, 0, 0, 0, ?, ?, ?)
+     VALUES (NULL, NULL, NULL, ?, ?, ?, ?, 'draft', NULL, NULL, NULL, NULL, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?)
      RETURNING ${INVOICE_COLUMNS}`,
   ).bind(
     clientId,
-    requireTextOrNull(input.slug, 'slug'),
+    slug,
     typeof input.subject === 'string' ? input.subject : '',
     requireTextOrNull(input.po_number, 'po_number'),
     typeof input.currency === 'string' && input.currency ? input.currency : 'EUR',
     vatTreatment,
+    kind,
+    requestCents,
     typeof input.notes === 'string' ? input.notes : '',
     at,
     at,
@@ -835,19 +1015,35 @@ export async function createInvoice(db, input = {}) {
 export async function updateInvoice(db, id, patch = {}) {
   assertId(id);
 
-  const current = await db.prepare('SELECT id, number FROM invoices WHERE id = ?').bind(id).first();
+  const current = await db.prepare('SELECT id, number, kind, request_cents FROM invoices WHERE id = ?').bind(id).first();
   if (!current) return null;
   if (current.number !== null) throw new ValidationError('only a draft invoice can be edited', 'status');
 
   const sets = [];
   const args = [];
+  const kind = patch.kind === undefined ? current.kind : assertKind(patch.kind);
 
   for (const field of INVOICE_WRITABLE) {
     if (patch[field] === undefined) continue;
     if (field === 'client_id') { sets.push('client_id = ?'); args.push(requireInt(patch.client_id, 'client_id')); continue; }
     if (field === 'vat_treatment') { sets.push('vat_treatment = ?'); args.push(assertVatTreatment(patch.vat_treatment)); continue; }
+    if (field === 'kind') { sets.push('kind = ?'); args.push(kind); continue; }
+    if (field === 'request_cents') { sets.push('request_cents = ?'); args.push(assertRequestCents(patch.request_cents, kind)); continue; }
+    // NOT NULL in 0003/0005: an explicit null is refused by name here rather
+    // than reaching SQLite as a constraint failure.
+    if (field === 'subject' || field === 'currency' || field === 'notes') {
+      sets.push(`${field} = ?`);
+      args.push(requireText(patch[field], field));
+      continue;
+    }
     sets.push(`${field} = ?`);
     args.push(requireTextOrNull(patch[field], field));
+  }
+
+  // Going back to an ordinary invoice drops the amount only a prepayment can
+  // carry, so the pair can never be left contradicting itself.
+  if (kind === 'invoice' && patch.request_cents === undefined && current.request_cents !== null) {
+    sets.push('request_cents = NULL');
   }
 
   if (!sets.length) throw new ValidationError('nothing to update', 'patch');
@@ -865,9 +1061,9 @@ export async function updateInvoice(db, id, patch = {}) {
   args.push(nowIso());
   args.push(id);
 
-  return db.prepare(
+  return withBalance(db, await db.prepare(
     `UPDATE invoices SET ${sets.join(', ')} WHERE id = ? RETURNING ${INVOICE_COLUMNS}`,
-  ).bind(...args).first();
+  ).bind(...args).first());
 }
 
 /** Exact half-up division of non-negative integers, in BigInt.
@@ -886,7 +1082,7 @@ function quantityDecimals(qty, index) {
   if (/e/i.test(text)) {
     throw new ValidationError(
       `lines[${index}].quantity must have at most ${QTY_MAX_DECIMALS} decimal places`,
-      'quantity',
+      `lines[${index}].quantity`,
     );
   }
   const dot = text.indexOf('.');
@@ -894,7 +1090,7 @@ function quantityDecimals(qty, index) {
   if (decimals > QTY_MAX_DECIMALS) {
     throw new ValidationError(
       `lines[${index}].quantity must have at most ${QTY_MAX_DECIMALS} decimal places`,
-      'quantity',
+      `lines[${index}].quantity`,
     );
   }
   return decimals;
@@ -993,20 +1189,36 @@ export async function setInvoiceLines(db, id, lines = []) {
      WHERE id = ? RETURNING ${INVOICE_COLUMNS}`,
   ).bind(totals.subtotal_cents, totals.vat_cents, totals.total_cents, at, id).first();
 
-  return { ...updated, lines: clean.map((l, i) => ({ ...l, invoice_id: id, position: i })) };
+  return {
+    ...await withBalance(db, updated),
+    lines: clean.map((l, i) => ({ ...l, invoice_id: id, position: i })),
+  };
 }
 
-/** Allocates `<n>.R.<INITIALS>.<YY>` and flips a draft to issued, all inside
- *  one UPDATE: `seq` and `number` are both computed by a correlated subquery
- *  over invoices for that year (COALESCE(MAX(seq), 0) + 1), guarded by
- *  `WHERE number IS NULL` so two concurrent issues cannot collide and a
- *  second issue attempt affects no row instead of reissuing. */
+/** Allocates `<seq>.R.<CLIENT INITIALS>.<NN>` — 5.R.A.L.01, then 6.R.A.L.02
+ *  for the same client and 6.R.SC.01 for a new one — and flips a draft to
+ *  issued, all inside one UPDATE.
+ *
+ *  `seq` is ONE running counter over every invoice ever issued
+ *  (COALESCE(MAX(seq), 0) + 1, no year in it): the real numbering does not
+ *  restart in January, which is why 0006 moves the unique index off
+ *  (year, seq) onto seq alone. `year` is still filled, as the year the
+ *  invoice was issued, but nothing counts within it.
+ *
+ *  `NN` is that client's invoice count + 1, zero-padded to two digits by
+ *  SQLite's printf, from a subquery over this client's numbered invoices —
+ *  void ones included, because a number is never reused.
+ *
+ *  Both counters are subqueries inside the same statement, never a prior read
+ *  in JS, and the statement is guarded by `WHERE number IS NULL`: two
+ *  concurrent issues cannot collide, and a second attempt affects no row
+ *  instead of reissuing under a new number. */
 export async function issueInvoice(db, id, on) {
   assertId(id);
   if (on !== undefined && on !== null) requireDate(on, 'on');
 
   const current = await db.prepare(
-    `SELECT i.id, i.vat_treatment, c.initials, c.vat_number
+    `SELECT i.id, i.client_id, i.vat_treatment, c.initials, c.vat_number
      FROM invoices i JOIN clients c ON c.id = i.client_id
      WHERE i.id = ?`,
   ).bind(id).first();
@@ -1016,24 +1228,24 @@ export async function issueInvoice(db, id, on) {
     throw new ValidationError("reverse_charge requires the client's VAT number", 'vat_number');
   }
 
-  const initials = typeof current.initials === 'string' ? current.initials.trim() : '';
+  const initials = requireInitialsOrNull(current.initials);
   if (!initials) throw new ValidationError('the client needs initials before an invoice can be issued', 'initials');
 
   const issuedOn = on ?? todayDate();
   const year = Number(issuedOn.slice(0, 4));
-  const yy = String(year % 100).padStart(2, '0');
   const dueOn = addDays(issuedOn, 30);
   const at = nowIso();
 
-  // Bound twice: once for `seq`, once inside the `number` it is stitched into.
-  // Both read the same WHERE year = ? snapshot within this one statement.
-  const nextSeq = '(SELECT COALESCE(MAX(seq), 0) + 1 FROM invoices WHERE year = ?)';
+  // Written twice: once for the `seq` column, once inside the `number` it is
+  // stitched into. Both read the same snapshot within this one statement.
+  const nextSeq = '(SELECT COALESCE(MAX(seq), 0) + 1 FROM invoices)';
+  const nextForClient = "(SELECT COUNT(*) + 1 FROM invoices WHERE client_id = ? AND number IS NOT NULL)";
 
   const updated = await db.prepare(
     `UPDATE invoices
      SET seq = ${nextSeq},
          year = ?,
-         number = ${nextSeq} || '.R.' || ? || '.' || ?,
+         number = ${nextSeq} || '.R.' || ? || '.' || printf('%02d', ${nextForClient}),
          status = 'issued',
          issued_on = ?,
          due_on = ?,
@@ -1041,11 +1253,11 @@ export async function issueInvoice(db, id, on) {
      WHERE id = ? AND number IS NULL
      RETURNING ${INVOICE_COLUMNS}`,
   ).bind(
-    year, year, year, initials, yy, issuedOn, dueOn, at, id,
+    year, initials, current.client_id, issuedOn, dueOn, at, id,
   ).first();
 
   if (!updated) throw new ValidationError('invoice is already issued', 'status');
-  return updated;
+  return withBalance(db, updated);
 }
 
 /** Reads the row the three transitions below all guard on. `null` means no
@@ -1053,6 +1265,28 @@ export async function issueInvoice(db, id, on) {
  *  so a refusal is never mistaken for a missing invoice. */
 async function invoiceGuardRow(db, id) {
   return db.prepare('SELECT id, number, status FROM invoices WHERE id = ?').bind(id).first();
+}
+
+/** The same guard row plus what is still owed, for everything that touches
+ *  money. The balance is derived from the payments in the same statement, so
+ *  it cannot be read from a stale column. */
+async function invoiceBalanceRow(db, id) {
+  const row = await db.prepare(
+    `SELECT id, number, status, kind, total_cents, request_cents,
+            ${paidCentsSql()} AS paid_cents, ${requestedCentsSql()} AS requested_cents,
+            ${dueCentsSql()} AS due_cents
+     FROM invoices WHERE id = ?`,
+  ).bind(id).first();
+  if (!row) return null;
+  const paidCents = Number(row.paid_cents ?? 0);
+  const requestedCents = Number(row.requested_cents ?? row.total_cents);
+  return {
+    ...row,
+    paid_cents: paidCents,
+    requested_cents: requestedCents,
+    due_cents: Number(row.due_cents ?? (requestedCents - paidCents)),
+    balance_cents: row.total_cents - paidCents,
+  };
 }
 
 /** A draft has no number to send, and a void invoice is not owed — both were
@@ -1070,30 +1304,113 @@ export async function markSent(db, id, on) {
   const at = nowIso();
   const sentOn = on ?? todayDate();
 
-  return db.prepare(
+  return withBalance(db, await db.prepare(
     `UPDATE invoices SET sent_on = ?, updated_at = ?
      WHERE id = ? AND number IS NOT NULL AND status != 'void'
      RETURNING ${INVOICE_COLUMNS}`,
-  ).bind(sentOn, at, id).first();
+  ).bind(sentOn, at, id).first());
 }
 
+/* --- Payments ------------------------------------------------------------ *
+ * Invoice 5.R.A.L.01 is why this exists: €3000.00 total, €1700.00 already
+ * paid, €1300.00 still owed. `paid_on` alone could only say "paid" or "not
+ * paid", which of that invoice is simply false. A payment is a row; what is
+ * paid and what is owed are derived from those rows everywhere.
+ * ------------------------------------------------------------------------- */
+
+/** Records one payment against an issued invoice. Integer cents, more than
+ *  zero, never more than what is still owed — an overpayment is a real event
+ *  but not one this module invents a shape for, so it is refused by name
+ *  rather than quietly stored. The date is validated like every other date
+ *  here; omitted, it is today.
+ *
+ *  `invoices.paid_on` is then recomputed from the payments in one statement:
+ *  the date the invoice became settled, or NULL while it is not. It is a
+ *  cache of the payments, never an independent fact. */
+export async function recordPayment(db, invoiceId, input = {}) {
+  assertId(invoiceId);
+
+  const amountCents = input?.amount_cents;
+  assertCents(amountCents, 'amount_cents');
+  if (amountCents <= 0) throw new ValidationError('amount_cents must be more than zero', 'amount_cents');
+
+  const paidOn = input.paid_on === undefined || input.paid_on === null
+    ? todayDate()
+    : requireDate(input.paid_on, 'paid_on');
+  const label = input.label === undefined || input.label === null ? '' : requireText(input.label, 'label');
+  const method = requireTextOrNull(input.method, 'method');
+
+  const current = await invoiceBalanceRow(db, invoiceId);
+  if (!current) return null;
+  if (current.number === null) throw new ValidationError('only an issued invoice can take a payment', 'status');
+  if (current.status === 'void') throw new ValidationError('a void invoice cannot take a payment', 'status');
+  // Against what this invoice ASKED for, not its project total: the rest of a
+  // prepayment's project is a later invoice, and paying it here would make
+  // that invoice look already settled.
+  if (current.due_cents <= 0) throw new ValidationError('this invoice is already settled', 'amount_cents');
+  if (amountCents > current.due_cents) {
+    throw new ValidationError(
+      `amount_cents must be at most the ${current.due_cents} cents still due on this invoice`,
+      'amount_cents',
+    );
+  }
+
+  const at = nowIso();
+  const payment = await db.prepare(
+    `INSERT INTO payments (invoice_id, amount_cents, paid_on, label, method, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     RETURNING ${PAYMENT_COLUMNS}`,
+  ).bind(invoiceId, amountCents, paidOn, label, method, at).first();
+
+  await db.prepare(
+    `UPDATE invoices
+     SET paid_on = (
+           SELECT CASE WHEN COALESCE(SUM(p.amount_cents), 0) >= COALESCE(invoices.request_cents, invoices.total_cents)
+                       THEN MAX(p.paid_on) END
+           FROM payments p WHERE p.invoice_id = invoices.id
+         ),
+         updated_at = ?
+     WHERE id = ?`,
+  ).bind(at, invoiceId).run();
+
+  return payment;
+}
+
+/** Every payment against one invoice, oldest first. `null` — not `[]` — when
+ *  there is no such invoice, so "nothing paid yet" and "no such invoice" stay
+ *  different answers. */
+export async function listPayments(db, invoiceId) {
+  assertId(invoiceId);
+
+  const invoice = await db.prepare('SELECT id FROM invoices WHERE id = ?').bind(invoiceId).first();
+  if (!invoice) return null;
+
+  const { results } = await db.prepare(
+    `SELECT ${PAYMENT_COLUMNS} FROM payments WHERE invoice_id = ? ORDER BY paid_on ASC, id ASC`,
+  ).bind(invoiceId).all();
+  return results ?? [];
+}
+
+/** "Paid in full" is now one payment for whatever is left, not a flag: a
+ *  thin wrapper over recordPayment so there is exactly one path that money
+ *  can arrive by. Returns the invoice, with its payments. */
 export async function markPaid(db, id, on) {
   assertId(id);
   if (on !== undefined && on !== null) requireDate(on, 'on');
 
-  const current = await invoiceGuardRow(db, id);
+  const current = await invoiceBalanceRow(db, id);
   if (!current) return null;
   if (current.number === null) throw new ValidationError('only an issued invoice can be marked paid', 'status');
   if (current.status === 'void') throw new ValidationError('a void invoice cannot be marked paid', 'status');
+  if (current.due_cents <= 0) throw new ValidationError('this invoice is already settled', 'status');
 
-  const at = nowIso();
-  const paidOn = on ?? todayDate();
+  await recordPayment(db, id, {
+    amount_cents: current.due_cents,
+    paid_on: on ?? todayDate(),
+    label: 'Paid in full',
+  });
 
-  return db.prepare(
-    `UPDATE invoices SET paid_on = ?, updated_at = ?
-     WHERE id = ? AND number IS NOT NULL AND status != 'void'
-     RETURNING ${INVOICE_COLUMNS}`,
-  ).bind(paidOn, at, id).first();
+  return getInvoice(db, id);
 }
 
 /** Never deletes, never clears `number` — a cancelled invoice is voided,
@@ -1110,15 +1427,83 @@ export async function voidInvoice(db, id, reason) {
   if (current.number === null) {
     throw new ValidationError('only an issued invoice can be voided; delete a draft instead', 'status');
   }
+  // Voiding twice passed the guard above and appended a second "Voided: ..."
+  // line to the notes of an invoice that was already void.
+  if (current.status === 'void') throw new ValidationError('this invoice is already void', 'status');
 
   const at = nowIso();
 
-  return db.prepare(
+  return withBalance(db, await db.prepare(
     `UPDATE invoices
      SET status = 'void', notes = TRIM(notes || CHAR(10) || 'Voided: ' || ?), updated_at = ?
-     WHERE id = ? AND number IS NOT NULL
+     WHERE id = ? AND number IS NOT NULL AND status != 'void'
      RETURNING ${INVOICE_COLUMNS}`,
-  ).bind(reasonText, at, id).first();
+  ).bind(reasonText, at, id).first());
+}
+
+/** Part 2: the rest of a prepayment's project, as its own draft invoice
+ *  pointing back at the invoice that asked for part 1.
+ *
+ *  It is a new document, not an edit — the prepayment is issued and issued
+ *  invoices do not change — and it is what makes the parent's "not yet
+ *  invoiced" figure go to zero once it is issued. The amount is the project
+ *  total minus what has already been asked for, on this invoice and on any
+ *  earlier issued child. */
+export async function createPartInvoice(db, parentId) {
+  assertId(parentId);
+
+  const parent = await db.prepare(
+    `SELECT ${INVOICE_COLUMNS}, ${requestedCentsSql()} AS requested_cents,
+            ${issuedChildrenCentsSql()} AS children_cents,
+            ${notYetRequestedCentsSql()} AS not_yet_requested_cents
+     FROM invoices WHERE id = ?`,
+  ).bind(parentId).first();
+  if (!parent) return null;
+
+  if (parent.number === null) throw new ValidationError('only an issued invoice can be continued', 'status');
+  if (parent.status === 'void') throw new ValidationError('a void invoice cannot be continued', 'status');
+  if (parent.kind !== 'prepayment') {
+    throw new ValidationError('only a prepayment invoice has a part left to invoice', 'kind');
+  }
+
+  const remaining = Number(parent.not_yet_requested_cents ?? 0);
+  if (remaining <= 0) throw new ValidationError('nothing is left to invoice on this project', 'request_cents');
+
+  const { results: siblings } = await db.prepare(
+    'SELECT id FROM invoices WHERE parent_id = ?',
+  ).bind(parentId).all();
+  const part = (siblings ?? []).length + 2;
+
+  const subject = parent.subject || 'Project';
+  const at = nowIso();
+
+  const draft = await db.prepare(
+    `INSERT INTO invoices (
+       number, seq, year, client_id, slug, subject, po_number, status,
+       issued_on, due_on, sent_on, paid_on, currency, vat_treatment,
+       subtotal_cents, vat_cents, total_cents, kind, request_cents, parent_id,
+       notes, created_at, updated_at
+     )
+     VALUES (NULL, NULL, NULL, ?, ?, ?, ?, 'draft', NULL, NULL, NULL, NULL, ?, ?, 0, 0, 0, 'invoice', NULL, ?, ?, ?, ?)
+     RETURNING ${INVOICE_COLUMNS}`,
+  ).bind(
+    parent.client_id,
+    parent.slug,
+    `${subject} - Part ${part}`,
+    parent.po_number,
+    parent.currency,
+    parent.vat_treatment,
+    parentId,
+    `Part ${part} of ${subject}. Part 1 (${parent.number}) asked for ${parent.requested_cents} cents of a ${parent.total_cents} cent project.`,
+    at,
+    at,
+  ).first();
+
+  await setInvoiceLines(db, draft.id, [
+    { description: `Balance of ${subject}`, qty: 1, unit_cents: remaining },
+  ]);
+
+  return getInvoice(db, draft.id);
 }
 
 /** Drafts only — an issued invoice's number must never disappear. */
@@ -1133,28 +1518,42 @@ export async function deleteDraft(db, id) {
   return (result?.meta?.changes ?? 0) > 0;
 }
 
-/** `{ outstanding_cents, overdue_cents, paid_this_year_cents, by_month[], by_client[] }`.
- *  `overdue_cents` is computed from `due_on` against `today` every time —
- *  there is no stored overdue column to go stale. */
+/** `{ outstanding_cents, overdue_cents, not_yet_requested_cents,
+ *  paid_this_year_cents, by_month[], by_client[] }`.
+ *
+ *  Every figure is derived, from the payments and from `due_on` against
+ *  `today` — there is no stored outstanding, overdue or paid column to go
+ *  stale.
+ *
+ *  Outstanding and overdue count what has been ASKED FOR and not paid. The
+ *  rest of a prepayment's project is not a debt the client has run up; it is
+ *  work not yet invoiced, and it is reported separately as
+ *  `not_yet_requested_cents` so it is visible without being owed. */
 export async function financeOverview(db, today) {
   if (today !== undefined && today !== null) requireDate(today, 'today');
   const day = today ?? todayDate();
   const year = day.slice(0, 4);
 
   const outstanding = await db.prepare(
-    `SELECT COALESCE(SUM(total_cents), 0) AS cents FROM invoices
-     WHERE number IS NOT NULL AND paid_on IS NULL AND status != 'void'`,
+    `SELECT COALESCE(SUM(${dueCentsSql()}), 0) AS cents FROM invoices
+     WHERE number IS NOT NULL AND status != 'void' AND ${dueCentsSql()} > 0`,
   ).bind().first();
 
   const overdue = await db.prepare(
-    `SELECT COALESCE(SUM(total_cents), 0) AS cents FROM invoices
-     WHERE number IS NOT NULL AND paid_on IS NULL AND status != 'void'
+    `SELECT COALESCE(SUM(${dueCentsSql()}), 0) AS cents FROM invoices
+     WHERE number IS NOT NULL AND status != 'void' AND ${dueCentsSql()} > 0
        AND due_on IS NOT NULL AND due_on < ?`,
   ).bind(day).first();
 
+  const notYetRequested = await db.prepare(
+    `SELECT COALESCE(SUM(${notYetRequestedCentsSql()}), 0) AS cents FROM invoices
+     WHERE number IS NOT NULL AND status != 'void' AND kind = 'prepayment'`,
+  ).bind().first();
+
   const paidThisYear = await db.prepare(
-    `SELECT COALESCE(SUM(total_cents), 0) AS cents FROM invoices
-     WHERE paid_on IS NOT NULL AND status != 'void' AND substr(paid_on, 1, 4) = ?`,
+    `SELECT COALESCE(SUM(p.amount_cents), 0) AS cents
+     FROM payments p JOIN invoices i ON i.id = p.invoice_id
+     WHERE i.status != 'void' AND substr(p.paid_on, 1, 4) = ?`,
   ).bind(year).first();
 
   const { results: byMonth } = await db.prepare(
@@ -1165,18 +1564,64 @@ export async function financeOverview(db, today) {
   ).bind(year).all();
 
   const { results: byClient } = await db.prepare(
-    `SELECT c.id AS client_id, c.name AS name, COALESCE(SUM(i.total_cents), 0) AS outstanding_cents
+    `SELECT c.id AS client_id, c.name AS name, COALESCE(SUM(${dueCentsSql('i')}), 0) AS outstanding_cents
      FROM clients c JOIN invoices i ON i.client_id = c.id
-     WHERE i.number IS NOT NULL AND i.paid_on IS NULL AND i.status != 'void'
+     WHERE i.number IS NOT NULL AND i.status != 'void' AND ${dueCentsSql('i')} > 0
      GROUP BY c.id, c.name ORDER BY outstanding_cents DESC`,
   ).bind().all();
 
   return {
     outstanding_cents: outstanding?.cents ?? 0,
     overdue_cents: overdue?.cents ?? 0,
+    not_yet_requested_cents: notYetRequested?.cents ?? 0,
     paid_this_year_cents: paidThisYear?.cents ?? 0,
     by_month: byMonth ?? [],
     by_client: byClient ?? [],
+  };
+}
+
+/** The money picture of ONE project: its client, its invoices (each with
+ *  what was asked, paid and owed) and the totals across them.
+ *
+ *  `invoiced_cents` counts only invoices with no parent. A part-2 invoice
+ *  bills a slice of its parent's project total, so adding both would invoice
+ *  the same work twice — the parent already carries the whole figure.
+ *
+ *  The slug is the registry's, and the caller checks it against the registry
+ *  before asking; here it is only ever a bound value. */
+export async function financeProject(db, slug) {
+  const projectSlug = requireString(slug, 'slug');
+  const day = todayDate();
+
+  const client = await db.prepare(
+    `SELECT ${CLIENT_COLUMNS} FROM clients WHERE slug = ? ORDER BY id ASC LIMIT 1`,
+  ).bind(projectSlug).first();
+
+  const { results } = await db.prepare(
+    `SELECT ${INVOICE_READ_COLUMNS} FROM invoices WHERE slug = ? ORDER BY id DESC`,
+  ).bind(projectSlug).all();
+  const invoices = (results ?? []).map((row) => withComputedStatus(row, day));
+
+  const totals = await db.prepare(
+    `SELECT
+       COALESCE(SUM(CASE WHEN parent_id IS NULL THEN total_cents ELSE 0 END), 0) AS invoiced_cents,
+       COALESCE(SUM(${paidCentsSql()}), 0) AS paid_cents,
+       COALESCE(SUM(CASE WHEN number IS NOT NULL AND ${dueCentsSql()} > 0 THEN ${dueCentsSql()} ELSE 0 END), 0) AS owed_now_cents,
+       COALESCE(SUM(CASE WHEN number IS NOT NULL AND kind = 'prepayment' THEN ${notYetRequestedCentsSql()} ELSE 0 END), 0) AS not_yet_requested_cents
+     FROM invoices
+     WHERE slug = ? AND status != 'void'`,
+  ).bind(projectSlug).first();
+
+  return {
+    slug: projectSlug,
+    client: client ?? null,
+    invoices,
+    totals: {
+      invoiced_cents: totals?.invoiced_cents ?? 0,
+      paid_cents: totals?.paid_cents ?? 0,
+      owed_now_cents: totals?.owed_now_cents ?? 0,
+      not_yet_requested_cents: totals?.not_yet_requested_cents ?? 0,
+    },
   };
 }
 

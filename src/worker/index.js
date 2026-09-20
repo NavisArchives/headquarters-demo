@@ -66,7 +66,9 @@ export default {
     }
     const workspace = await handleWorkspace(request, env, url);
     if (workspace) return workspace;
-    const finance = await handleFinance(request, env, url);
+    // The registry goes in so finance can say which project an invoice is
+    // for — the project page and the invoice are the same job in two places.
+    const finance = await handleFinance(request, env, url, registry);
     if (finance) return finance;
     const projects = await handleProjects(request, env, url, SLUGS);
     if (projects) return projects;
