@@ -191,9 +191,16 @@ export async function renderHQ(ctx) {
   const home = await loadHome(store);
   const { missions, overview } = home;
 
+  // One outer grid holds every stacked row below the hero — the projects
+  // card, then the two-column row of "Needs attention"/"Missions" — so the
+  // dashboard's one `--gap` rhythm sits between them instead of the two
+  // sections butting (or, once anything inside either one overflows its
+  // box, overlapping) with zero space in between.
+  const outer = el('div', 'grid');
+
   // The same project picture as the Projects tab, full width under the hero:
   // one click from home reaches any live site, admin or local server.
-  fragment.appendChild(projectRowsSection(store.merged, ctx.navigate));
+  outer.appendChild(projectRowsSection(store.merged, ctx.navigate));
 
   const grid = el('div', 'grid g-2');
   const left = el('div', 'grid');
@@ -219,6 +226,7 @@ export async function renderHQ(ctx) {
   right.append(summary);
   grid.appendChild(right);
 
-  fragment.appendChild(grid);
+  outer.appendChild(grid);
+  fragment.appendChild(outer);
   return fragment;
 }
