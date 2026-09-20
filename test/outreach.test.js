@@ -1,0 +1,192 @@
+import { describe, it, expect } from 'vitest';
+import { langsFor, segmentFor, SEGMENT_LABEL, DEFAULT_PROFILE, compose } from '../src/shared/outreach.js';
+
+function row(overrides) {
+  return Object.assign({
+    name: 'Test Brand',
+    website: 'https://example.com',
+    category: 'Beauty',
+    country: 'Belgium',
+    languages: ['NL', 'FR', 'EN'],
+    business: 'UGC'
+  }, overrides);
+}
+
+describe('langsFor', () => {
+  it('puts NL first for a Dutch-speaking lead in Belgium', () => {
+    expect(langsFor(row({ languages: ['NL', 'FR'], country: 'Belgium' }))[0]).toBe('NL');
+  });
+
+  it('puts NL first for a Dutch-speaking lead in the Netherlands', () => {
+    expect(langsFor(row({ languages: ['NL', 'EN'], country: 'Netherlands' }))[0]).toBe('NL');
+  });
+
+  it('puts FR first for a French-speaking lead in France', () => {
+    expect(langsFor(row({ languages: ['FR', 'EN'], country: 'France' }))[0]).toBe('FR');
+  });
+
+  it('puts FR first for a French-speaking lead in Belgium', () => {
+    expect(langsFor(row({ languages: ['FR'], country: 'Belgium' }))[0]).toBe('FR');
+  });
+
+  it('falls back to EN when nothing matches', () => {
+    expect(langsFor(row({ languages: ['DE'], country: 'Germany' }))).toEqual(['EN']);
+  });
+
+  it('falls back to EN when the lead has no languages at all', () => {
+    expect(langsFor(row({ languages: [], country: 'Germany' }))).toEqual(['EN']);
+  });
+
+  it('encodes the exact ordering: write-language first, then EN, FR, NL in that fixed order', () => {
+    // NL wins the "write it in" slot (Netherlands), then the fixed EN,FR,NL sweep
+    // appends whatever else the lead has, skipping what's already placed.
+    expect(langsFor(row({ languages: ['EN', 'NL', 'FR'], country: 'Netherlands' })))
+      .toEqual(['NL', 'EN', 'FR']);
+  });
+
+  it('does not put FR first for a French speaker outside the FR countries', () => {
+    // FR is spoken but the country isn't in the FR_COUNTRIES list, and it isn't
+    // NL either — so the fixed EN,FR,NL sweep decides the order, EN first.
+    expect(langsFor(row({ languages: ['FR', 'EN'], country: 'Germany' })))
+      .toEqual(['EN', 'FR']);
+  });
+
+  it('places NL before FR when a lead in Belgium speaks both', () => {
+    expect(langsFor(row({ languages: ['FR', 'NL'], country: 'Belgium' })))
+      .toEqual(['NL', 'FR']);
+  });
+});
+
+describe('segmentFor', () => {
+  it('maps business "Web design" to webdesign regardless of category', () => {
+    expect(segmentFor(row({ business: 'Web design', category: 'Anything' }))).toBe('webdesign');
+  });
+
+  it('maps a category containing "agency" to agency', () => {
+    expect(segmentFor(row({ category: 'Talent Agency' }))).toBe('agency');
+  });
+
+  it('maps a category containing "platform" to agency', () => {
+    expect(segmentFor(row({ category: 'Creator Platform' }))).toBe('agency');
+  });
+
+  it('maps a category containing "community" to source', () => {
+    expect(segmentFor(row({ category: 'Online Community' }))).toBe('source');
+  });
+
+  it('maps a category containing "source" to source', () => {
+    expect(segmentFor(row({ category: 'Resource / Source Hub' }))).toBe('source');
+  });
+
+  it('maps beauty, food and tech categories to their own segments', () => {
+    expect(segmentFor(row({ category: 'Beauty Brand' }))).toBe('beauty');
+    expect(segmentFor(row({ category: 'Food & Drink' }))).toBe('food');
+    expect(segmentFor(row({ category: 'Tech Startup' }))).toBe('tech');
+  });
+
+  it('maps everything else to brand', () => {
+    expect(segmentFor(row({ category: 'Fashion Retailer' }))).toBe('brand');
+  });
+
+  it('has a label for every segment SEGMENT_LABEL exposes', () => {
+    expect(SEGMENT_LABEL.source).toMatch(/not an outreach target/i);
+    expect(SEGMENT_LABEL.webdesign).toMatch(/web design/i);
+  });
+});
+
+describe('DEFAULT_PROFILE', () => {
+  it('carries Andy\'s real details as the fallback profile', () => {
+    expect(DEFAULT_PROFILE.name).toBe('Andy');
+    expect(DEFAULT_PROFILE.portfolio).toMatch(/^https:\/\//);
+    expect(DEFAULT_PROFILE.email).toContain('@');
+  });
+});
+
+describe('compose', () => {
+  // A web-design lead is the segment whose default ("email") template actually
+  // uses {{hook}} — the UGC segments open softly with no hook at all, so this is
+  // the only segment where a language-specific hook can leak across languages.
+  const webRow = row({
+    business: 'Web design',
+    category: 'Architecture practice',
+    country: 'Belgium',
+    languages: ['NL', 'FR', 'EN'],
+    evidence: 'saw their open creator programme accepting applications'
+  });
+
+  it('produces an NL body containing the NL hook, and never the EN hook', () => {
+    const nl = compose(webRow, { lang: 'NL', mode: 'email' });
+    const en = compose(webRow, { lang: 'EN', mode: 'email' });
+    expect(nl.body).toContain('Ik kwam jullie creator-programma tegen');
+    expect(nl.body).not.toContain('I came across your creator programme');
+    expect(en.body).toContain('I came across your creator programme');
+    expect(en.body).not.toContain('Ik kwam jullie creator-programma tegen');
+  });
+
+  it('produces an FR body containing the FR hook, and never the EN or NL hook', () => {
+    const fr = compose(webRow, { lang: 'FR', mode: 'email' });
+    expect(fr.body).toContain('Je suis tombé sur votre programme créateurs');
+    expect(fr.body).not.toContain('I came across your creator programme');
+    expect(fr.body).not.toContain('Ik kwam jullie creator-programma tegen');
+  });
+
+  it('produces subject and body in the requested language', () => {
+    const nl = compose(webRow, { lang: 'NL', mode: 'email' });
+    expect(nl.subject).toContain('Jullie website');
+    const fr = compose(webRow, { lang: 'FR', mode: 'email' });
+    expect(fr.subject).toContain('Votre site');
+  });
+
+  it('dm mode is shorter than email mode for the same lead', () => {
+    const email = compose(webRow, { lang: 'EN', mode: 'email' });
+    const dm = compose(webRow, { lang: 'EN', mode: 'dm' });
+    expect(dm.body.length).toBeLessThan(email.body.length);
+  });
+
+  it('dm mode has no subject', () => {
+    const dm = compose(webRow, { lang: 'EN', mode: 'dm' });
+    expect(dm.subject).toBe('');
+  });
+
+  it('followup mode produces different text from email mode', () => {
+    const email = compose(webRow, { lang: 'EN', mode: 'email' });
+    const followup = compose(webRow, { lang: 'EN', mode: 'followup' });
+    expect(followup.body).not.toBe(email.body);
+    expect(followup.subject).not.toBe(email.subject);
+    expect(followup.subject).toMatch(/^Re:/);
+  });
+
+  it('returns a saved draft rather than the template', () => {
+    const savedDraft = { subject: 'Hand-edited subject', body: 'Hi there,\n\nThis is my own hand-written note.\n\nBest,\nAndy', toName: '' };
+    const result = compose(webRow, { lang: 'EN', mode: 'email', draft: savedDraft });
+    expect(result.subject).toBe('Hand-edited subject');
+    expect(result.body).toContain('This is my own hand-written note.');
+    // must not have recomputed the template body
+    const template = compose(webRow, { lang: 'EN', mode: 'email' });
+    expect(result.body).not.toBe(template.body);
+  });
+
+  it('upgrades a bare greeting in a saved draft when a name is now known, without touching the rest', () => {
+    const savedDraft = { subject: 'Subj', body: 'Hi there,\n\nBody text unchanged.', toName: 'Jamie' };
+    const result = compose(webRow, { lang: 'EN', mode: 'email', draft: savedDraft });
+    expect(result.body).toContain('Hi Jamie');
+    expect(result.body).toContain('Body text unchanged.');
+    expect(result.toName).toBe('Jamie');
+  });
+
+  it('falls back to the lead\'s own name when no draft name was set', () => {
+    const result = compose(webRow, { lang: 'EN', mode: 'email' });
+    expect(result.toName).toBe(webRow.name);
+  });
+
+  it('accepts a partial profile and fills the rest from DEFAULT_PROFILE', () => {
+    const result = compose(webRow, { lang: 'EN', mode: 'email', profile: { name: 'Someone Else' } });
+    expect(result.body).toContain(DEFAULT_PROFILE.portfolio);
+  });
+
+  it('defaults to the first language langsFor would pick when none is given', () => {
+    const noLang = compose(webRow, { mode: 'email' });
+    const explicit = compose(webRow, { lang: langsFor(webRow)[0], mode: 'email' });
+    expect(noLang.subject).toBe(explicit.subject);
+  });
+});

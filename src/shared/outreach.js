@@ -1,0 +1,384 @@
+/* Outreach — per-lead email drafts, in the lead's language, adapted to the segment.
+   Generic across lists: templates are keyed by dataset `business`, so a new list
+   only needs an entry in TPL.
+
+   Ported from leads/assets/outreach.js. Every hook, every segment rule, every
+   language rule, every sentence of every template is unchanged. What changed is
+   only the shape: `window.Outreach` became ES module exports, and `localStorage`
+   reads/writes (the profile, saved drafts, the saved greeting name) were removed
+   — that data now arrives as parameters (`profile`, `draft`) instead. The module
+   is pure: no DOM, no globals, no storage. */
+
+export const DEFAULT_PROFILE = {
+  name: "Andy",
+  studio: "Andy’s Archive",
+  email: "owner@example.com",
+  phone: "+32 400 00 00 00",
+  portfolio: "https://andyssarchives.com",
+  social: "@fieldnote.studio",
+  hero: ""
+};
+
+// Merge a partial profile onto the defaults the same way the old app's
+// localStorage-backed `profile()` did: an empty or missing value falls back.
+function resolveProfile(p) {
+  p = p || {};
+  var o = {};
+  for (var k in DEFAULT_PROFILE) o[k] = p[k] != null && p[k] !== "" ? p[k] : DEFAULT_PROFILE[k];
+  return o;
+}
+
+/* ---------- which language, which angle ---------- */
+
+var NL_COUNTRIES = ["Netherlands", "Belgium"];
+var FR_COUNTRIES = ["France", "Belgium", "Switzerland", "Luxembourg"];
+
+export function langsFor(row) {
+  var have = (row.languages || []).slice();
+  var out = [];
+  // the language you'd actually write this one in, first
+  if (have.indexOf("NL") !== -1 && NL_COUNTRIES.indexOf(row.country) !== -1) out.push("NL");
+  if (have.indexOf("FR") !== -1 && FR_COUNTRIES.indexOf(row.country) !== -1) out.push("FR");
+  ["EN", "FR", "NL"].forEach(function (l) { if (have.indexOf(l) !== -1 && out.indexOf(l) === -1) out.push(l); });
+  return out.length ? out : ["EN"];
+}
+
+export function segmentFor(row) {
+  if (row.business === "Web design") return "webdesign";
+  var c = (row.category || "").toLowerCase();
+  if (c.indexOf("agency") !== -1 || c.indexOf("platform") !== -1) return "agency";
+  if (c.indexOf("community") !== -1 || c.indexOf("source") !== -1) return "source";
+  if (c.indexOf("beauty") !== -1) return "beauty";
+  if (c.indexOf("food") !== -1) return "food";
+  if (c.indexOf("tech") !== -1) return "tech";
+  return "brand";
+}
+
+export var SEGMENT_LABEL = {
+  beauty: "Beauty brand", food: "Food brand", tech: "Tech brand", brand: "Brand",
+  agency: "Agency / platform roster", source: "Not an outreach target", webdesign: "Web design prospect"
+};
+
+/* ---------- the opening hook ---------- */
+
+var HOOK = {
+  EN: {
+    programme: "I came across your creator programme and wanted to put myself forward directly rather than through a platform.",
+    job: "I saw you were looking for a UGC creator, and wanted to introduce myself directly.",
+    blank: "[One line on why them specifically — pull it from “Why they are on the list” in the panel.]"
+  },
+  FR: {
+    programme: "Je suis tombé sur votre programme créateurs et je préfère me présenter directement plutôt que via une plateforme.",
+    job: "J'ai vu que vous cherchiez un créateur UGC, et je voulais me présenter directement.",
+    blank: "[Une phrase sur eux en particulier — à reprendre de « Why they are on the list » dans le panneau.]"
+  },
+  NL: {
+    programme: "Ik kwam jullie creator-programma tegen en stel me liever direct voor dan via een platform.",
+    job: "Ik zag dat jullie een UGC-creator zoeken, en wilde me even direct voorstellen.",
+    blank: "[Eén zin over hen specifiek — haal die uit “Why they are on the list” in het paneel.]"
+  }
+};
+
+function hookFor(row, lang) {
+  /* A line written for this exact lead, in their language, beats any template.
+     data.json carries it as openingLine: {nl: "...", fr: "..."}. */
+  var own = row.openingLine && row.openingLine[String(lang).toLowerCase()];
+  if (own) return own;
+  var h = HOOK[lang] || HOOK.EN;
+  var e = ((row.evidence || "") + " " + (row.research || "")).toLowerCase();
+  if (/job ad|posting|casting|hiring|role|vacature|job board/.test(e)) return h.job;
+  if (/programme|program|creator|roster|recruit|sign ?up|application|apply|ambassador|talent pool/.test(e)) return h.programme;
+  return h.blank;
+}
+
+/* ---------- templates ---------- */
+/* Tokens: {{brand}} {{name}} {{hook}} {{sig}} */
+
+var SIGN = {
+  EN: "Best,\n{{sig}}",
+  FR: "Bien à vous,\n{{sig}}",
+  NL: "Groeten,\n{{sig}}"
+};
+
+var T = {};
+
+/* Every email has the same spine:
+     1. the return-from-travel intro + portfolio link   (INTRO, per language)
+     2. why you, for this kind of company               (per segment)
+     3. the hook about them                             ({{hook}})
+     4. the ask                                         (CLOSE, per language)
+   Segments only change block 2, so the voice stays yours everywhere. */
+
+var INTRO = {
+  EN: "{{greeting}},\n\n" +
+    "I spent the last two years travelling through Europe. I'm back in Europe now and eager to get back to working with brands — I've just updated my portfolio: {{portfolio}}\n",
+  FR: "{{greeting}},\n\n" +
+    "J'ai passé les deux dernières années à voyager à travers l’Europe. Je suis de retour en Europe et j'ai très envie de retravailler avec des marques — je viens de mettre mon portfolio à jour : {{portfolio}}\n",
+  NL: "{{greeting}},\n\n" +
+    "Ik heb de afgelopen twee jaar door Europa gereisd. Ik ben terug in Europa en heb veel zin om weer met merken te werken — mijn portfolio is net bijgewerkt: {{portfolio}}\n"
+};
+
+var CLOSE = {
+  EN: "I'd love to get in touch and see whether there are campaigns we could work on together. Could you tell me what your current UGC briefs and rates look like?\n\n" + SIGN.EN,
+  FR: "J'aimerais beaucoup échanger avec vous et voir s'il y a des campagnes sur lesquelles nous pourrions travailler ensemble. Pourriez-vous me dire à quoi ressemblent vos briefs UGC et vos tarifs actuels ?\n\n" + SIGN.FR,
+  NL: "Ik kom graag in contact om te kijken of er campagnes zijn waar we samen aan kunnen werken. Kun je me laten weten hoe jullie UGC-briefings en tarieven er nu uitzien?\n\n" + SIGN.NL
+};
+
+var CLOSE_AGENCY = {
+  EN: "I'd love to be considered for your roster. What does your onboarding look like, and what rates do you typically work with?\n\n" + SIGN.EN,
+  FR: "Je serais ravi d'être considéré pour votre réseau de créateurs. Comment se passe votre onboarding, et avec quels tarifs travaillez-vous généralement ?\n\n" + SIGN.FR,
+  NL: "Ik word graag opgenomen in jullie creator-bestand. Hoe ziet jullie onboarding eruit, en met welke tarieven werken jullie doorgaans?\n\n" + SIGN.NL
+};
+
+/* Web-design prospects are cold B2B, not brands you've worked with:
+   no travel story, and the ask is a visual take rather than a rate card. */
+var INTRO_WEB = {
+  EN: "{{greeting}},\n\nI'm Andy, a web designer and developer in Brussels. I came across your website and wanted to flag one thing.\n",
+  FR: "{{greeting}},\n\nJe m'appelle Andy, web designer et développeur à Bruxelles. Je suis tombé sur votre site et je voulais relever un point.\n",
+  NL: "{{greeting}},\n\nIk ben Andy, webdesigner en developer uit Brussel. Ik kwam jullie website tegen en wilde één ding aanstippen.\n"
+};
+var CLOSE_WEB = {
+  EN: "Could I send you a short visual take — what your homepage would look like rebuilt? No obligation; if it isn't for you, you've lost nothing.\n\n" + SIGN.EN,
+  FR: "Puis-je vous envoyer une courte proposition visuelle — à quoi ressemblerait votre page d'accueil reconstruite ? Sans engagement ; si cela ne vous parle pas, vous n'aurez rien perdu.\n\n" + SIGN.FR,
+  NL: "Mag ik jullie een korte visuele voorzet sturen — hoe de homepage er opnieuw opgebouwd uit zou zien? Vrijblijvend; als het niets voor jullie is, zijn jullie niets kwijt.\n\n" + SIGN.NL
+};
+
+/* block 2 — why you, per segment */
+var WHY = {
+  beauty: {
+    EN: "Most of my work has been in beauty: long-term ambassador for Brand One, Brand Two, Brand Three and Brand Four, and paid campaigns for Brand Five and Brand Six. Before that I sold fragrance in-store for two fragrance houses, so I'm used to explaining a product to someone who is about to buy it. I write, shoot and edit everything myself, and deliver natively in Dutch, French and English — one shoot day covers three markets instead of three castings.",
+    FR: "L'essentiel de mon travail s'est fait en beauté : ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four, et campagnes rémunérées pour Brand Five et Brand Six. Avant cela, j'ai vendu du parfum en boutique pour Brand Seven, Brand Eight et YSL — j'ai l'habitude d'expliquer un produit à quelqu'un qui s'apprête à l'acheter. J'écris, je filme et je monte moi-même, et je livre en néerlandais, en français et en anglais : une journée de tournage couvre trois marchés au lieu de trois castings.",
+    NL: "Het grootste deel van mijn werk zit in beauty: langlopend ambassadeurschap voor Brand One, Brand Two, Brand Three en Brand Four, en betaalde campagnes voor Brand Five en Brand Six. Daarvoor verkocht ik parfum in de winkel voor Brand Seven, Brand Eight en YSL — ik ben gewend een product uit te leggen aan iemand die op het punt staat te kopen. Ik schrijf, film en monteer alles zelf en lever native in het Nederlands, Frans en Engels — één draaidag dekt drie markten in plaats van drie castings."
+  },
+  tech: {
+    EN: "I'm a filmmaker and a full-stack developer, which is an unusual pairing in this work: I can set a product up, use it properly and show it actually working on camera, rather than faking the demo. On the brand side I've been a long-term ambassador for Brand One, Brand Two, Brand Three and Brand Four and shot paid campaigns for Brand Five and Brand Six, so the ad craft is there too. I write, shoot and edit myself and deliver natively in Dutch, French and English.",
+    FR: "Je suis à la fois vidéaste et développeur full-stack, une combinaison rare dans ce métier : je peux installer un produit, l'utiliser réellement et le montrer en fonctionnement à l'écran, au lieu de simuler la démo. Côté marques, j'ai été ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four, et j'ai tourné des campagnes rémunérées pour Brand Five et Brand Six. J'écris, je filme et je monte moi-même, et je livre en néerlandais, en français et en anglais.",
+    NL: "Ik ben filmmaker én full-stack developer, een zeldzame combinatie in dit werk: ik kan een product opzetten, het echt gebruiken en op camera laten werken in plaats van de demo te faken. Aan de merkkant was ik langlopend ambassadeur voor Brand One, Brand Two, Brand Three en Brand Four en draaide ik betaalde campagnes voor Brand Five en Brand Six. Ik schrijf, film en monteer zelf en lever native in het Nederlands, Frans en Engels."
+  },
+  food: {
+    EN: "Food is the category where the gap between phone footage and someone who can actually light it shows up immediately — I come from film production and write, shoot, light and edit myself. Brand side: long-term ambassador for Brand One, Brand Two, Brand Three and Brand Four, and paid campaigns for Brand Five and Brand Six. I deliver natively in Dutch, French and English, so one shoot day covers Flanders, Wallonia and your international market instead of three separate castings.",
+    FR: "Le food est la catégorie où l'écart entre une vidéo au téléphone et quelqu'un qui sait éclairer se voit immédiatement — je viens de la production audiovisuelle et j'écris, filme, éclaire et monte moi-même. Côté marques : ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four, et campagnes rémunérées pour Brand Five et Brand Six. Je livre en néerlandais, en français et en anglais : une journée de tournage couvre la Flandre, la Wallonie et votre marché international au lieu de trois castings séparés.",
+    NL: "Food is de categorie waar het verschil tussen telefoonbeelden en iemand die echt kan belichten meteen opvalt — ik kom uit de filmproductie en schrijf, film, belicht en monteer zelf. Aan de merkkant: langlopend ambassadeurschap voor Brand One, Brand Two, Brand Three en Brand Four, en betaalde campagnes voor Brand Five en Brand Six. Ik lever native in het Nederlands, Frans en Engels: één draaidag dekt Vlaanderen, Wallonië én jullie internationale markt in plaats van drie aparte castings."
+  },
+  agency: {
+    EN: "I'm a filmmaker and UGC creator running a small studio, andyssarchives, between Berlin and Brussels. I deliver natively in Dutch, French and English — in practice, the same campaign in two or three language versions from one shoot, with no second casting. Background: long-term ambassador for Brand One, Brand Two, Brand Three and Brand Four, paid campaigns for Brand Five and Brand Six, and a film-production background, so I write, shoot, light and edit myself. I also build software, which makes me quick on the tech and app briefs other creators tend to avoid.",
+    FR: "Je suis vidéaste et créateur UGC, à la tête d'un petit studio, andyssarchives, entre Berlin et Bruxelles. Je livre en néerlandais, en français et en anglais — concrètement, la même campagne en deux ou trois versions linguistiques depuis un seul tournage, sans second casting. Parcours : ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four, campagnes rémunérées pour Brand Five et Brand Six, et une formation en production audiovisuelle — j'écris, je filme, j'éclaire et je monte moi-même. Je développe aussi des logiciels, ce qui me rend rapide sur les briefs tech et applis.",
+    NL: "Ik ben filmmaker en UGC-creator met een kleine studio, andyssarchives, tussen Berlijn en Brussel. Ik lever native in het Nederlands, Frans en Engels — in de praktijk: dezelfde campagne in twee of drie taalversies vanuit één draaidag, zonder tweede casting. Achtergrond: langlopend ambassadeurschap voor Brand One, Brand Two, Brand Three en Brand Four, betaalde campagnes voor Brand Five en Brand Six, en een achtergrond in filmproductie — ik schrijf, film, belicht en monteer zelf. Daarnaast bouw ik software, waardoor ik snel ben op tech- en app-briefings waar andere creators vanaf blijven."
+  },
+  webdesign: {
+    EN: "I design and build complete website rebuilds for established Belgian businesses: new structure, new design, fast on mobile, ready to be found. Recently an architecture practice and a plastic surgeon in Brussels.",
+    FR: "Je conçois et réalise des refontes complètes pour des entreprises belges établies : nouvelle structure, nouveau design, rapide sur mobile, prêt à être trouvé. Récemment un bureau d'architectes et un chirurgien plasticien à Bruxelles.",
+    NL: "Ik ontwerp en bouw volledige websiteherbouwen voor gevestigde Belgische bedrijven: nieuwe structuur, nieuw ontwerp, snel op mobiel, klaar om gevonden te worden. Recent onder meer een architectenbureau en een plastisch chirurg in Brussel."
+  }
+};
+
+var SUBJECT = {
+  beauty:    { EN: "Back in Europe — UGC creator (EN/FR/NL) for {{brand}}", FR: "De retour en Europe — créateur UGC (FR/NL/EN) pour {{brand}}", NL: "Terug in Europa — UGC-creator (NL/FR/EN) voor {{brand}}" },
+  tech:      { EN: "UGC creator who can actually demo the product — {{brand}}", FR: "Créateur UGC capable de vraiment démontrer le produit — {{brand}}", NL: "UGC-creator die het product echt kan demonstreren — {{brand}}" },
+  food:      { EN: "Back in Europe — UGC and food video for {{brand}}", FR: "De retour en Europe — UGC et vidéo food pour {{brand}}", NL: "Terug in Europa — UGC en foodvideo voor {{brand}}" },
+  agency:    { EN: "Creator application — EN/FR/NL, Berlin & Brussels", FR: "Candidature créateur — FR/NL/EN, Berlin & Bruxelles", NL: "Aanmelding als creator — NL/FR/EN, Berlijn & Brussel" },
+  webdesign: { EN: "Your website — a quick note from a Brussels web designer", FR: "Votre site — une remarque rapide d'un web designer bruxellois", NL: "Jullie website — korte opmerking van een webdesigner uit Brussel" }
+};
+
+/* ---------- the soft introduction (default email) ----------
+   Andy's own wording. No pitch, no rates: a hello, the story, the door left open.
+   The detailed segment pitches above stay available as PITCH for a later touch. */
+/* how Andy describes himself in the first line. Tech brands get a shorter version;
+   beauty, food, agencies and everything else keep it. */
+var SELF = {
+  EN: { all: "a Dutch- and French-speaking creator", tech: "a Dutch- and French-speaking creator" },
+  FR: { all: "créateur de contenu, néerlandophone et francophone", tech: "créateur de contenu, néerlandophone et francophone" },
+  NL: { all: "een creator, Nederlands- en Franstalig", tech: "een creator, Nederlands- en Franstalig" }
+};
+function selfFor(row, lang) { var v = SELF[lang] || SELF.EN; return segmentFor(row) === "tech" ? v.tech : v.all; }
+var SOFT_SIGN = "{{me}}\n{{studio}}\n{{phone}}\nNL · FR · EN";
+var SOFT = {
+  EN: {
+    subject: "Back to creating, let me introduce myself ;)",
+    body: "{{greeting}}!\nHope all is well with you! ☺️\n\n" +
+      "I’d like to briefly introduce myself: I’m Andy, {{self}}, now back home in Belgium.\n\n" +
+      "I’ve spent the past few years travelling through Europe, and I’m now back in Europe and excited to start collaborating with brands again.\n\n" +
+      "I’ve been creating content for over five years and would love to connect, hear what you’re currently working on, and see if there could be a fit for an upcoming campaign. " +
+      "Here are the links to my profiles and portfolio.\n\n" +
+      "Portfolio: {{portfolio}}\nTikTok: {{social}}\n\nHope to talk soon! 🌸\n\n" + SOFT_SIGN
+  },
+  FR: {
+    subject: "De retour à la création, je me présente ;)",
+    body: "{{greeting}} !\nJ’espère que tout va bien de votre côté ! ☺️\n\n" +
+      "Je me permets de me présenter brièvement : je suis Andy, {{self}}, de retour en Belgique.\n\n" +
+      "J’ai passé ces dernières années à voyager à travers l’Europe, et je suis maintenant de retour en Europe, ravi de recommencer à collaborer avec des marques.\n\n" +
+      "Je crée du contenu depuis plus de cinq ans et j’aimerais beaucoup échanger avec vous, découvrir ce sur quoi vous travaillez en ce moment et voir s’il pourrait y avoir une place pour moi sur une prochaine campagne. " +
+      "Je vous laisse également les liens vers mes profils et mon portfolio.\n\n" +
+      "Portfolio : {{portfolio}}\nTikTok : {{social}}\n\nAu plaisir d’échanger bientôt ! 🌸\n\n" + SOFT_SIGN
+  },
+  NL: {
+    subject: "Back to creating, let me introduce myself ;)",
+    body: "{{greeting}}!\nHopelijk gaat alles goed met jullie! ☺️\n\n" +
+      "Ik wil me even kort voorstellen: ik ben Andy, {{self}}, en ik woon nu terug in België.\n\n" +
+      "De afgelopen jaren ben ik door Europa gereisd. Nu ben ik terug in Europa en heb ik er veel zin in om opnieuw met merken samen te werken.\n\n" +
+      "Ik maak al meer dan vijf jaar content en zou graag in contact komen, horen waar jullie momenteel mee bezig zijn en kijken of er een match is voor een volgende campagne. " +
+      "Hieronder vinden jullie mijn portfolio en TikTok.\n\n" +
+      "Portfolio: {{portfolio}}\nTikTok: {{social}}\n\nHopelijk tot snel! 🌸\n\n" + SOFT_SIGN
+  }
+};
+var SOFT_DM = {
+  EN: "{{greeting}}! I’m Andy, {{self}}, living in Belgium. I’ve spent the past few years travelling through Europe and I’m now back in Europe, excited to collaborate with brands again. I’ve been creating content for over five years and would love to connect and hear what you’re working on. Portfolio: {{portfolio}}",
+  FR: "{{greeting}} ! Je suis Andy, {{self}}, installé en Belgique. J’ai passé ces dernières années à voyager à travers l’Europe et je suis de retour en Europe, ravi de recommencer à collaborer avec des marques. Je crée du contenu depuis plus de cinq ans et j’aimerais échanger avec vous sur vos projets en cours. Portfolio : {{portfolio}}",
+  NL: "{{greeting}}! Ik ben Andy, {{self}}, en ik woon in België. De afgelopen jaren heb ik door Europa gereisd en nu ben ik terug in Europa, met veel zin om weer met merken samen te werken. Ik maak al meer dan vijf jaar content en kom graag in contact om te horen waar jullie mee bezig zijn. Portfolio: {{portfolio}}"
+};
+
+var PITCH = {};
+["beauty", "tech", "food", "agency", "webdesign"].forEach(function (seg) {
+  PITCH[seg] = {}; T[seg] = {};
+  ["EN", "FR", "NL"].forEach(function (l) {
+    var web = seg === "webdesign";
+    var close = web ? CLOSE_WEB[l] : (seg === "agency" ? CLOSE_AGENCY[l] : CLOSE[l]);
+    var intro = web ? INTRO_WEB[l] : INTRO[l];
+    PITCH[seg][l] = {
+      subject: SUBJECT[seg][l],
+      body: web ? intro + "\n{{hook}}\n\n" + WHY[seg][l] + "\n\n" + close
+                : intro + "\n" + WHY[seg][l] + "\n\n{{hook}}\n\n" + close
+    };
+    /* web-design prospects keep their short, specific note; every UGC segment opens softly */
+    T[seg][l] = web ? PITCH[seg][l] : SOFT[l];
+  });
+});
+T.brand = T.beauty; PITCH.brand = PITCH.beauty;
+
+/* --- DM versions (Instagram / LinkedIn) --- */
+var DM = {
+  EN: "{{greeting}}, I'm Andy, a filmmaker and UGC creator (andyssarchives). I spent the last two years travelling through Europe and I'm back in Europe, picking up brand work again. I shoot, direct and edit myself and deliver natively in Dutch, French and English, so one shoot covers several markets. Previously long-term ambassador for Brand One, Brand Two, Brand Three and Brand Four. Are you working with UGC creators at the moment? Portfolio: {{portfolio}}",
+  FR: "{{greeting}}, je suis Andy, vidéaste et créateur UGC (andyssarchives). J'ai passé deux ans à voyager à travers l’Europe, je suis de retour en Europe et je reprends le travail avec les marques. Je filme, dirige et monte moi-même, et je livre en néerlandais, français et anglais : un seul tournage couvre plusieurs marchés. Ancien ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four. Travaillez-vous avec des créateurs UGC en ce moment ? Portfolio : {{portfolio}}",
+  NL: "{{greeting}}, ik ben Andy, filmmaker en UGC-creator (andyssarchives). Ik heb twee jaar door Europa gereisd, ben terug in Europa en pak het merkenwerk weer op. Ik film, regisseer en monteer zelf en lever native in het Nederlands, Frans en Engels, dus één draaidag dekt meerdere markten. Eerder langlopend ambassadeur voor Brand One, Brand Two, Brand Three en Brand Four. Werken jullie momenteel met UGC-creators? Portfolio: {{portfolio}}"
+};
+
+/* --- follow-up (language only, no segment) --- */
+var FOLLOWUP = {
+  EN: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nJust floating this back up in case it got buried — no pressure either way.\n\nIf UGC isn't something you're commissioning right now, tell me and I'll stop taking up your inbox. If it is, I can send a short sample for {{brand}} this week.\n\n" + SIGN.EN },
+  FR: { subject: "Re: {{subjectRef}}", body: "Bonjour {{name}},\n\nJe me permets de remonter ce message au cas où il serait passé inaperçu — sans insistance.\n\nSi l'UGC n'est pas d'actualité chez vous en ce moment, dites-le-moi et je n'encombrerai plus votre boîte. Si ça l'est, je peux vous envoyer un court échantillon pour {{brand}} cette semaine.\n\n" + SIGN.FR },
+  NL: { subject: "Re: {{subjectRef}}", body: "Hallo {{name}},\n\nIk breng dit even terug naar boven voor het geval het ondergesneeuwd raakte — geen druk.\n\nAls UGC nu niet aan de orde is, laat het weten en ik stop met je inbox vullen. Zo ja, dan stuur ik deze week een korte proefvideo voor {{brand}}.\n\n" + SIGN.NL }
+};
+
+
+/* ---------- assembly ---------- */
+
+// Unused in the original too (dead even there — `fill()` builds the greeting from
+// `GREET` below, not from this). Kept, verbatim, because it is not this port's job
+// to prune what the original never used.
+var GREETING = { EN: "there", FR: "", NL: "" };
+
+function greetingFor(row, lang) {
+  if (lang === "FR") return "Bonjour"; // handled inside template as "Bonjour {{name}}," -> strip
+  return "";
+}
+
+function signature(lang, profile) {
+  var p = profile, lines = [];
+  lines.push(p.name + (p.studio ? " — " + p.studio : ""));
+  if (p.portfolio) lines.push(p.portfolio);
+  var c = [];
+  if (p.email) c.push(p.email);
+  if (p.phone) c.push(p.phone);
+  if (c.length) lines.push(c.join(" · "));
+  if (p.social) lines.push(p.social);
+  return lines.join("\n");
+}
+
+var GREET = {
+  EN: { named: "Hi ", bare: "Hi" },
+  FR: { named: "Bonjour ", bare: "Bonjour" },
+  NL: { named: "Hallo ", bare: "Hallo" }
+};
+
+// The greeting-name resolution `fill()` always did: what was typed for this lead,
+// otherwise the lead's own name/company.
+function nameFor(row, extra) {
+  return ((extra && extra.name) || "").trim() || (row.name || "").trim();
+}
+
+function fill(s, row, lang, extra, profile) {
+  var p = profile;
+  var g = GREET[lang] || GREET.EN;
+  /* greet the contact by first name when you have one, otherwise the company itself. */
+  var name = nameFor(row, extra);
+  return s.replace(/\{\{greeting\}\}/g, name ? g.named + name : g.bare)
+          .replace(/\{\{name\}\}/g, name || (lang === "EN" ? "there" : ""))
+          .replace(/\{\{brand\}\}/g, row.name)
+          .replace(/\{\{hook\}\}/g, (extra && extra.hook) || hookFor(row, lang))
+          .replace(/\{\{portfolio\}\}/g, p.portfolio || "[add your portfolio link in Your details]")
+          .replace(/\{\{sig\}\}/g, signature(lang, p))
+          .replace(/\{\{self\}\}/g, selfFor(row, lang))
+          .replace(/\{\{me\}\}/g, (p.name || "").split(" ")[0] || "Andy")
+          .replace(/\{\{studio\}\}/g, p.studio || "Andy’s Archive")
+          .replace(/\{\{phone\}\}/g, p.phone || "[phone number]")
+          .replace(/\{\{social\}\}/g, p.social || "[TikTok handle]")
+          .replace(/\{\{subjectRef\}\}/g, (extra && extra.subjectRef) || row.name);
+}
+
+// Upgrade only a bare opening in saved drafts; preserve the rest of the user's text.
+function personalizeGreeting(body, row, lang, extra) {
+  var name = nameFor(row, extra);
+  var bare = { NL: /^Hallo(?=\s*[!,])/, FR: /^Bonjour(?=\s*[!,])/, EN: /^Hi(?: there)?(?=\s*[!,])/ }[lang];
+  return name && bare ? body.replace(bare, function () { return GREET[lang].named + name; }) : body;
+}
+
+function tplFor(row, lang) {
+  var seg = segmentFor(row);
+  var set = T[seg] || T.brand;
+  return set[lang] || set.EN || T.brand.EN;
+}
+
+function draft(row, lang, extra, profile) {
+  var t = tplFor(row, lang);
+  return { subject: fill(t.subject, row, lang, extra, profile), body: noPlaceholders(fill(t.body, row, lang, extra, profile)) };
+}
+
+/* A template note like "[one line on why them specifically]" is a message to Andy,
+   never to the recipient. If one survives, drop that paragraph rather than send it. */
+function noPlaceholders(body) {
+  return String(body).split(/\n{2,}/)
+    .filter(function (para) { return !/^\s*\[[^\]]{10,}\]\s*$/.test(para); })
+    .join("\n\n");
+}
+function dmDraft(row, lang, extra, profile) { var set = row.business === "Web design" ? DM : SOFT_DM; return fill(set[lang] || set.EN, row, lang, extra, profile); }
+function followUp(row, lang, extra, profile) {
+  var f = FOLLOWUP[lang] || FOLLOWUP.EN;
+  return { subject: fill(f.subject, row, lang, extra, profile), body: fill(f.body, row, lang, extra, profile) };
+}
+
+/* ---------- compose: the one entry point the API/UI needs ----------
+   mode: 'email' | 'dm' | 'followup' — the original's "email" (draft), "dm" (dmDraft)
+   and "follow" (followUp) modes, renamed 'followup' for the new call site.
+   `draft` is a previously-saved draft (from D1, replacing the old localStorage
+   "leads.drafts"): when given, it is returned — personalizing only a still-bare
+   greeting — rather than recomputed from the template. */
+export function compose(row, opts) {
+  opts = opts || {};
+  var lang = opts.lang || langsFor(row)[0];
+  var mode = opts.mode || "email";
+  var profile = resolveProfile(opts.profile);
+  var saved = opts.draft;
+
+  if (saved && (saved.body || saved.subject)) {
+    var extraSaved = { name: saved.toName || "" };
+    var body = personalizeGreeting(saved.body || "", row, lang, extraSaved);
+    return { subject: saved.subject || "", body: body, toName: nameFor(row, extraSaved) };
+  }
+
+  var extra = {};
+  if (mode === "dm") {
+    return { subject: "", body: dmDraft(row, lang, extra, profile), toName: nameFor(row, extra) };
+  }
+  if (mode === "followup") {
+    var f = followUp(row, lang, extra, profile);
+    return { subject: f.subject, body: f.body, toName: nameFor(row, extra) };
+  }
+  var d = draft(row, lang, extra, profile);
+  return { subject: d.subject, body: d.body, toName: nameFor(row, extra) };
+}
+
+// Template tables, exported for anything downstream that needs to inspect them
+// (e.g. a "preview all segments" tool). Not part of the old window.Outreach API,
+// which only ever exposed PITCH and SOFT — the rest were closure-private; kept
+// private here too, except where a future caller plainly needs the shape.
+export { PITCH, SOFT };
