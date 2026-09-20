@@ -109,4 +109,100 @@ describe('verifyAccessJwt', () => {
       fetchImpl: async () => new Response('nope', { status: 500 }) };
     expect(await codeOf(verifyAccessJwt(await makeToken(), failing))).toBe('jwks_unavailable');
   });
+
+  it('rejects a token with only two segments', async () => {
+    expect(await codeOf(verifyAccessJwt('abc.def', opts()))).toBe('malformed');
+  });
+
+  it('rejects a token whose signature segment is not valid base64url, as AccessError', async () => {
+    const header = { alg: 'RS256', kid: 'k1', typ: 'JWT' };
+    const payload = {
+      aud: [AUD], iss: `https://${TEAM}`, exp: Math.floor(Date.now() / 1000) + 3600,
+    };
+    const signingInput = `${encode(header)}.${encode(payload)}`;
+    const token = `${signingInput}.@@@@`;
+
+    let error;
+    try {
+      await verifyAccessJwt(token, opts());
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(AccessError);
+    expect(error.code).toBe('signature');
+  });
+
+  it('rejects alg:HS256 with an HMAC signature over the public key (algorithm confusion)', async () => {
+    const header = { alg: 'HS256', kid: 'k1', typ: 'JWT' };
+    const payload = {
+      aud: [AUD], iss: `https://${TEAM}`, exp: Math.floor(Date.now() / 1000) + 3600,
+    };
+    const signingInput = `${encode(header)}.${encode(payload)}`;
+    // An attacker who knows the RSA public key (it's public) tries to use it
+    // as an HMAC secret, hoping a naive verifier treats `alg` as trusted input.
+    const secretBytes = new TextEncoder().encode(jwks.keys[0].n);
+    const hmacKey = await crypto.subtle.importKey(
+      'raw', secretBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+    );
+    const mac = await crypto.subtle.sign('HMAC', hmacKey, new TextEncoder().encode(signingInput));
+    const token = `${signingInput}.${b64url(mac)}`;
+    expect(await codeOf(verifyAccessJwt(token, opts()))).toBe('alg');
+  });
+
+  it('rejects alg:none with an empty signature segment', async () => {
+    const header = { alg: 'none', typ: 'JWT' };
+    const payload = {
+      aud: [AUD], iss: `https://${TEAM}`, exp: Math.floor(Date.now() / 1000) + 3600,
+    };
+    const token = `${encode(header)}.${encode(payload)}.`;
+    expect(await codeOf(verifyAccessJwt(token, opts()))).toBe('alg');
+  });
+
+  it('accepts an aud claim given as a bare string rather than an array', async () => {
+    const token = await makeToken({ payload: { aud: AUD } });
+    const payload = await verifyAccessJwt(token, opts());
+    expect(payload.aud).toBe(AUD);
+  });
+
+  it('rejects a token with no aud claim even when the aud option is also undefined', async () => {
+    const token = await makeToken({ payload: { aud: undefined } });
+    const brokenOpts = { teamDomain: TEAM, aud: undefined, fetchImpl: fetchJwks(), keyCache: createKeyCache() };
+    expect(await codeOf(verifyAccessJwt(token, brokenOpts))).not.toBeNull();
+  });
+
+  it('rejects a token with no exp claim', async () => {
+    const token = await makeToken({ payload: { exp: undefined } });
+    expect(await codeOf(verifyAccessJwt(token, opts()))).toBe('expired');
+  });
+
+  it('rejects a JWKS response that is 200 but not JSON', async () => {
+    const badBody = { teamDomain: TEAM, aud: AUD, keyCache: createKeyCache(),
+      fetchImpl: async () => new Response('<html>not json</html>', { status: 200 }) };
+    expect(await codeOf(verifyAccessJwt(await makeToken(), badBody))).toBe('jwks_unavailable');
+  });
+
+  it('refetches once on an unknown kid and accepts a token signed with a newly rotated key', async () => {
+    const algorithm = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' };
+    const rotatedPair = await crypto.subtle.generateKey(algorithm, true, ['sign', 'verify']);
+    const rotatedJwk = await crypto.subtle.exportKey('jwk', rotatedPair.publicKey);
+
+    let currentJwks = jwks; // starts out with only kid "k1"
+    const keyCache = createKeyCache();
+    const rotatingFetch = async () => new Response(JSON.stringify(currentJwks));
+    const sharedOpts = { teamDomain: TEAM, aud: AUD, fetchImpl: rotatingFetch, keyCache };
+
+    // Prime the cache with the original key.
+    await verifyAccessJwt(await makeToken(), sharedOpts);
+
+    // Rotate: the endpoint now also serves a new key under kid "k2", but the
+    // cache still only knows about "k1" until the kid miss forces a refetch.
+    currentJwks = {
+      keys: [...jwks.keys, { kid: 'k2', kty: rotatedJwk.kty, n: rotatedJwk.n, e: rotatedJwk.e, alg: 'RS256', use: 'sig' }],
+    };
+    const rotatedToken = await makeToken({ header: { kid: 'k2' } }, rotatedPair);
+
+    const payload = await verifyAccessJwt(rotatedToken, sharedOpts);
+    expect(payload.email).toBe('owner@example.com');
+  });
 });

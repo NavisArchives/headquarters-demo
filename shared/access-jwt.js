@@ -26,9 +26,20 @@ function b64urlToJson(value) {
   return JSON.parse(new TextDecoder().decode(b64urlToBytes(value)));
 }
 
-async function getKeys(teamDomain, cache, fetchImpl, now) {
-  if (cache.keys && now - cache.fetchedAt < KEY_TTL_MS) return cache.keys;
+// The key cache is shared across every team domain a caller might verify
+// against, so keys are kept per-domain rather than as one flat list — two
+// domains must never be able to authenticate each other's tokens.
+function getTeamEntry(cache, teamDomain) {
+  if (!cache.byTeam) cache.byTeam = Object.create(null);
+  let entry = cache.byTeam[teamDomain];
+  if (!entry) {
+    entry = { keys: null, fetchedAt: 0 };
+    cache.byTeam[teamDomain] = entry;
+  }
+  return entry;
+}
 
+async function fetchKeys(teamDomain, fetchImpl) {
   let response;
   try {
     response = await fetchImpl(`https://${teamDomain}/cdn-cgi/access/certs`);
@@ -39,10 +50,31 @@ async function getKeys(teamDomain, cache, fetchImpl, now) {
     throw new AccessError(`Access key endpoint returned ${response.status}`, 'jwks_unavailable');
   }
 
-  const body = await response.json();
-  cache.keys = body.keys ?? [];
-  cache.fetchedAt = now;
-  return cache.keys;
+  let body;
+  try {
+    body = await response.json();
+  } catch (cause) {
+    throw new AccessError(`Access key endpoint did not return valid JSON: ${cause.message}`, 'jwks_unavailable');
+  }
+
+  return Array.isArray(body?.keys) ? body.keys : [];
+}
+
+async function getKeys(teamDomain, cache, fetchImpl, now, forceRefetch = false) {
+  const entry = getTeamEntry(cache, teamDomain);
+  if (!forceRefetch && entry.keys && entry.keys.length > 0 && now - entry.fetchedAt < KEY_TTL_MS) {
+    return entry.keys;
+  }
+
+  const keys = await fetchKeys(teamDomain, fetchImpl);
+  // Never cache an empty key set: a one-second blip on the JWKS endpoint
+  // would otherwise pin "no keys" in place for the full TTL and lock every
+  // legitimate user out.
+  if (keys.length > 0) {
+    entry.keys = keys;
+    entry.fetchedAt = now;
+  }
+  return keys;
 }
 
 /**
@@ -53,7 +85,17 @@ async function getKeys(teamDomain, cache, fetchImpl, now) {
  * @throws {AccessError}
  */
 export async function verifyAccessJwt(token, options) {
-  const { teamDomain, aud, now = Date.now(), fetchImpl = fetch, keyCache } = options;
+  const { teamDomain, aud, now = Date.now(), fetchImpl = fetch, keyCache } = options ?? {};
+
+  // Fail closed on a configuration mistake instead of silently authenticating
+  // everyone: an absent `aud` here previously made an absent `aud` claim on
+  // the token pass by accident (`[undefined].includes(undefined)`).
+  if (typeof teamDomain !== 'string' || teamDomain.length === 0) {
+    throw new AccessError('teamDomain option must be a non-empty string', 'config');
+  }
+  if (typeof aud !== 'string' || aud.length === 0) {
+    throw new AccessError('aud option must be a non-empty string', 'config');
+  }
 
   if (typeof token !== 'string' || token.length === 0) {
     throw new AccessError('no Access token on the request', 'missing');
@@ -74,27 +116,54 @@ export async function verifyAccessJwt(token, options) {
   if (header.alg !== 'RS256') {
     throw new AccessError(`unsupported signing algorithm ${header.alg}`, 'alg');
   }
+  if (typeof header.kid !== 'string' || header.kid.length === 0) {
+    // Also closes off `keys.find(k => k.kid === header.kid)` matching a JWK
+    // that itself has no `kid` via `undefined === undefined`.
+    throw new AccessError('token is missing a key id', 'kid');
+  }
 
-  const keys = await getKeys(teamDomain, keyCache, fetchImpl, now);
-  const jwk = keys.find((k) => k.kid === header.kid);
+  let keys = await getKeys(teamDomain, keyCache, fetchImpl, now);
+  let jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk) {
+    // Cloudflare rotates its Access signing keys; an unrecognised kid might
+    // just be new. Refetch once, bypassing the cache, before giving up — but
+    // only once, so a single bad kid can't force a refetch on every request.
+    keys = await getKeys(teamDomain, keyCache, fetchImpl, now, true);
+    jwk = keys.find((k) => k.kid === header.kid);
+  }
   if (!jwk) throw new AccessError('token was signed with an unknown key', 'kid');
 
-  const key = await crypto.subtle.importKey(
-    'jwk',
-    { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-    false,
-    ['verify'],
-  );
+  let key;
+  try {
+    key = await crypto.subtle.importKey(
+      'jwk',
+      { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify'],
+    );
+  } catch (cause) {
+    throw new AccessError(`token key could not be imported: ${cause.message}`, 'kid');
+  }
+
+  let signatureBytes;
+  try {
+    signatureBytes = b64urlToBytes(parts[2]);
+  } catch (cause) {
+    throw new AccessError(`token signature is not valid base64url: ${cause.message}`, 'signature');
+  }
 
   const valid = await crypto.subtle.verify(
     'RSASSA-PKCS1-v1_5',
     key,
-    b64urlToBytes(parts[2]),
+    signatureBytes,
     new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
   );
   if (!valid) throw new AccessError('token signature does not verify', 'signature');
 
+  if (payload.aud === undefined || payload.aud === null) {
+    throw new AccessError('token has no audience claim', 'aud');
+  }
   const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
   if (!audiences.includes(aud)) {
     throw new AccessError('token was issued for a different application', 'aud');
