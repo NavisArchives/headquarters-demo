@@ -172,25 +172,24 @@ function loginPage(error, status = error ? 401 : 200) {
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
+/* The same one palette the app uses — HQ is dark, always, with no
+   prefers-color-scheme branch and no toggle. */
 :root{
-  --ground:#E9EEE8;--card:#FFFFFF;--ink:#16231B;--muted:#6E8175;--line:#D2DED1;
-  --green:#2D6A4F;--green-deep:#1B4332;--on-green:#FFFFFF;--red:#9E3B36;--red-soft:#F6DEDC;
+  color-scheme:dark;
+  --ground:#101613;--card:#18211C;--ink:#E6EEE8;--muted:#8A9C90;--line:#27332B;
+  --green:#6FBF8F;--green-deep:#A7DBBB;--on-green:#0E1611;--red:#E08A84;--red-soft:#2F1918;
   --sans:'Instrument Sans',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;
   --mono:'IBM Plex Mono',ui-monospace,'SF Mono',Menlo,monospace;
 }
-@media (prefers-color-scheme:dark){:root{
-  --ground:#101613;--card:#18211C;--ink:#E6EEE8;--muted:#8A9C90;--line:#27332B;
-  --green:#6FBF8F;--green-deep:#A7DBBB;--on-green:#0E1611;--red:#E08A84;--red-soft:#2F1918;
-}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100svh;display:grid;place-items:center;padding:24px;background:var(--ground);color:var(--ink);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
-.card{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:36px 32px;box-shadow:0 1px 2px rgba(22,35,27,.04),0 10px 30px -18px rgba(22,35,27,.25)}
+.card{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:36px 32px;box-shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px -18px rgba(0,0,0,.8)}
 .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 20px}
 h1{font-size:26px;line-height:1.1;margin:0 0 24px;font-weight:600}
 label{display:block;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
-input{width:100%;padding:12px 13px;font:15px/1.4 var(--sans);color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:10px;margin-bottom:18px}
+input{width:100%;min-height:48px;padding:12px 13px;font:15px/1.4 var(--sans);color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:10px;margin-bottom:18px}
 input:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px color-mix(in srgb,var(--green) 18%,transparent)}
-button{width:100%;padding:13px 16px;font:600 14px/1 var(--sans);color:var(--on-green);background:var(--green);border:0;border-radius:10px;cursor:pointer}
+button{width:100%;min-height:48px;padding:13px 16px;font:600 14px/1 var(--sans);color:var(--on-green);background:var(--green);border:0;border-radius:10px;cursor:pointer}
 button:hover{background:var(--green-deep)}
 .err{margin:0 0 18px;padding:10px 12px;border-radius:8px;background:var(--red-soft);color:var(--red);font-size:13.5px}
 </style></head>

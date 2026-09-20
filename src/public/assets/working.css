@@ -1,8 +1,6 @@
-.toolbar { display:flex; flex-wrap:wrap; gap:16px; align-items:end; }
 .field { display:block; min-width:0; margin:12px 0; }
 .field > .label { display:block; margin-bottom:6px; }
 .field > .text-input { width:100%; min-width:0; box-sizing:border-box; }
-.toolbar .field { flex:1 1 150px; }
 textarea.text-input { resize:vertical; }
 .editor { width:min(720px, calc(100vw - 32px)); max-height:90vh; overflow:auto; padding:28px; border:1px solid var(--line); border-radius:20px; background:var(--card); color:var(--ink); }
 .editor::backdrop { background:rgba(0,0,0,.45); }
@@ -19,3 +17,29 @@ th, td { padding:12px 8px; border-bottom:1px solid var(--line); }
 .invoice-print .addresses { display:grid; grid-template-columns:1fr 1fr; gap:24px; white-space:pre-line; }
 @media(max-width:600px) { .editor { padding:18px; } .invoice-line { grid-template-columns:1fr 1fr; } .invoice-print .addresses { grid-template-columns:1fr; } }
 @media print { body > :not(.editor) { display:none !important; } .editor { position:static; display:block; width:100%; max-height:none; border:0; padding:0; overflow:visible; } .editor > :not(.invoice-print) { display:none !important; } .invoice-print { color:#111; background:white; } }
+
+/* ---------- finance ----------
+   Header row, three totals, one invoices panel — stacked by the page's own
+   --gap. The action pills belong to the header row (as on Leads); before,
+   they sat loose between the subtitle and the cards and landed on top of
+   them. */
+.hero-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-left:auto; }
+@media (max-width:760px) { .hero-actions { margin-left:0; flex:1 1 100%; } }
+
+.card.stat { display:flex; flex-direction:column; justify-content:flex-start; gap:10px; }
+.card.stat > .eyebrow { margin:0; }
+.card.stat > h2 {
+  margin:0; font-size:clamp(26px, 3vw, 32px); font-weight:500;
+  letter-spacing:-.03em; line-height:1.1; font-variant-numeric:tabular-nums;
+}
+
+.card.invoices > .empty-state { padding-inline:0; }
+.invoice-rows { display:grid; gap:2px; margin:0 -12px -6px; }
+.invoice-row {
+  display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; justify-content:space-between;
+  padding:12px; border-radius:var(--r-sm);
+}
+.invoice-row + .invoice-row { box-shadow:0 -1px 0 var(--line-soft); }
+.invoice-row:hover { background:var(--soft-2); }
+.invoice-row > p { margin:0; flex:1 1 240px; min-width:0; font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
+.invoice-row > .btn { flex:none; }

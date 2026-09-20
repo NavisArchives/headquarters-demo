@@ -6,26 +6,32 @@ const treatments = [['standard', 'Standard · 21%'], ['reverse_charge', 'Reverse
 const mentions = { reverse_charge: 'BTW verlegd — intracommunautaire dienst', exempt_small: 'Bijzondere vrijstellingsregeling kleine ondernemingen', export: 'Export outside the EU' };
 
 export async function renderFinance() {
-  const root = el('div');
-  root.append(hero('Money', 'in', 'Clients, invoices and payments · amounts in EUR'));
-  const actions = el('div', 'toolbar');
+  // The page is one column on the dashboard's own gap: header row, the three
+  // totals, the invoices panel. The action pills live inside the header row
+  // (as on Leads) rather than floating between it and the cards below.
+  const root = el('div', 'grid');
+  const head = hero('Money', 'in', 'Clients, invoices and payments · amounts in EUR');
+  const actions = el('div', 'hero-actions');
+  head.append(actions);
   const totals = el('div', 'grid g-cards');
-  const list = el('section', 'card');
+  const list = el('section', 'card invoices');
   let clients = [];
   async function refresh() {
     const [overview, customerData, invoiceData] = await Promise.all([apiFetch(`${base}/overview`), apiFetch(`${base}/clients`), apiFetch(`${base}/invoices`)]);
     clients = customerData.clients;
     totals.replaceChildren();
     for (const [label, key] of [['Outstanding', 'outstanding_cents'], ['Overdue', 'overdue_cents'], ['Paid this year', 'paid_this_year_cents']]) {
-      const card = el('section', 'card'); card.append(el('p', 'eyebrow', label), el('h2', null, money(overview[key]))); totals.append(card);
+      const card = el('section', 'card stat'); card.append(el('p', 'eyebrow', label), el('h2', null, money(overview[key]))); totals.append(card);
     }
     list.replaceChildren(el('h2', null, 'Invoices'));
+    const rows = el('div', 'invoice-rows');
     if (!invoiceData.invoices.length) list.append(emptyState('Your first invoice starts here', 'Create a client, then a draft invoice. Numbers are assigned when you issue it.'));
     for (const invoice of invoiceData.invoices) {
-      const row = el('div', 'toolbar');
+      const row = el('div', 'invoice-row');
       row.append(el('p', null, `${invoice.number || 'Draft'} · ${invoice.subject || 'Untitled'} · ${clients.find(c => c.id === invoice.client_id)?.name || ''} · ${money(invoice.total_cents)} · ${invoice.overdue ? 'Overdue' : invoice.computed_status}`), button('Open invoice', () => openInvoice(invoice.id, clients, refresh)));
-      list.append(row);
+      rows.append(row);
     }
+    if (invoiceData.invoices.length) list.append(rows);
   }
   actions.append(button('New invoice', async () => {
     if (!clients.length) { await clientEditor(null, refresh); return; }
@@ -44,7 +50,7 @@ export async function renderFinance() {
     dialog.append(button('Add client', () => clientEditor(null, async () => { dialog.close(); await refresh(); })));
     for (const client of clients) dialog.append(button(client.name, () => clientEditor(client, async () => { dialog.close(); await refresh(); })));
   }), button('Invoice details', issuerEditor));
-  root.append(actions, totals, list); await refresh(); return root;
+  root.append(head, totals, list); await refresh(); return root;
 }
 
 async function clientEditor(client, refresh) {
