@@ -510,3 +510,477 @@ export async function setSetting(db, key, value) {
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
   ).bind(key, JSON.stringify(value), at).run();
 }
+
+/* ---------------------------------------------------------------------- *
+ * Finance (phase 6): clients, invoices, invoice_lines — migrations/0003.
+ * Money is integer cents everywhere; the only fractional number that is ever
+ * bound is a line's `quantity`, which the schema itself declares REAL (a
+ * client can be billed for 2.5 hours). Every cents figure — unit_cents,
+ * amount_cents, subtotal/vat/total_cents — is always Number.isInteger.
+ *
+ * Invoice numbers (`<n>.R.<INITIALS>.<YY>`) are allocated at issue, inside
+ * the single UPDATE that flips a draft to issued, via a correlated subquery
+ * over invoices for that year — so two concurrent issues cannot collide and
+ * the sequence is never computed in JS from a prior read.
+ * ---------------------------------------------------------------------- */
+
+/** Treatment -> rate and the mention it requires on the printed invoice.
+ *  Not a rate on its own: which treatment applies is a legal question for
+ *  the accountant, not something this module decides. */
+export const VAT_TREATMENTS = Object.freeze({
+  standard: Object.freeze({ rate: 21, mention: null }),
+  reverse_charge: Object.freeze({
+    rate: 0,
+    mention: 'BTW verlegd — intracommunautaire dienst',
+    requires_vat_number: true,
+  }),
+  exempt_small: Object.freeze({ rate: 0, mention: null }),
+  export: Object.freeze({ rate: 0, mention: 'Export outside the EU' }),
+});
+
+/** Seeded into settings.issuer on first read. From invoice 14-R.S.I.002 —
+ *  see design addendum 2. Editable later from the Admin screen; not here. */
+const ISSUER_DEFAULTS = Object.freeze({
+  name: 'Realis Agency',
+  address: 'Rue de la Démo 1, 1000 Testville',
+  vat_number: '0000.000.000',
+  company_reg: '0000.000.000',
+  phone: '+32 400 00 00 00',
+  email: 'owner@example.com',
+  payment_name: 'Huizenga Andy',
+  iban: 'BE00 0000 0000 0002',
+  bic: 'KREDBEBB',
+  payment_terms_days: 30,
+});
+
+/** Reads settings.issuer, seeding it with the addendum-2 constants the first
+ *  time anything asks. Every later read returns whatever is stored, so an
+ *  edit from the Admin screen (a later task) sticks. */
+export async function getIssuer(db) {
+  const existing = await getSetting(db, 'issuer');
+  if (existing) return existing;
+  await setSetting(db, 'issuer', ISSUER_DEFAULTS);
+  return ISSUER_DEFAULTS;
+}
+
+function assertVatTreatment(value) {
+  if (!Object.prototype.hasOwnProperty.call(VAT_TREATMENTS, value)) {
+    throw new ValidationError(`vat_treatment must be one of ${Object.keys(VAT_TREATMENTS).join(', ')}`, 'vat_treatment');
+  }
+  return value;
+}
+
+/** One source of "today", matching nowIso()'s clock so financeOverview and
+ *  issueInvoice never disagree about what day it is. */
+function todayDate() {
+  return nowIso().slice(0, 10);
+}
+
+function addDays(dateStr, days) {
+  const d = new Date(`${dateStr}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/* --- Clients ------------------------------------------------------------ */
+
+const CLIENT_COLUMNS = 'id, name, initials, slug, email, address, country, vat_number, company_reg, created_at';
+const CLIENT_WRITABLE = Object.freeze(['name', 'initials', 'slug', 'email', 'address', 'country', 'vat_number', 'company_reg']);
+
+export async function listClients(db) {
+  const { results } = await db.prepare(`SELECT ${CLIENT_COLUMNS} FROM clients ORDER BY name ASC`).bind().all();
+  return results ?? [];
+}
+
+export async function createClient(db, input = {}) {
+  const name = requireString(input.name, 'name');
+  const at = nowIso();
+
+  return db.prepare(
+    `INSERT INTO clients (name, initials, slug, email, address, country, vat_number, company_reg, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     RETURNING ${CLIENT_COLUMNS}`,
+  ).bind(
+    name,
+    input.initials ?? null,
+    input.slug ?? null,
+    input.email ?? null,
+    input.address ?? null,
+    typeof input.country === 'string' && input.country ? input.country : 'BE',
+    input.vat_number ?? null,
+    input.company_reg ?? null,
+    at,
+  ).first();
+}
+
+export async function updateClient(db, id, patch = {}) {
+  assertId(id);
+
+  const sets = [];
+  const args = [];
+
+  for (const field of CLIENT_WRITABLE) {
+    if (patch[field] === undefined) continue;
+    if (field === 'name') { sets.push('name = ?'); args.push(requireString(patch.name, 'name')); continue; }
+    sets.push(`${field} = ?`);
+    args.push(patch[field]);
+  }
+
+  if (!sets.length) throw new ValidationError('nothing to update', 'patch');
+  args.push(id);
+
+  return db.prepare(
+    `UPDATE clients SET ${sets.join(', ')} WHERE id = ? RETURNING ${CLIENT_COLUMNS}`,
+  ).bind(...args).first();
+}
+
+/* --- Invoices ------------------------------------------------------------ */
+
+const INVOICE_COLUMNS = [
+  'id', 'number', 'seq', 'year', 'client_id', 'slug', 'subject', 'po_number', 'status',
+  'issued_on', 'due_on', 'sent_on', 'paid_on', 'currency', 'vat_treatment',
+  'subtotal_cents', 'vat_cents', 'total_cents', 'notes', 'created_at', 'updated_at',
+].join(', ');
+
+const INVOICE_WRITABLE = Object.freeze(['client_id', 'slug', 'subject', 'po_number', 'vat_treatment', 'currency', 'notes']);
+
+const LINE_COLUMNS = 'id, invoice_id, description, quantity, unit_cents, amount_cents, no_charge, position';
+
+/** draft (no number) -> issued -> sent (has sent_on) -> paid (has paid_on);
+ *  void overrides all of it. Never stored — computed here, at read time,
+ *  every time, so it can never go stale. */
+function withComputedStatus(row, day) {
+  let computedStatus = 'void';
+  if (row.status !== 'void') {
+    if (!row.number) computedStatus = 'draft';
+    else if (row.paid_on) computedStatus = 'paid';
+    else if (row.sent_on) computedStatus = 'sent';
+    else computedStatus = 'issued';
+  }
+
+  const overdue = row.status !== 'void'
+    && !!row.due_on && row.due_on < day && !row.paid_on;
+
+  return { ...row, computed_status: computedStatus, overdue };
+}
+
+const INVOICE_STATUS_FILTERS = Object.freeze({
+  draft: 'number IS NULL',
+  issued: "number IS NOT NULL AND sent_on IS NULL AND status != 'void'",
+  sent: "sent_on IS NOT NULL AND paid_on IS NULL AND status != 'void'",
+  paid: "paid_on IS NOT NULL AND status != 'void'",
+  void: "status = 'void'",
+});
+
+export async function listInvoices(db, filter = {}) {
+  const where = [];
+  const args = [];
+
+  if (filter.client_id !== undefined) { where.push('client_id = ?'); args.push(requireInt(filter.client_id, 'client_id')); }
+  if (filter.year !== undefined) { where.push('year = ?'); args.push(requireInt(filter.year, 'year')); }
+
+  const day = todayDate();
+  if (filter.status !== undefined) {
+    if (filter.status === 'overdue') {
+      where.push('due_on IS NOT NULL AND due_on < ? AND paid_on IS NULL AND status != \'void\'');
+      args.push(day);
+    } else if (INVOICE_STATUS_FILTERS[filter.status]) {
+      where.push(INVOICE_STATUS_FILTERS[filter.status]);
+    } else {
+      const allowed = [...Object.keys(INVOICE_STATUS_FILTERS), 'overdue'].join(', ');
+      throw new ValidationError(`status must be one of ${allowed}`, 'status');
+    }
+  }
+
+  const sql = `SELECT ${INVOICE_COLUMNS} FROM invoices`
+    + (where.length ? ` WHERE ${where.join(' AND ')}` : '')
+    + ' ORDER BY id DESC';
+
+  const { results } = await db.prepare(sql).bind(...args).all();
+  return (results ?? []).map((row) => withComputedStatus(row, day));
+}
+
+export async function getInvoice(db, id) {
+  assertId(id);
+
+  const invoice = await db.prepare(`SELECT ${INVOICE_COLUMNS} FROM invoices WHERE id = ?`).bind(id).first();
+  if (!invoice) return null;
+
+  const client = await db.prepare(`SELECT ${CLIENT_COLUMNS} FROM clients WHERE id = ?`).bind(invoice.client_id).first();
+  const { results: lines } = await db.prepare(
+    `SELECT ${LINE_COLUMNS} FROM invoice_lines WHERE invoice_id = ? ORDER BY position ASC, id ASC`,
+  ).bind(id).all();
+
+  return { ...withComputedStatus(invoice, todayDate()), client: client ?? null, lines: lines ?? [] };
+}
+
+export async function createInvoice(db, input = {}) {
+  const clientId = requireInt(input.client_id, 'client_id');
+  const vatTreatment = assertVatTreatment(input.vat_treatment ?? 'reverse_charge');
+  const at = nowIso();
+
+  return db.prepare(
+    `INSERT INTO invoices (
+       number, seq, year, client_id, slug, subject, po_number, status,
+       issued_on, due_on, sent_on, paid_on, currency, vat_treatment,
+       subtotal_cents, vat_cents, total_cents, notes, created_at, updated_at
+     )
+     VALUES (NULL, NULL, NULL, ?, ?, ?, ?, 'draft', NULL, NULL, NULL, NULL, ?, ?, 0, 0, 0, ?, ?, ?)
+     RETURNING ${INVOICE_COLUMNS}`,
+  ).bind(
+    clientId,
+    input.slug ?? null,
+    typeof input.subject === 'string' ? input.subject : '',
+    input.po_number ?? null,
+    typeof input.currency === 'string' && input.currency ? input.currency : 'EUR',
+    vatTreatment,
+    typeof input.notes === 'string' ? input.notes : '',
+    at,
+    at,
+  ).first();
+}
+
+/** Drafts only — a number means it was issued, and an issued invoice's terms
+ *  do not change retroactively. */
+export async function updateInvoice(db, id, patch = {}) {
+  assertId(id);
+
+  const current = await db.prepare('SELECT id, number FROM invoices WHERE id = ?').bind(id).first();
+  if (!current) return null;
+  if (current.number !== null) throw new ValidationError('only a draft invoice can be edited', 'status');
+
+  const sets = [];
+  const args = [];
+
+  for (const field of INVOICE_WRITABLE) {
+    if (patch[field] === undefined) continue;
+    if (field === 'client_id') { sets.push('client_id = ?'); args.push(requireInt(patch.client_id, 'client_id')); continue; }
+    if (field === 'vat_treatment') { sets.push('vat_treatment = ?'); args.push(assertVatTreatment(patch.vat_treatment)); continue; }
+    sets.push(`${field} = ?`);
+    args.push(patch[field]);
+  }
+
+  if (!sets.length) throw new ValidationError('nothing to update', 'patch');
+
+  sets.push('updated_at = ?');
+  args.push(nowIso());
+  args.push(id);
+
+  return db.prepare(
+    `UPDATE invoices SET ${sets.join(', ')} WHERE id = ? RETURNING ${INVOICE_COLUMNS}`,
+  ).bind(...args).first();
+}
+
+/** qty is the only place a non-integer is ever legitimately bound in this
+ *  module — the schema declares `quantity REAL`. amount_cents is always
+ *  computed back to an integer: exact when qty is already whole, rounded
+ *  half up (Math.round, in integer arithmetic) only when it is fractional. */
+function lineAmountCents(qty, unitCents) {
+  const amount = qty * unitCents;
+  return Number.isInteger(qty) ? amount : Math.round(amount);
+}
+
+function assertInvoiceLine(line, index) {
+  const description = requireString(line?.description, `lines[${index}].description`);
+  if (typeof line.qty !== 'number' || !Number.isFinite(line.qty) || line.qty <= 0) {
+    throw new ValidationError(`lines[${index}].qty must be a positive number`, `lines[${index}].qty`);
+  }
+  if (!Number.isInteger(line.unit_cents) || line.unit_cents < 0) {
+    throw new ValidationError(`lines[${index}].unit_cents must be a non-negative integer (cents)`, `lines[${index}].unit_cents`);
+  }
+
+  const noCharge = line.no_charge ? 1 : 0;
+  // A no-charge line prints "NO CHARGE" rather than €0,00 — it still costs
+  // the client nothing, so it never contributes to the subtotal.
+  const amountCents = noCharge ? 0 : lineAmountCents(line.qty, line.unit_cents);
+
+  return { description, qty: line.qty, unit_cents: line.unit_cents, amount_cents: amountCents, no_charge: noCharge };
+}
+
+/** Drafts only. Replaces every line and recomputes subtotal/vat/total in
+ *  cents from the invoice's current vat_treatment. */
+export async function setInvoiceLines(db, id, lines = []) {
+  assertId(id);
+  if (!Array.isArray(lines) || !lines.length) throw new ValidationError('at least one line is required', 'lines');
+
+  const current = await db.prepare('SELECT id, number, vat_treatment FROM invoices WHERE id = ?').bind(id).first();
+  if (!current) return null;
+  if (current.number !== null) throw new ValidationError('only a draft invoice can have its lines set', 'status');
+
+  const clean = lines.map((line, index) => assertInvoiceLine(line, index));
+
+  await db.prepare('DELETE FROM invoice_lines WHERE invoice_id = ?').bind(id).run();
+
+  for (let i = 0; i < clean.length; i += 1) {
+    const line = clean[i];
+    // eslint-disable-next-line no-await-in-loop -- lines are few and order (position) matters
+    await db.prepare(
+      `INSERT INTO invoice_lines (invoice_id, description, quantity, unit_cents, amount_cents, no_charge, position)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, line.description, line.qty, line.unit_cents, line.amount_cents, line.no_charge, i).run();
+  }
+
+  const subtotalCents = clean.reduce((sum, l) => sum + l.amount_cents, 0);
+  const rate = VAT_TREATMENTS[current.vat_treatment]?.rate ?? 0;
+  const vatCents = Math.round((subtotalCents * rate) / 100);
+  const totalCents = subtotalCents + vatCents;
+  const at = nowIso();
+
+  const updated = await db.prepare(
+    `UPDATE invoices SET subtotal_cents = ?, vat_cents = ?, total_cents = ?, updated_at = ?
+     WHERE id = ? RETURNING ${INVOICE_COLUMNS}`,
+  ).bind(subtotalCents, vatCents, totalCents, at, id).first();
+
+  return { ...updated, lines: clean.map((l, i) => ({ ...l, invoice_id: id, position: i })) };
+}
+
+/** Allocates `<n>.R.<INITIALS>.<YY>` and flips a draft to issued, all inside
+ *  one UPDATE: `seq` and `number` are both computed by a correlated subquery
+ *  over invoices for that year (COALESCE(MAX(seq), 0) + 1), guarded by
+ *  `WHERE number IS NULL` so two concurrent issues cannot collide and a
+ *  second issue attempt affects no row instead of reissuing. */
+export async function issueInvoice(db, id, on) {
+  assertId(id);
+
+  const current = await db.prepare(
+    `SELECT i.id, i.vat_treatment, c.initials, c.vat_number
+     FROM invoices i JOIN clients c ON c.id = i.client_id
+     WHERE i.id = ?`,
+  ).bind(id).first();
+  if (!current) return null;
+
+  if (current.vat_treatment === 'reverse_charge' && !current.vat_number) {
+    throw new ValidationError("reverse_charge requires the client's VAT number", 'vat_number');
+  }
+
+  const initials = typeof current.initials === 'string' ? current.initials.trim() : '';
+  if (!initials) throw new ValidationError('the client needs initials before an invoice can be issued', 'initials');
+
+  const issuedOn = on ?? todayDate();
+  const year = Number(issuedOn.slice(0, 4));
+  const yy = String(year % 100).padStart(2, '0');
+  const dueOn = addDays(issuedOn, 30);
+  const at = nowIso();
+
+  // Bound twice: once for `seq`, once inside the `number` it is stitched into.
+  // Both read the same WHERE year = ? snapshot within this one statement.
+  const nextSeq = '(SELECT COALESCE(MAX(seq), 0) + 1 FROM invoices WHERE year = ?)';
+
+  const updated = await db.prepare(
+    `UPDATE invoices
+     SET seq = ${nextSeq},
+         year = ?,
+         number = ${nextSeq} || '.R.' || ? || '.' || ?,
+         status = 'issued',
+         issued_on = ?,
+         due_on = ?,
+         updated_at = ?
+     WHERE id = ? AND number IS NULL
+     RETURNING ${INVOICE_COLUMNS}`,
+  ).bind(
+    year, year, year, initials, yy, issuedOn, dueOn, at, id,
+  ).first();
+
+  if (!updated) throw new ValidationError('invoice is already issued', 'status');
+  return updated;
+}
+
+export async function markSent(db, id, on) {
+  assertId(id);
+  const at = nowIso();
+  const sentOn = on ?? todayDate();
+
+  return db.prepare(
+    `UPDATE invoices SET sent_on = ?, updated_at = ?
+     WHERE id = ? AND number IS NOT NULL AND status != 'void'
+     RETURNING ${INVOICE_COLUMNS}`,
+  ).bind(sentOn, at, id).first();
+}
+
+export async function markPaid(db, id, on) {
+  assertId(id);
+  const at = nowIso();
+  const paidOn = on ?? todayDate();
+
+  return db.prepare(
+    `UPDATE invoices SET paid_on = ?, updated_at = ?
+     WHERE id = ? AND number IS NOT NULL AND status != 'void'
+     RETURNING ${INVOICE_COLUMNS}`,
+  ).bind(paidOn, at, id).first();
+}
+
+/** Never deletes, never clears `number` — a cancelled invoice is voided,
+ *  the number stays (a legal requirement, not tidiness). Only an issued
+ *  (non-draft) invoice can be voided; a draft is deleted instead. */
+export async function voidInvoice(db, id, reason) {
+  assertId(id);
+  const reasonText = typeof reason === 'string' ? reason.trim() : '';
+  if (!reasonText) throw new ValidationError('a reason is required to void an invoice', 'reason');
+
+  const at = nowIso();
+
+  return db.prepare(
+    `UPDATE invoices
+     SET status = 'void', notes = TRIM(notes || CHAR(10) || 'Voided: ' || ?), updated_at = ?
+     WHERE id = ? AND number IS NOT NULL
+     RETURNING ${INVOICE_COLUMNS}`,
+  ).bind(reasonText, at, id).first();
+}
+
+/** Drafts only — an issued invoice's number must never disappear. */
+export async function deleteDraft(db, id) {
+  assertId(id);
+
+  const current = await db.prepare('SELECT id, number FROM invoices WHERE id = ?').bind(id).first();
+  if (!current) return false;
+  if (current.number !== null) throw new ValidationError('only a draft invoice can be deleted', 'status');
+
+  const result = await db.prepare('DELETE FROM invoices WHERE id = ?').bind(id).run();
+  return (result?.meta?.changes ?? 0) > 0;
+}
+
+/** `{ outstanding_cents, overdue_cents, paid_this_year_cents, by_month[], by_client[] }`.
+ *  `overdue_cents` is computed from `due_on` against `today` every time —
+ *  there is no stored overdue column to go stale. */
+export async function financeOverview(db, today) {
+  const day = today ?? todayDate();
+  const year = day.slice(0, 4);
+
+  const outstanding = await db.prepare(
+    `SELECT COALESCE(SUM(total_cents), 0) AS cents FROM invoices
+     WHERE number IS NOT NULL AND paid_on IS NULL AND status != 'void'`,
+  ).bind().first();
+
+  const overdue = await db.prepare(
+    `SELECT COALESCE(SUM(total_cents), 0) AS cents FROM invoices
+     WHERE number IS NOT NULL AND paid_on IS NULL AND status != 'void'
+       AND due_on IS NOT NULL AND due_on < ?`,
+  ).bind(day).first();
+
+  const paidThisYear = await db.prepare(
+    `SELECT COALESCE(SUM(total_cents), 0) AS cents FROM invoices
+     WHERE paid_on IS NOT NULL AND status != 'void' AND substr(paid_on, 1, 4) = ?`,
+  ).bind(year).first();
+
+  const { results: byMonth } = await db.prepare(
+    `SELECT substr(issued_on, 1, 7) AS month, COALESCE(SUM(total_cents), 0) AS cents
+     FROM invoices
+     WHERE issued_on IS NOT NULL AND status != 'void' AND substr(issued_on, 1, 4) = ?
+     GROUP BY month ORDER BY month ASC`,
+  ).bind(year).all();
+
+  const { results: byClient } = await db.prepare(
+    `SELECT c.id AS client_id, c.name AS name, COALESCE(SUM(i.total_cents), 0) AS outstanding_cents
+     FROM clients c JOIN invoices i ON i.client_id = c.id
+     WHERE i.number IS NOT NULL AND i.paid_on IS NULL AND i.status != 'void'
+     GROUP BY c.id, c.name ORDER BY outstanding_cents DESC`,
+  ).bind().all();
+
+  return {
+    outstanding_cents: outstanding?.cents ?? 0,
+    overdue_cents: overdue?.cents ?? 0,
+    paid_this_year_cents: paidThisYear?.cents ?? 0,
+    by_month: byMonth ?? [],
+    by_client: byClient ?? [],
+  };
+}
