@@ -182,10 +182,10 @@ export async function renderHQ(ctx) {
   const { store } = ctx;
   const fragment = document.createDocumentFragment();
 
-  const name = firstNameFromEmail(store.email);
-  const heroNode = name
-    ? hero('Welcome back,', name, heroSub(store.status))
-    : hero('Welcome', 'back', heroSub(store.status));
+  // Behind the password gate there is no email to read a name from; this
+  // is a one-owner dashboard, so the owner's first name is the fallback.
+  const name = firstNameFromEmail(store.email) || 'Andy';
+  const heroNode = hero('Welcome back,', name, heroSub(store.status));
   fragment.appendChild(heroNode);
 
   const home = await loadHome(store);
