@@ -58,6 +58,16 @@ describe('buildDesignedEmail', () => {
     expect(html).toContain('width:680px');
   });
 
+  it('escapes the hero URL, so a quote in the profile cannot escape the attribute', () => {
+    const html = buildDesignedEmail({
+      body: BODY,
+      profile: { hero: 'https://x.test/a.jpg" onerror="alert(1)" data-x="<b>', name: 'Andy' },
+    });
+    expect(html).toContain('src="https://x.test/a.jpg&quot; onerror=&quot;alert(1)&quot; data-x=&quot;&lt;b&gt;"');
+    expect(html).not.toContain('onerror="alert(1)"');
+    expect(html).not.toContain('data-x="<b>');
+  });
+
   it('escapes HTML-significant characters in the body', () => {
     const html = buildDesignedEmail({ body: 'Heading\n\nA & B < C > D', profile: {} });
     expect(html).toContain('A &amp; B &lt; C &gt; D');

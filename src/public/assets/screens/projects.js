@@ -578,9 +578,13 @@ export async function renderProjectDetail(ctx, slug) {
     right.appendChild(localCard);
   }
 
+  // Registry notes (projects.json, the sanctioned Recall exception) are dated
+  // and read-only: only a deploy changes them. They are kept visibly apart
+  // from the editable D1 notes below, which are "Your notes" (final review H3).
   if (project.notes?.length) {
     const notesCard = el('section', 'card soft');
     notesCard.appendChild(el('p', 'eyebrow', 'Notes from the project'));
+    notesCard.appendChild(el('p', 'hint', 'From the repository — read-only, changed by a deploy.'));
     const list = el('div', 'rx-notes');
     for (const note of project.notes) {
       const row = el('div', 'rx-note');
@@ -605,8 +609,11 @@ export async function renderProjectDetail(ctx, slug) {
     apiFetch(`/api/projects/${slug}/meta`), apiFetch(`/api/missions?slug=${encodeURIComponent(slug)}`),
   ]);
   const notesCard = el('section', 'card');
-  notesCard.append(el('h3', null, 'Project notes'));
-  const notes = input('Notes', meta.notes, 'textarea');
+  notesCard.append(
+    el('h3', null, 'Your notes'),
+    el('p', 'hint', 'Only this box is yours to edit; it is saved to HQ, not to the repository.'),
+  );
+  const notes = input('Your notes', meta.notes, 'textarea');
   notesCard.append(notes.wrap, button('Save notes', async () => {
     await send(`/api/projects/${slug}/meta`, 'PUT', { notes: notes.control.value, pinned: meta.pinned });
     notice(notesCard, 'Saved');

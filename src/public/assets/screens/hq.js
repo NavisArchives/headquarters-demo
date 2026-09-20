@@ -24,31 +24,74 @@ function firstNameFromEmail(email) {
 }
 
 /**
- * The money HQ has to say something about. Overdue invoices are an attention
- * item; "part 2 not yet invoiced" is NOT — nobody is late, it is the owner's
- * own choice when to send it, so it belongs in the summary card instead.
+ * Everything home needs, each source settled on its own.
  *
- * Finance is allowed to be unreachable: home renders without it.
+ * A rejected fetch is NOT an empty one. Every source that fails comes back as
+ * a `failures` entry and is rendered as a row in "Needs attention" — which is
+ * exactly where a broken data source belongs — instead of being folded into
+ * `[]` and disappearing behind "Nothing needs you" (final review B4).
+ *
+ * Overdue invoices are an attention item; "part 2 not yet invoiced" is NOT —
+ * nobody is late, it is the owner's own choice when to send it, so it belongs
+ * in the summary card instead.
  */
-async function loadFinance() {
-  const [overview, overdue] = await Promise.allSettled([
+export async function loadHome(store) {
+  const [missions, overview, financeOverview, overdue] = await Promise.allSettled([
+    apiFetch('/api/missions'),
+    apiFetch('/api/overview'),
     apiFetch('/api/finance/overview'),
     apiFetch('/api/finance/invoices?status=overdue'),
   ]);
+
+  const failures = [];
+  const note = (source, result) => {
+    if (result.status !== 'rejected') return true;
+    failures.push({ source, message: result.reason?.message || 'the request failed' });
+    return false;
+  };
+
+  const missionsOk = note('Missions', missions);
+  const overviewOk = note('Leads & follow-ups', overview);
+  // Finance is two fetches but one source as far as the owner is concerned:
+  // one row, not two, when the whole screen is down.
+  if (financeOverview.status === 'rejected' && overdue.status === 'rejected') {
+    note('Finance', financeOverview);
+  } else {
+    note('Finance overview', financeOverview);
+    note('Overdue invoices', overdue);
+  }
+  // Shell data, fetched at boot: null means /api/status was not reached.
+  if (!store?.status) failures.push({ source: 'Project status', message: 'status was not reached' });
+
   return {
-    overview: overview.status === 'fulfilled' ? overview.value : null,
+    missions: missionsOk ? (missions.value?.missions ?? []) : [],
+    missionsOk,
+    overview: overviewOk ? overview.value : {},
+    overviewOk,
+    financeOverview: financeOverview.status === 'fulfilled' ? financeOverview.value : null,
     overdue: overdue.status === 'fulfilled' ? (overdue.value.invoices ?? []) : [],
+    failures,
   };
 }
 
-function attentionSection(merged, missions, navigate, followups = [], overdue = []) {
+/** One honest row per source that could not be reached. */
+function failureRow(failure) {
+  return attentionRow({
+    dot: 'd-bad',
+    who: `${failure.source} could not be loaded — ${failure.message}`,
+    sub: 'Reload the page to try again.',
+    when: '',
+  });
+}
+
+export function attentionSection(merged, missions, navigate, followups = [], overdue = [], failures = []) {
   const section = el('section', 'card');
   section.appendChild(el('p', 'eyebrow', 'Needs attention'));
 
   const downProjects = merged.filter((p) => p.state?.kind === 'down' || p.state?.kind === 'failed');
   const blockedMissions = missions.filter((m) => m.status === 'blocked');
 
-  if (!downProjects.length && !blockedMissions.length && !followups.length && !overdue.length) {
+  if (!failures.length && !downProjects.length && !blockedMissions.length && !followups.length && !overdue.length) {
     section.appendChild(emptyState(
       'Nothing needs you',
       'Anything down, any mission blocked, any overdue follow-up shows up here. Empty is the good state, not a broken one.',
@@ -57,6 +100,9 @@ function attentionSection(merged, missions, navigate, followups = [], overdue = 
   }
 
   const rows = el('div', 'rows');
+  // Failures first: if a source is down, nothing below it can be trusted to
+  // be complete.
+  for (const failure of failures) rows.appendChild(failureRow(failure));
   for (const project of downProjects) {
     rows.appendChild(attentionRow({
       dot: 'd-bad',
@@ -99,7 +145,7 @@ function activitySection(activity) {
   return section;
 }
 
-function missionsPanel(missions) {
+function missionsPanel(missions, ok = true) {
   const panel = el('section', 'panel');
   panel.appendChild(el('p', 'eyebrow', 'Missions'));
 
@@ -110,7 +156,9 @@ function missionsPanel(missions) {
   if (!shown.length) {
     const empty = el('div');
     empty.style.cssText = 'padding:22px 4px;font-size:13.5px;line-height:1.55;opacity:.75';
-    empty.textContent = 'No missions yet. Add one from the Missions tab, or accept a proposal when a reply comes in.';
+    empty.textContent = ok
+      ? 'No missions yet. Add one from the Missions tab, or accept a proposal when a reply comes in.'
+      : 'Missions could not be loaded, so this panel is empty for the wrong reason. Reload the page.';
     panel.appendChild(empty);
   } else {
     for (const mission of shown) panel.appendChild(missionRow(mission));
@@ -140,9 +188,8 @@ export async function renderHQ(ctx) {
     : hero('Welcome', 'back', heroSub(store.status));
   fragment.appendChild(heroNode);
 
-  const [{ missions }, overview, finance] = await Promise.all([
-    apiFetch('/api/missions'), apiFetch('/api/overview'), loadFinance(),
-  ]);
+  const home = await loadHome(store);
+  const { missions, overview } = home;
 
   // The same project picture as the Projects tab, full width under the hero:
   // one click from home reaches any live site, admin or local server.
@@ -150,19 +197,24 @@ export async function renderHQ(ctx) {
 
   const grid = el('div', 'grid g-2');
   const left = el('div', 'grid');
-  left.appendChild(attentionSection(store.merged, missions, ctx.navigate, overview.followups, finance.overdue));
-  left.appendChild(activitySection(overview.activity));
+  left.appendChild(attentionSection(store.merged, missions, ctx.navigate, overview.followups ?? [], home.overdue, home.failures));
+  left.appendChild(activitySection(overview.activity ?? []));
   grid.appendChild(left);
 
   const right = el('div', 'grid');
-  right.appendChild(missionsPanel(missions));
+  right.appendChild(missionsPanel(missions, home.missionsOk));
   const summary = el('section', 'card');
-  const moneyLines = financeLines(finance.overview);
-  summary.append(
-    el('p', 'eyebrow', moneyLines.length ? 'Leads & money' : 'Leads'),
-    el('h2', null, `${overview.leads?.total || 0} in the pipeline`),
-    el('p', null, `${overview.leads?.conversations || 0} conversations · ${overview.leads?.won || 0} accepted`),
-  );
+  const moneyLines = financeLines(home.financeOverview);
+  summary.append(el('p', 'eyebrow', moneyLines.length ? 'Leads & money' : 'Leads'));
+  if (home.overviewOk) {
+    summary.append(
+      el('h2', null, `${overview.leads?.total || 0} in the pipeline`),
+      el('p', null, `${overview.leads?.conversations || 0} conversations · ${overview.leads?.won || 0} accepted`),
+    );
+  } else {
+    // No figure at all beats a confident zero.
+    summary.append(el('p', 'hint', 'Lead figures could not be loaded.'));
+  }
   for (const line of moneyLines) summary.append(el('p', 'money-line', line));
   right.append(summary);
   grid.appendChild(right);

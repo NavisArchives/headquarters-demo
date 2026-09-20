@@ -73,7 +73,7 @@ export function buildDesignedEmail(opts) {
   var rows = '';
   if (p.studio) rows += '<tr><td ' + pad('36px 56px 20px 56px') + '><div style="font-family:' + ESERIF + ';font-size:13px;letter-spacing:3px;text-transform:uppercase;color:' + EC.muted + ';line-height:18px;">' + eesc(p.studio) + '</div></td></tr>';
   var hero = heroSrc(p);
-  if (hero) rows += '<tr><td style="padding:0;"><img src="' + hero + '" width="' + EW + '" alt="' + eesc(p.name) + '" style="display:block;width:100%;max-width:' + EW + 'px;height:auto;border:0;"></td></tr>';
+  if (hero) rows += '<tr><td style="padding:0;"><img src="' + eesc(hero) + '" width="' + EW + '" alt="' + eesc(p.name) + '" style="display:block;width:100%;max-width:' + EW + 'px;height:auto;border:0;"></td></tr>';
   if (heading) rows += '<tr><td ' + pad('40px 56px 0 56px') + '><div style="font-family:' + ESERIF + ';font-size:34px;line-height:40px;color:' + EC.ink + ';">' + eesc(heading) + '</div></td></tr>';
   if (sub) rows += text(sub, 12);
   paras.forEach(function (t) { rows += text(t, 20); });
