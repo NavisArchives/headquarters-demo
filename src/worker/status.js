@@ -173,6 +173,18 @@ export async function buildStatus(registry, env, { fetchImpl = fetch, now = Date
   };
 }
 
+/**
+ * Forget the cached status. Starting or stopping a local service changes what
+ * a probe would find, and a five-minute-old "Local only" would contradict the
+ * button the person just pressed.
+ */
+export async function invalidateStatus(env, ctx = null) {
+  const drop = env?.STATUS?.delete?.(CACHE_KEY);
+  if (!drop) return;
+  if (ctx?.waitUntil) ctx.waitUntil(drop);
+  else await drop;
+}
+
 /** buildStatus behind a five-minute KV cache. */
 export async function getStatus(registry, env, ctx, deps = {}) {
   const cached = await env.STATUS.get(CACHE_KEY, 'json');

@@ -351,6 +351,12 @@ export function validateRegistry(data) {
             errors.push(`${sat}.run must be a non-empty argv array`);
           }
           if (!Number.isInteger(s.port)) errors.push(`${sat}.port must be an integer`);
+          // Some services exist on the card but must never be started from
+          // HQ: launchd owns them, or a human does. `manual` says so, and the
+          // Mac bridge refuses to run them.
+          if (s.manual !== undefined && typeof s.manual !== 'boolean') {
+            errors.push(`${sat}.manual must be a boolean`);
+          }
           if (s.env !== undefined) {
             if (typeof s.env !== 'object' || s.env === null || Array.isArray(s.env)) {
               errors.push(`${sat}.env must be an object`);
@@ -412,4 +418,30 @@ export function probeTargets(registry) {
     }
   }
   return targets;
+}
+
+/**
+ * Every service HQ could address, flattened: `{ slug, name, port, url, manual }`.
+ * The same flattening the Mac bridge does over the same file — this side uses
+ * it to refuse an unknown slug/name pair before any request leaves the Worker.
+ */
+export function localServices(registry) {
+  const out = [];
+  for (const project of registry ?? []) {
+    const services = project?.local?.services;
+    if (!Array.isArray(services)) continue;
+    const link = project.links?.local ?? {};
+    for (const service of services) {
+      if (!service?.id || !Number.isInteger(service.port)) continue;
+      out.push({
+        slug: project.slug,
+        name: service.id,
+        label: service.label ?? service.id,
+        port: service.port,
+        url: link.service === service.id && link.url ? link.url : `http://localhost:${service.port}`,
+        manual: service.manual === true,
+      });
+    }
+  }
+  return out;
 }

@@ -5,6 +5,7 @@ import { getStatus } from './status.js';
 import { handleMissions } from './api/missions.js';
 import { handleLeads } from './api/leads.js';
 import { handleGmail } from './api/gmail.js';
+import { handleServices } from './api/services.js';
 import { handleReplies } from './api/replies.js';
 import { handleWorkspace } from './api/workspace.js';
 import { handleFinance } from './api/finance.js';
@@ -94,6 +95,12 @@ export default {
     // it, so nothing may reach it unauthenticated.
     const gmail = await handleGmail(request, env, url);
     if (gmail) return gmail;
+
+    // Starting and stopping the dev servers on the Mac, through the same
+    // bridge. The registry goes in because an unknown slug/service pair is
+    // refused here, before anything is forwarded.
+    const services = await handleServices(request, env, url, registry, { ctx });
+    if (services) return services;
 
     if (url.pathname === '/api/status') {
       return json(await getStatus(registry, env, ctx));
