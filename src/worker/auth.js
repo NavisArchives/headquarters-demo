@@ -5,6 +5,11 @@ const SESSION_DAYS = 30;
 const SESSION_MAX_AGE_SEC = SESSION_DAYS * 86400;
 const SESSION_MAX_AGE_MS = SESSION_MAX_AGE_SEC * 1000;
 
+// Mirrors the LEADS worker's login lockout: 5 wrong passwords from the same
+// IP within 15 minutes, then a 429 until the window lapses.
+const LOGIN_FAIL_LIMIT = 5;
+const LOGIN_FAIL_TTL_SEC = 900;
+
 function text(body, status) {
   return new Response(body, {
     status,
@@ -105,6 +110,48 @@ function setCookieHeader(value, maxAgeSec) {
   return `${COOKIE_NAME}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSec}`;
 }
 
+/* ---------- login rate limiting ---------- */
+
+function clientIp(request) {
+  return request.headers.get('CF-Connecting-IP') ?? 'unknown';
+}
+
+// Set once so a KV-less environment (tests, local `wrangler dev` without a
+// bound namespace) doesn't spam the log on every login attempt.
+let warnedNoStatusKv = false;
+
+/**
+ * Absent KV means "no counter, not no protection": a request with no
+ * `env.STATUS` binding at all (tests, local dev without KV configured) is
+ * let through as if it had never failed before, rather than the Worker
+ * throwing or every login attempt being silently 429'd. In a real
+ * deployment the binding always exists (it's declared in wrangler.jsonc and
+ * already used by status.js), so this path only matters off-platform.
+ */
+async function loginFailCount(env, ip) {
+  if (!env.STATUS) {
+    if (!warnedNoStatusKv) {
+      warnedNoStatusKv = true;
+      console.warn('auth: STATUS KV binding is not available — login rate limiting is disabled');
+    }
+    return 0;
+  }
+  const raw = await env.STATUS.get(`login-fail:${ip}`);
+  const count = Number(raw);
+  return Number.isFinite(count) && count > 0 ? count : 0;
+}
+
+async function recordLoginFailure(env, ip) {
+  if (!env.STATUS) return;
+  const count = await loginFailCount(env, ip);
+  await env.STATUS.put(`login-fail:${ip}`, String(count + 1), { expirationTtl: LOGIN_FAIL_TTL_SEC });
+}
+
+async function resetLoginFailures(env, ip) {
+  if (!env.STATUS) return;
+  await env.STATUS.delete(`login-fail:${ip}`);
+}
+
 /* ---------- login page ---------- */
 
 function esc(value) {
@@ -113,7 +160,7 @@ function esc(value) {
   ));
 }
 
-function loginPage(error) {
+function loginPage(error, status = error ? 401 : 200) {
   const page = `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -158,8 +205,22 @@ button:hover{background:var(--green-deep)}
 </main>
 </body></html>`;
   return new Response(page, {
-    status: error ? 401 : 200,
-    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    status,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      // The page has no script and one same-origin form; this is a hard
+      // deny on being framed or on any other origin acting for it, and the
+      // one allowance either fonts host needs (the stylesheet is served
+      // from fonts.googleapis.com, the font files themselves from
+      // fonts.gstatic.com — both stay allowed so the page still renders
+      // its type).
+      'Content-Security-Policy':
+        "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+        "font-src https://fonts.gstatic.com; form-action 'self'; frame-ancestors 'none'",
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
+    },
   });
 }
 
@@ -174,7 +235,22 @@ button:hover{background:var(--green-deep)}
  */
 export async function handleLoginRoutes(request, env, url) {
   if (url.pathname !== '/login' && url.pathname !== '/logout') return null;
-  if (authMode(env) !== 'password') return null;
+
+  const mode = authMode(env);
+
+  if (mode === 'access') {
+    // Access manages its own session; hand /logout off to Cloudflare's own
+    // logout endpoint instead of leaving it as a dead route under Access.
+    // /login has no meaning under Access and falls through to
+    // authenticate()'s ordinary JWT check, same as any other path.
+    if (url.pathname === '/logout') return redirect('/cdn-cgi/access/logout');
+    return null;
+  }
+
+  // mode 'none' falls through too, so authenticate() can 503 /login and
+  // /logout exactly like every other route — an unconfigured deployment
+  // must fail closed everywhere, not just on the routes it doesn't special-case.
+  if (mode !== 'password') return null;
 
   if (url.pathname === '/logout') {
     return new Response(null, {
@@ -188,10 +264,30 @@ export async function handleLoginRoutes(request, env, url) {
   }
 
   if (request.method === 'POST') {
-    const form = await request.formData();
+    const ip = clientIp(request);
+
+    if ((await loginFailCount(env, ip)) >= LOGIN_FAIL_LIMIT) {
+      // Locked out: don't even look at the password, so a correct one
+      // submitted mid-lockout gains nothing.
+      return loginPage('Too many attempts — try again in 15 minutes', 429);
+    }
+
+    let form;
+    try {
+      form = await request.formData();
+    } catch {
+      // A malformed body is indistinguishable from a wrong password to the
+      // caller — same page, same status, no 500.
+      return loginPage('Wrong password.');
+    }
+
     const password = String(form.get('password') || '');
     const correct = await constantTimeEqual(password, env.HQ_PASSWORD);
-    if (!correct) return loginPage('Wrong password.');
+    if (!correct) {
+      await recordLoginFailure(env, ip);
+      return loginPage('Wrong password.');
+    }
+    await resetLoginFailures(env, ip);
 
     const expiry = String(Date.now() + SESSION_MAX_AGE_MS);
     const hmac = await signExpiry(env.HQ_PASSWORD, expiry);
@@ -244,7 +340,13 @@ export async function authenticate(request, env, keyCache) {
   if (!valid) {
     const wantsPage = (request.headers.get('Accept') || '').includes('text/html');
     if (wantsPage) return { ok: false, response: redirect('/login') };
-    return { ok: false, response: text('Not signed in.', 401) };
+    return {
+      ok: false,
+      response: new Response(JSON.stringify({ error: 'not signed in' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+      }),
+    };
   }
   return { ok: true, identity: { email: null, mode: 'password' } };
 }
