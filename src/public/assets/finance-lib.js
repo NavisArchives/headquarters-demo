@@ -68,6 +68,30 @@ export function shortMoney(cents) {
   return `${n < 0 ? '-' : ''}€${body}`;
 }
 
+/** Exact half-up division of non-negative integers, in BigInt — the same
+ *  rule `db.js` uses, so the editor's preview and the invoice the server
+ *  stores can never disagree about a cent. */
+const divideHalfUp = (numerator, denominator) => (numerator * 2n + denominator) / (denominator * 2n);
+
+/** Quantities are billed to at most four decimals (db.js: QTY_MAX_DECIMALS). */
+const QTY_SCALE = 10_000n;
+
+/**
+ * One line's amount in cents: `quantity x unit_cents`, rounded half up on the
+ * exact decimal value rather than on a binary float. 0.29 x 50 is
+ * 14.499999999999998 in IEEE-754 — it must still come out 15, as it does on
+ * the server. A quantity or price that is not yet a usable number counts as
+ * nothing, because this also runs on every keystroke of a half-typed field.
+ */
+export function lineAmount(quantity, unitCents) {
+  const qty = Number(quantity);
+  const unit = Number(unitCents);
+  if (!Number.isFinite(qty) || qty <= 0) return 0;
+  if (!Number.isInteger(unit) || unit < 0) return 0;
+  const scaled = BigInt(Math.round(qty * Number(QTY_SCALE)));
+  return Number(divideHalfUp(scaled * BigInt(unit), QTY_SCALE));
+}
+
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 /** `2026-07-09` -> `09 JUL 2026`, the invoice's own date style. Anything that
@@ -112,8 +136,16 @@ export function joinLine(title, detail) {
  * What the list's pill says. Derived from the invoice's own fields, never
  * from a stored label: a prepayment whose part 1 is settled while part 2 is
  * still uninvoiced is not simply "Paid", and it is not a debt either.
+ *
+ * The whole set, and there is no sixth: **Draft** · **Issued** (numbered, not
+ * sent yet — a real state, because "Mark sent" is a separate action the owner
+ * takes) · **Sent** · **Overdue · <n> days** (only when the API itself says
+ * `overdue`, and it carries the count so the pill is the whole story) ·
+ * **Paid** · **Part 1 paid – part 2 open** · **Void**.
+ *
+ * `today` is injectable so the day count is deterministic under test.
  */
-export function statusLabel(invoice = {}) {
+export function statusLabel(invoice = {}, today = new Date().toISOString().slice(0, 10)) {
   const status = invoice.computed_status ?? (invoice.number ? 'issued' : 'draft');
   if (invoice.status === 'void' || status === 'void') return { label: 'Void', cls: 't-none' };
   if (status === 'draft' || !invoice.number) return { label: 'Draft', cls: 't-idle' };
@@ -124,23 +156,35 @@ export function statusLabel(invoice = {}) {
       ? { label: 'Part 1 paid – part 2 open', cls: 't-run' }
       : { label: 'Paid', cls: 't-live' };
   }
-  if (invoice.overdue) return { label: 'Overdue', cls: 't-bad' };
+  if (invoice.overdue) {
+    const days = daysOverdue(invoice.due_on, today);
+    return { label: days ? `Overdue · ${days === 1 ? '1 day' : `${days} days`}` : 'Overdue', cls: 't-bad' };
+  }
   if (status === 'sent') return { label: 'Sent', cls: 't-warn' };
   return { label: 'Issued', cls: 't-warn' };
 }
 
-/** The tax line as it is printed, per design addendum 4. The rate and the
- *  sentence belong to the treatment; the API stores the treatment. */
-const TAX_LINES = Object.freeze({
-  reverse_charge: { label: 'Tax (0%) - Reverse charge may apply.', rate: 0 },
-  standard: { label: 'Tax (21%)', rate: 21 },
-  exempt_small: { label: 'Tax (0%) - Small business exemption.', rate: 0 },
-  export: { label: 'Tax (0%) - Export outside the EU.', rate: 0 },
+/** The rate an unsaved draft assumes while it is still only a form. Every
+ *  invoice the API has seen carries `vat_rate` and `vat_mention` of its own
+ *  (db.js VAT_TREATMENTS), and those win — this exists so the editor's live
+ *  preview has something to show before the draft has been saved once. */
+const DRAFT_RATE = Object.freeze({
+  reverse_charge: 0, standard: 21, exempt_small: 0, export: 0,
 });
 
+/**
+ * The printed tax line. The sentence is the API's — `vat_mention`, which is
+ * the wording on the real invoice (addendum 4) — and this composes nothing of
+ * its own; a treatment with no sentence (the standard 21%) prints the rate and
+ * the amount instead.
+ */
 export function taxLine(invoice = {}) {
-  const spec = TAX_LINES[invoice.vat_treatment] ?? TAX_LINES.reverse_charge;
-  return { label: spec.label, value: spec.rate ? money(invoice.vat_cents ?? 0) : '' };
+  const rate = Number(invoice.vat_rate ?? DRAFT_RATE[invoice.vat_treatment] ?? 0);
+  const mention = invoice.vat_mention ?? null;
+  return {
+    label: mention || `Tax (${rate}%)`,
+    value: rate ? money(invoice.vat_cents ?? 0) : '',
+  };
 }
 
 /** `1,300` / `400` / `1.300,50` as written inside a payment label -> cents. */

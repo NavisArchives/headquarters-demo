@@ -7,7 +7,7 @@ import {
   el, hero, emptyState, attentionRow, missionRow,
 } from '../dom.js';
 import { apiFetch } from '../api.js';
-import { shortMoney, daysOverdue, statusLabel } from '../finance-lib.js';
+import { shortMoney, daysOverdue } from '../finance-lib.js';
 import { projectRowsSection } from './projects.js';
 
 function heroSub(status) {
@@ -81,7 +81,7 @@ function attentionSection(merged, missions, navigate, followups = [], overdue = 
     rows.appendChild(attentionRow({
       dot: 'd-bad',
       who: `${invoice.number} · ${invoice.subject || 'Invoice'}`,
-      sub: `${shortMoney(invoice.due_cents)} overdue — ${statusLabel(invoice).label.toLowerCase()}`,
+      sub: `${shortMoney(invoice.due_cents)} overdue`,
       when: days === 1 ? '1 day' : `${days} days`,
       onClick: () => navigate('/finance'),
     }));

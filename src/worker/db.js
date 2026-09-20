@@ -568,18 +568,23 @@ export async function setSetting(db, key, value) {
  * payments, never set on its own.
  * ---------------------------------------------------------------------- */
 
-/** Treatment -> rate and the mention it requires on the printed invoice.
+/** Treatment -> rate and the tax line it requires on the printed invoice.
  *  Not a rate on its own: which treatment applies is a legal question for
- *  the accountant, not something this module decides. */
+ *  the accountant, not something this module decides.
+ *
+ *  `mention` is the sentence as it is PRINTED, verbatim from invoice
+ *  5.R.A.L.01 (design addendum 4) — the screen prints what this says, it does
+ *  not compose a sentence of its own. Addendum 2's Dutch "BTW verlegd …" was
+ *  never what the real invoice carries. */
 export const VAT_TREATMENTS = Object.freeze({
   standard: Object.freeze({ rate: 21, mention: null }),
   reverse_charge: Object.freeze({
     rate: 0,
-    mention: 'BTW verlegd — intracommunautaire dienst',
+    mention: 'Tax (0%) - Reverse charge may apply.',
     requires_vat_number: true,
   }),
   exempt_small: Object.freeze({ rate: 0, mention: null }),
-  export: Object.freeze({ rate: 0, mention: 'Export outside the EU' }),
+  export: Object.freeze({ rate: 0, mention: 'Tax (0%) - Export outside the EU.' }),
 });
 
 /** Seeded into settings.issuer on first read. Verbatim from invoice
@@ -860,6 +865,11 @@ function withComputedStatus(row, day) {
   const overdue = row.status !== 'void'
     && !!row.due_on && row.due_on < day && !settled;
 
+  // The rate and the printed tax line travel with the invoice: they belong to
+  // its treatment, and the screen that prints them must not keep a second copy
+  // of the wording. Derived on every read, like every figure above.
+  const treatment = VAT_TREATMENTS[row.vat_treatment] ?? VAT_TREATMENTS.reverse_charge;
+
   return {
     ...row,
     paid_cents: paidCents,
@@ -867,6 +877,8 @@ function withComputedStatus(row, day) {
     due_cents: dueCents,
     balance_cents: balanceCents,
     not_yet_requested_cents: Number(row.not_yet_requested_cents ?? Math.max(row.total_cents - requestedCents, 0)),
+    vat_rate: treatment.rate,
+    vat_mention: treatment.mention,
     computed_status: computedStatus,
     overdue,
   };

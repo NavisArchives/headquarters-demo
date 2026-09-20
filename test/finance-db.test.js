@@ -56,7 +56,8 @@ describe('VAT_TREATMENTS', () => {
     expect(Object.isFrozen(VAT_TREATMENTS)).toBe(true);
     expect(VAT_TREATMENTS.standard.rate).toBe(21);
     expect(VAT_TREATMENTS.reverse_charge.rate).toBe(0);
-    expect(VAT_TREATMENTS.reverse_charge.mention).toMatch(/BTW verlegd/);
+    // Addendum 4: the sentence the real invoice prints, verbatim.
+    expect(VAT_TREATMENTS.reverse_charge.mention).toBe('Tax (0%) - Reverse charge may apply.');
     expect(VAT_TREATMENTS.reverse_charge.requires_vat_number).toBe(true);
     expect(VAT_TREATMENTS.exempt_small.rate).toBe(0);
     expect(VAT_TREATMENTS.export.rate).toBe(0);

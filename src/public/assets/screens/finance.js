@@ -16,7 +16,7 @@ import {
 } from '../forms.js';
 import {
   FieldError, centsFromEuros, eurosFromCents, money, lineMoney, shortMoney,
-  formatDate, splitLine, joinLine, statusLabel, totalsRows,
+  formatDate, splitLine, joinLine, statusLabel, totalsRows, lineAmount,
   nextNumberHint,
 } from '../finance-lib.js';
 
@@ -65,7 +65,7 @@ const LINE_CONTROL = { description: 'title', qty: 'qty', unit_cents: 'price', qu
  * focuses it; anything else — a 500, a dropped connection — is said once at
  * the foot of the dialog. Never only a toast.
  */
-function showError(parent, fields, lineRows, error) {
+function showError(parent, fields, lineRows, error, extras = {}) {
   for (const node of parent.querySelectorAll('.err-line')) node.remove();
 
   const key = error?.field ?? null;
@@ -77,7 +77,13 @@ function showError(parent, fields, lineRows, error) {
   }
 
   if (target) {
-    target.wrap.append(el('p', 'err-line', error.message));
+    const line = el('p', 'err-line', error.message);
+    // A field whose fix is somewhere else says where: the client's initials
+    // are edited in Clients, not on this invoice, so the message carries the
+    // way there rather than leaving the owner to find it.
+    const way = extras[key]?.();
+    if (way) line.append(document.createTextNode(' '), way);
+    target.wrap.append(line);
     target.control.focus?.();
     notice(parent, 'One field needs a change — it is marked below.', true);
     return;
@@ -86,7 +92,9 @@ function showError(parent, fields, lineRows, error) {
 }
 
 /** A button whose failures land next to the field the API named. */
-function action(label, run, { cls = 'btn', parent, fields = {}, lines = null } = {}) {
+function action(label, run, {
+  cls = 'btn', parent, fields = {}, lines = null, extras = {},
+} = {}) {
   const node = el('button', cls, label);
   node.type = 'button';
   node.addEventListener('click', async () => {
@@ -94,7 +102,7 @@ function action(label, run, { cls = 'btn', parent, fields = {}, lines = null } =
     try {
       await run();
     } catch (error) {
-      showError(parent ?? node.closest('dialog') ?? node.parentElement, fields, lines, error);
+      showError(parent ?? node.closest('dialog') ?? node.parentElement, fields, lines, error, extras);
     } finally {
       node.disabled = false;
     }
@@ -491,6 +499,8 @@ async function openInvoice(ctx, id, state, refresh) {
   const lineFields = () => rows;
 
   fields.client_id = select('Client', state.clients.map((c) => [String(c.id), c.name]), String(invoice.client_id));
+  /** The client this draft is for, as the select currently has it. */
+  const chosenClient = () => state.clients.find((c) => String(c.id) === fields.client_id.control.value) ?? null;
   fields.slug = select(
     'Project',
     [['', 'No project'], ...state.projects.map((project) => [project.slug, project.name])],
@@ -540,17 +550,23 @@ async function openInvoice(ctx, id, state, refresh) {
   function draftShape() {
     let total = 0;
     for (const row of rows) {
-      const qty = Number(row.qty.control.value);
       let unit = 0;
       try { unit = centsFromEuros(row.price.control.value, 'unit_cents'); } catch { unit = 0; }
-      total += Number.isFinite(qty) && qty > 0 ? Math.round(qty * unit) : 0;
+      total += lineAmount(row.qty.control.value, unit);
     }
     const kind = fields.kind.control.value;
+    const treatment = fields.vat_treatment.control.value;
     let requested = null;
     try { requested = centsFromEuros(fields.request_cents.control.value, 'request_cents'); } catch { requested = null; }
+    // The tax sentence is the invoice's, not this screen's — it is carried
+    // over while the treatment is the one the API answered with, and dropped
+    // the moment the owner picks another (the next save brings the new one).
+    const sameTreatment = treatment === invoice.vat_treatment;
     return {
       kind,
-      vat_treatment: fields.vat_treatment.control.value,
+      vat_treatment: treatment,
+      vat_rate: sameTreatment ? invoice.vat_rate : undefined,
+      vat_mention: sameTreatment ? invoice.vat_mention : null,
       total_cents: total,
       request_cents: kind === 'prepayment' ? requested : null,
       requested_cents: kind === 'prepayment' ? (requested ?? total) : total,
@@ -565,8 +581,7 @@ async function openInvoice(ctx, id, state, refresh) {
   }
 
   function numberHint() {
-    const chosen = state.clients.find((c) => String(c.id) === fields.client_id.control.value);
-    const next = nextNumberHint(state.invoices, chosen);
+    const next = nextNumberHint(state.invoices, chosenClient());
     return next
       ? `Issuing allocates the next number — it will be ${next}.`
       : 'This client has no initials yet, so no number can be allocated. Add them in Clients first.';
@@ -577,7 +592,7 @@ async function openInvoice(ctx, id, state, refresh) {
     fields[key].control.addEventListener(key === 'request_cents' ? 'input' : 'change', preview);
   }
   fields.client_id.control.addEventListener('change', () => {
-    const chosen = state.clients.find((c) => String(c.id) === fields.client_id.control.value);
+    const chosen = chosenClient();
     if (chosen?.slug) fields.slug.control.value = chosen.slug;
   });
 
@@ -585,15 +600,17 @@ async function openInvoice(ctx, id, state, refresh) {
   preview();
 
   async function save() {
+    // `quantity` — the column's word, the API's word, and the word its
+    // refusals name (`lines[0].quantity`). `qty` is only an input alias.
     const lines = rows.map((row, index) => ({
       description: joinLine(row.title.control.value, row.detail.control.value),
-      qty: Number(row.qty.control.value),
+      quantity: Number(row.qty.control.value),
       unit_cents: centsFromEuros(row.price.control.value, `lines[${index}].unit_cents`),
     }));
     if (!lines.length) throw new FieldError('An invoice needs at least one line.', 'lines');
     for (const [index, line] of lines.entries()) {
       if (!line.description.trim()) throw new FieldError('Every line needs a title.', `lines[${index}].description`);
-      if (!Number.isFinite(line.qty) || line.qty <= 0) throw new FieldError('Quantity must be more than zero.', `lines[${index}].qty`);
+      if (!Number.isFinite(line.quantity) || line.quantity <= 0) throw new FieldError('Quantity must be more than zero.', `lines[${index}].quantity`);
     }
 
     const kind = fields.kind.control.value;
@@ -609,7 +626,34 @@ async function openInvoice(ctx, id, state, refresh) {
     await send(`${base}/invoices/${id}/lines`, 'PUT', { lines });
   }
 
-  const opts = { parent: dialog, fields, lines: lineFields };
+  // Issuing can be refused for something that is not on this invoice at all:
+  // the client's initials (there is no number without them) or, under a
+  // reverse charge, the client's VAT number. Neither has a control here — they
+  // belong to the client — so the message lands on the Client select and
+  // carries the way to that client's record, which reopens this draft once it
+  // is saved.
+  const CLIENT_FIX = { initials: 'Set initials', vat_number: 'Add the VAT number' };
+  const extras = {};
+  for (const [field, label] of Object.entries(CLIENT_FIX)) {
+    fields[field] = fields.client_id;
+    extras[field] = () => {
+      const link = el('button', 'btn small', label);
+      link.type = 'button';
+      link.addEventListener('click', () => {
+        const client = chosenClient();
+        dialog.close();
+        clientEditor(client, state, async () => {
+          await refresh();
+          await openInvoice(ctx, id, state, refresh);
+        });
+      });
+      return link;
+    };
+  }
+
+  const opts = {
+    parent: dialog, fields, lines: lineFields, extras,
+  };
   dialog.append(
     hint,
     action('Save draft', async () => {

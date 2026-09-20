@@ -91,7 +91,7 @@ describe('worker', () => {
     }
   );
 
-  it.each(['/finance/', '/finance/new', '/finance/1/edit', '/finance/abc'])(
+  it.each(['/finance/', '/finance/1/', '/finance/new', '/finance/1/edit', '/finance/abc'])(
     'does not treat %s as an invoice route',
     async (path) => {
       const response = await worker.fetch(get(path), makeEnv(), ctx);

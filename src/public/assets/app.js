@@ -40,10 +40,11 @@ function parseRoute(pathname) {
   if (pathname === '/missions') return { name: 'missions' };
   if (pathname === '/leads') return { name: 'leads' };
   if (pathname === '/finance') return { name: 'finance' };
-  // /finance/<id> is the printed invoice. The Worker serves the shell for it
-  // (SHELL_PATHS plus this same shape), so it survives a reload and a
-  // bookmark, not only an in-app click.
-  const invoice = pathname.match(/^\/finance\/(\d+)\/?$/);
+  // /finance/<id> is the printed invoice. The Worker serves the shell for
+  // exactly this shape (SHELL_PREFIXES), so it survives a reload and a
+  // bookmark — and the two agree on the shape, trailing slash included: a URL
+  // the Worker will not serve is not a route the app pretends to have.
+  const invoice = pathname.match(/^\/finance\/(\d+)$/);
   if (invoice) return { name: 'invoice', id: invoice[1] };
   if (pathname === '/admin') return { name: 'admin' };
   return { name: 'hq' };

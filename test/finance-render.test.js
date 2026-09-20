@@ -156,7 +156,11 @@ describe('a row in the invoice list', () => {
     expect(row({ ...REAL_INVOICE, number: null, computed_status: 'draft' })).toContain('>Draft<');
     expect(row({ ...REAL_INVOICE, not_yet_requested_cents: 0 })).toContain('>Paid<');
     expect(row({ ...REAL_INVOICE, computed_status: 'sent', due_cents: 170000, paid_cents: 0 })).toContain('>Sent<');
-    expect(row({ ...REAL_INVOICE, computed_status: 'sent', due_cents: 170000, paid_cents: 0, overdue: true })).toContain('>Overdue<');
+    expect(row({ ...REAL_INVOICE, computed_status: 'issued', due_cents: 170000, paid_cents: 0 })).toContain('>Issued<');
+    // Overdue carries the count: the pill is the whole story, not half of it.
+    expect(row({
+      ...REAL_INVOICE, computed_status: 'sent', due_cents: 170000, paid_cents: 0, overdue: true, due_on: '2026-08-08',
+    })).toMatch(/Overdue · \d+ days?/);
     expect(row({ ...REAL_INVOICE, status: 'void', computed_status: 'void' })).toContain('>Void<');
   });
 
