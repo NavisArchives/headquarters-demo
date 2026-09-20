@@ -6,7 +6,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "validate": "node scripts/validate.mjs",
-    "deploy": "npm run validate && npx wrangler deploy"
+    "deploy": "npm run validate && npx wrangler deploy",
+    "dev": "wrangler dev --local --port 8787",
+    "db:migrate:local": "wrangler d1 migrations apply hq --local",
+    "db:migrate:remote": "wrangler d1 migrations apply hq --remote"
   },
   "dependencies": {},
   "devDependencies": {
