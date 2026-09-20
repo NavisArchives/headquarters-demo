@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { probeHttp, fetchDeployTimes, fetchLeadsSummary } from '../worker/status.js';
+import { probeHttp, fetchDeployTimes, fetchLeadsSummary } from '../src/worker/status.js';
 
 const respondWith = (status) => async () => new Response(null, { status });
 

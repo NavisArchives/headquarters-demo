@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateRegistry } from '../shared/registry.js';
+import { validateRegistry } from '../src/shared/registry.js';
 
 const base = {
   slug: 'realis-studio',

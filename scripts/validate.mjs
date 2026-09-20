@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { validateRegistry } from '../shared/registry.js';
+import { validateRegistry } from '../src/shared/registry.js';
 
 const registry = JSON.parse(readFileSync(new URL('../projects.json', import.meta.url), 'utf8'));
 const errors = validateRegistry(registry);

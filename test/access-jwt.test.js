@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { verifyAccessJwt, createKeyCache, AccessError } from '../shared/access-jwt.js';
+import { verifyAccessJwt, createKeyCache, AccessError } from '../src/shared/access-jwt.js';
 
 const TEAM = 'example.cloudflareaccess.com';
 const AUD = 'aud-abc123';
