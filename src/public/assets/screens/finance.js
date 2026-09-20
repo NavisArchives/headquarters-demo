@@ -458,7 +458,17 @@ export async function renderInvoicePage(ctx, id) {
   const bar = el('div', 'print-bar no-print');
   const print = el('button', 'btn primary', 'Print / Save PDF');
   print.type = 'button';
-  print.addEventListener('click', () => window.print());
+  // The browser names a saved PDF after the page title, so while printing the
+  // title is the invoice number (5.R.A.L.01.pdf), then it goes back.
+  const fileName = invoice.number || `draft-${invoice.id}`;
+  print.addEventListener('click', () => {
+    const previous = document.title;
+    document.title = fileName;
+    const restore = () => { document.title = previous; window.removeEventListener('afterprint', restore); };
+    window.addEventListener('afterprint', restore);
+    window.print();
+    setTimeout(restore, 60_000);
+  });
   bar.append(print, el('p', null, 'Prints as A4 — one page, or as many as the lines need. The dashboard around it is not printed.'));
   invoiceFonts(true);
 
