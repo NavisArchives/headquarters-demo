@@ -19,6 +19,10 @@
     { "binding": "STATUS", "id": "PLACEHOLDER_REPLACED_IN_TASK_10" }
   ],
 
+  "d1_databases": [
+    { "binding": "DB", "database_name": "hq", "database_id": "PLACEHOLDER_SET_BY_TASK_3" }
+  ],
+
   "vars": {
     "ACCESS_TEAM": "PLACEHOLDER_REPLACED_IN_TASK_10",
     "ACCESS_AUD": "PLACEHOLDER_REPLACED_IN_TASK_10",
