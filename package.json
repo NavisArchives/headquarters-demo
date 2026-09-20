@@ -1,0 +1,16 @@
+{
+  "name": "hq",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "validate": "node scripts/validate.mjs",
+    "deploy": "npm run validate && npx wrangler deploy"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "vitest": "^2.1.8",
+    "wrangler": "^3.95.0"
+  }
+}
