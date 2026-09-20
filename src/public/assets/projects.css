@@ -1,8 +1,8 @@
 /* Projects — "Where to reach it".
-   Everything here rides the palette tokens defined in index.html, so it
-   follows the OS light/dark setting and the data-theme override without
-   declaring a single colour of its own. Class names are rx-* so nothing
-   collides with the shell's stylesheet. */
+   Everything here rides the palette tokens defined in index.html — one dark
+   palette, no theme branch — so this file declares no colour of its own, and
+   no type smaller than --micro (12px), the shell's floor. Class names are
+   rx-* so nothing collides with the shell's stylesheet. */
 
 /* ---------- the four-row block ---------- */
 
@@ -13,7 +13,7 @@
 
 .rx-row {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr);
+  grid-template-columns: 104px minmax(0, 1fr);
   gap: 8px 18px;
   align-items: start;
   padding: 14px 0;
@@ -23,7 +23,7 @@
 
 .rx-k {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--micro);
   letter-spacing: .13em;
   text-transform: uppercase;
   color: var(--muted);
@@ -59,7 +59,7 @@
 
 .rx-out {
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: var(--micro);
   letter-spacing: .1em;
   color: var(--muted);
   text-transform: uppercase;
@@ -103,7 +103,7 @@
 .rx-chip:hover, .rx-chip:focus-visible { border-color: var(--muted); color: var(--ink); }
 .rx-chip .rx-copy {
   flex: none;
-  font-size: 9.5px;
+  font-size: var(--micro);
   letter-spacing: .1em;
   text-transform: uppercase;
   color: var(--muted);
@@ -131,9 +131,11 @@
 .rx-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
+  min-height: 32px;
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--micro);
   letter-spacing: .09em;
   text-transform: uppercase;
   text-decoration: none;
@@ -141,7 +143,7 @@
   background: var(--soft-2);
   border: 1px solid var(--line-soft);
   border-radius: 999px;
-  padding: 4px 9px;
+  padding: 5px 12px;
   white-space: nowrap;
 }
 .rx-pill:hover, .rx-pill:focus-visible {
@@ -183,14 +185,14 @@
   color: var(--muted);
   line-height: 1.55;
 }
-.rx-note time { font-family: var(--mono); font-size: 10.5px; padding-top: 2px; }
+.rx-note time { font-family: var(--mono); font-size: var(--micro); padding-top: 2px; }
 
 /* ---------- kind label under a project title ---------- */
 
 .rx-kind {
   display: inline-block;
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--micro);
   letter-spacing: .13em;
   text-transform: uppercase;
   color: var(--muted);
@@ -229,6 +231,9 @@
   padding: 0;
   cursor: pointer;
   text-align: left;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
 }
 .rx-pname button:hover { color: var(--green); }
 .rx-pname small {
@@ -240,7 +245,7 @@
 .rx-group + .rx-group { margin-top: 16px; }
 .rx-group > .rx-gtitle {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--micro);
   letter-spacing: .13em;
   text-transform: uppercase;
   color: var(--muted);
@@ -253,6 +258,16 @@
   .rx-k { padding-top: 0; }
   .rx-prow { grid-template-columns: auto minmax(0, 1fr); row-gap: 8px; }
   .rx-prow > .rx-pills { grid-column: 2 / -1; }
+}
+
+/* Phone: nothing you tap is under 40px — the shell's rule, applied to the
+   two controls this file introduces. */
+@media (max-width: 480px) {
+  .rx-pill { min-height: 40px; padding: 8px 14px; }
+  .rx-pname button { min-height: 40px; }
+  .rx-chip { min-height: 40px; }
+  /* The URL in each row is the main thing a thumb goes for. */
+  .rx-a { display: inline-flex; align-items: center; min-height: 40px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
