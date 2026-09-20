@@ -20,7 +20,7 @@
   ],
 
   "d1_databases": [
-    { "binding": "DB", "database_name": "hq", "database_id": "PLACEHOLDER_SET_BY_TASK_3" }
+    { "binding": "DB", "database_name": "hq", "database_id": "REPLACE_ME" }
   ],
 
   "vars": {
