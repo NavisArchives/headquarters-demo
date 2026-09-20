@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   VAT_TREATMENTS,
   listClients, createClient, updateClient,
@@ -124,6 +125,23 @@ describe('clients', () => {
     expect(rows).toHaveLength(1);
     expect(db.calls[0].sql).toMatch(/ORDER BY name ASC/);
   });
+
+  // A TEXT column takes text or nothing; anything else binds quietly and is
+  // read back as something the invoice layout never expected.
+  it('refuses a non-text value for a text column, naming the field', async () => {
+    await expect(createClient(fakeDb(), { name: 'X', vat_number: 42 }))
+      .rejects.toMatchObject({ field: 'vat_number' });
+    await expect(createClient(fakeDb(), { name: 'X', address: { line1: 'Rue de la Démo 1' } }))
+      .rejects.toMatchObject({ field: 'address' });
+    await expect(updateClient(fakeDb(), 5, { initials: ['S', 'C'] }))
+      .rejects.toMatchObject({ field: 'initials' });
+  });
+
+  it('still accepts an explicit null for an optional text column', async () => {
+    const db = fakeDb({ first: clientRow({ vat_number: null }) });
+    await createClient(db, { name: 'X', vat_number: null });
+    expect(db.calls[0].args).toContain(null);
+  });
 });
 
 describe('createInvoice', () => {
@@ -177,6 +195,72 @@ describe('updateInvoice', () => {
     const setClause = db.calls[1].sql.split('WHERE')[0];
     expect(setClause).not.toContain('created_at');
     expect(db.calls[1].args).not.toContain('forged');
+  });
+
+  it('rejects a text field that is not text', async () => {
+    const db = fakeDb({ first: invoiceRow({ number: null }) });
+    await expect(updateInvoice(db, 5, { po_number: { toString: () => 'PO-42' } }))
+      .rejects.toMatchObject({ field: 'po_number' });
+  });
+});
+
+/**
+ * The HIGH bug from review round 1: `vat_treatment` is writable here, but VAT
+ * was only ever computed in setInvoiceLines. A draft defaults to
+ * reverse_charge (0%); once its lines are set, subtotal 250000 / vat 0. Change
+ * the treatment to standard and the invoice claims 21% while vat_cents is
+ * still 0 — issued €525,00 short, printing "VAT 21%" against €0,00.
+ */
+describe('updateInvoice — VAT follows the treatment', () => {
+  const storedLines = [{ amount_cents: 250000 }];
+
+  function totalsUpdate(db) {
+    return db.calls.find((c) => c.sql.includes('vat_cents = ?'));
+  }
+
+  it('reverse_charge -> standard recomputes vat_cents and total_cents from the stored lines', async () => {
+    const db = fakeDb({
+      first: invoiceRow({ number: null, vat_treatment: 'standard', subtotal_cents: 250000, vat_cents: 52500, total_cents: 302500 }),
+      all: storedLines,
+    });
+
+    await updateInvoice(db, 5, { vat_treatment: 'standard' });
+
+    // The lines are read back rather than trusted from the stale stored totals.
+    const lineRead = db.calls.find((c) => c.sql.includes('FROM invoice_lines'));
+    expect(lineRead).toBeTruthy();
+    expect(lineRead.sql).toContain('amount_cents');
+    expect(lineRead.args).toContain(5);
+
+    const update = totalsUpdate(db);
+    expect(update.sql).toContain('vat_treatment = ?');
+    expect(update.sql).toContain('subtotal_cents = ?');
+    expect(update.sql).toContain('total_cents = ?');
+    // 250000 subtotal, 21% => 52500 VAT, 302500 total — bound, not left at 0.
+    expect(update.args).toEqual(expect.arrayContaining(['standard', 250000, 52500, 302500]));
+    expect(update.args).not.toContain(0);
+    for (const arg of update.args) {
+      if (typeof arg === 'number') expect(Number.isInteger(arg)).toBe(true);
+    }
+  });
+
+  it('standard -> reverse_charge zeroes the VAT again and drops the total back to the subtotal', async () => {
+    const db = fakeDb({
+      first: invoiceRow({ number: null, vat_treatment: 'reverse_charge', subtotal_cents: 250000, vat_cents: 0, total_cents: 250000 }),
+      all: storedLines,
+    });
+
+    await updateInvoice(db, 5, { vat_treatment: 'reverse_charge' });
+
+    const update = totalsUpdate(db);
+    expect(update.args).toEqual(expect.arrayContaining(['reverse_charge', 250000, 0, 250000]));
+  });
+
+  it('leaves the totals alone when the patch does not touch the treatment', async () => {
+    const db = fakeDb({ first: invoiceRow({ number: null, subject: 'New subject' }), all: storedLines });
+    await updateInvoice(db, 5, { subject: 'New subject' });
+    expect(db.calls.some((c) => c.sql.includes('FROM invoice_lines'))).toBe(false);
+    expect(db.calls.some((c) => c.sql.includes('vat_cents = ?'))).toBe(false);
   });
 });
 
@@ -241,6 +325,65 @@ describe('setInvoiceLines — the money rule', () => {
     expect(totals.args).toEqual(expect.arrayContaining([10000, 2100, 12100]));
   });
 
+  /**
+   * Policy: half-up on the EXACT DECIMAL value of qty x unit_cents, never on
+   * the binary float. `Math.round(0.29 * 50)` is 14 because 0.29 * 50 is
+   * 14.499999999999998 in IEEE-754; the exact decimal is 14.5, which rounds
+   * up to 15. These five cases pin the policy down: two float traps, one true
+   * tie, and the two cases that must not change.
+   */
+  it.each([
+    ['0.29 x 50 -> 15 (the float says 14.499999999999998; the exact 14.5 rounds up)', 0.29, 50, 15],
+    ['2.675 x 180 -> 482 (the float says 481.49999999999994; the exact 481.5 rounds up)', 2.675, 180, 482],
+    ['1.5 x 999 -> 1499 (a true tie at 1498.5: half-UP, not half-to-even)', 1.5, 999, 1499],
+    ['3 x 1250 -> 3750 (whole quantity, exact)', 3, 1250, 3750],
+    ['2.5 x 999 -> 2498 (a true tie at 2497.5: half-UP)', 2.5, 999, 2498],
+  ])('rounds %s', async (_label, qty, unitCents, expected) => {
+    const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'exempt_small' } });
+    const result = await setInvoiceLines(db, 5, [{ description: 'Line', qty, unit_cents: unitCents }]);
+    expect(result.lines[0].amount_cents).toBe(expected);
+    expect(Number.isInteger(result.lines[0].amount_cents)).toBe(true);
+
+    const insert = db.calls.find((c) => c.sql.includes('INSERT INTO invoice_lines'));
+    expect(insert.args[4]).toBe(expected);
+    const totals = db.calls.find((c) => c.sql.includes('subtotal_cents = ?'));
+    expect(totals.args).toContain(expected); // subtotal follows the same exact value
+  });
+
+  it('refuses a quantity finer than four decimal places rather than silently rounding it', async () => {
+    const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'standard' } });
+    await expect(setInvoiceLines(db, 5, [{ description: 'x', qty: 1.23456, unit_cents: 100 }]))
+      .rejects.toMatchObject({ field: 'quantity' });
+    expect(db.calls.some((c) => c.sql.includes('INSERT INTO invoice_lines'))).toBe(false);
+  });
+
+  it('accepts exactly four decimal places', async () => {
+    const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'exempt_small' } });
+    const result = await setInvoiceLines(db, 5, [{ description: 'x', qty: 1.0625, unit_cents: 1600 }]);
+    expect(result.lines[0].amount_cents).toBe(1700); // 1.0625 x 1600 is exactly 1700
+  });
+
+  it('applies 21% VAT half-up on the exact value, not on a float', async () => {
+    // subtotal 9995 x 21 / 100 is exactly 2098.95 -> 2099.
+    const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'standard' } });
+    await setInvoiceLines(db, 5, [{ description: 'x', qty: 1, unit_cents: 9995 }]);
+    const totals = db.calls.find((c) => c.sql.includes('subtotal_cents = ?'));
+    expect(totals.args.slice(0, 3)).toEqual([9995, 2099, 12094]);
+  });
+
+  it('rejects a quantity above the ceiling and a unit price above €100M', async () => {
+    const db = () => fakeDb({ first: { id: 5, number: null, vat_treatment: 'standard' } });
+    await expect(setInvoiceLines(db(), 5, [{ description: 'x', qty: 1_000_001, unit_cents: 100 }]))
+      .rejects.toMatchObject({ field: 'lines[0].qty' });
+    await expect(setInvoiceLines(db(), 5, [{ description: 'x', qty: 1, unit_cents: 10_000_000_001 }]))
+      .rejects.toMatchObject({ field: 'lines[0].unit_cents' });
+    await expect(setInvoiceLines(db(), 5, [{ description: 'x', qty: 1, unit_cents: -1 }]))
+      .rejects.toMatchObject({ field: 'lines[0].unit_cents' });
+    // 1000 x €100M would be €100bn: inside neither bound, refused as an amount.
+    await expect(setInvoiceLines(db(), 5, [{ description: 'x', qty: 1000, unit_cents: 10_000_000_000 }]))
+      .rejects.toMatchObject({ field: 'lines[0].amount_cents' });
+  });
+
   it('rejects a non-integer unit_cents before touching the database', async () => {
     const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'standard' } });
     await expect(setInvoiceLines(db, 5, [{ description: 'x', qty: 1, unit_cents: 12.5 }]))
@@ -282,31 +425,69 @@ describe('issueInvoice — numbering', () => {
     expect(update.args.filter((a) => a === 2026)).toHaveLength(3);
   });
 
-  it('the number for client initials SC in 2026 is 1.R.SC.26', async () => {
-    const db = fakeDb({
-      first: {
-        id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null,
-        seq: 1, year: 2026, number: '1.R.SC.26', status: 'issued',
-      },
-    });
-    const inv = await issueInvoice(db, 5, '2026-03-01');
-    expect(inv.number).toBe('1.R.SC.26');
+  /*
+   * The number format is asserted from the SQL itself, never from the fake's
+   * canned RETURNING row. A test that cans `number: '1.R.SC.26'` and asserts
+   * '1.R.SC.26' back only proves the fake works — `1.R.26.SC` would pass it
+   * just as happily. What actually decides the format is the concatenation
+   * `<per-year subquery> || '.R.' || ? || '.' || ?` and which value lands in
+   * which of those two placeholders, so that is what is checked.
+   */
+  const NUMBER_CONCAT = /number = (\(SELECT COALESCE\(MAX\(seq\), 0\) \+ 1 FROM invoices WHERE year = \?\)) \|\| '\.R\.' \|\| \? \|\| '\.' \|\| \?/;
+
+  /** Where the initials placeholder sits in the bind list: the number of `?`
+   *  that precede it in the statement text. */
+  function initialsBindIndex(sql) {
+    const match = sql.match(NUMBER_CONCAT);
+    expect(match, 'the number is not built by the expected concatenation').toBeTruthy();
+    const upToInitials = sql.slice(0, match.index + match[0].indexOf("|| '.R.'"));
+    return (upToInitials.match(/\?/g) ?? []).length;
+  }
+
+  function issuingUpdate(db) {
+    return db.calls.find((c) => c.sql.trim().startsWith('UPDATE invoices'));
+  }
+
+  it('builds <seq>.R.<INITIALS>.<YY> in that order: subquery, then initials, then the two-digit year', async () => {
+    const db = fakeDb({ first: { id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null } });
+    await issueInvoice(db, 5, '2026-03-01');
+
+    const update = issuingUpdate(db);
+    // The whole shape in one go — '.R.' before the initials, the initials
+    // before the year. `1.R.26.SC` cannot match this.
+    expect(update.sql).toMatch(NUMBER_CONCAT);
+    // ... and it is still the same in-statement per-year subquery as `seq`.
+    expect(update.sql).toMatch(/seq = \(SELECT COALESCE\(MAX\(seq\), 0\) \+ 1 FROM invoices WHERE year = \?\)/);
+    expect(update.sql).toMatch(/WHERE id = \? AND number IS NULL/);
+
+    const at = initialsBindIndex(update.sql);
+    expect(update.args[at]).toBe('SC');       // the <INITIALS> placeholder
+    expect(update.args[at + 1]).toBe('26');   // the <YY> placeholder
   });
 
-  it('two issueInvoice calls in the same year allocate seq 1 then 2', async () => {
-    const first = fakeDb({
-      first: { id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null, seq: 1, year: 2026, number: '1.R.SC.26' },
-    });
-    const one = await issueInvoice(first, 5, '2026-01-10');
-    expect(one.seq).toBe(1);
-    expect(one.number).toBe('1.R.SC.26');
+  it('binds the two-digit year of the issue date, not the client or a four-digit year', async () => {
+    const db = fakeDb({ first: { id: 9, vat_treatment: 'standard', initials: 'RA', vat_number: null } });
+    await issueInvoice(db, 9, '2031-07-04');
 
-    const second = fakeDb({
-      first: { id: 6, vat_treatment: 'standard', initials: 'SC', vat_number: null, seq: 2, year: 2026, number: '2.R.SC.26' },
-    });
-    const two = await issueInvoice(second, 6, '2026-01-11');
-    expect(two.seq).toBe(2);
-    expect(two.number).toBe('2.R.SC.26');
+    const update = issuingUpdate(db);
+    const at = initialsBindIndex(update.sql);
+    expect(update.args[at]).toBe('RA');
+    expect(update.args[at + 1]).toBe('31');
+    expect(update.args[at + 1]).not.toBe('2031');
+    // The year column itself stays four digits; only the printed number is short.
+    expect(update.args).toContain(2031);
+  });
+
+  it('never computes seq in JS: no SELECT of seq precedes the allocating UPDATE', async () => {
+    const db = fakeDb({ first: { id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null } });
+    await issueInvoice(db, 5, '2026-01-10');
+
+    const update = issuingUpdate(db);
+    const before = db.calls.slice(0, db.calls.indexOf(update));
+    for (const call of before) expect(call.sql).not.toMatch(/\bMAX\(seq\)|\bseq\b\s*FROM/);
+    // Both the seq and the number read the same year snapshot inside the one
+    // statement: year is bound three times (two subqueries + the column).
+    expect(update.args.filter((a) => a === 2026)).toHaveLength(3);
   });
 
   it('sets due_on to issued_on + 30 days', async () => {
@@ -369,18 +550,94 @@ describe('issueInvoice — numbering', () => {
 });
 
 describe('markSent / markPaid', () => {
+  const issued = (over) => invoiceRow({ number: '1.R.SC.26', status: 'issued', ...over });
+  const update = (db) => db.calls.find((c) => c.sql.trim().startsWith('UPDATE invoices'));
+
   it('markSent binds the sent_on date and guards status != void', async () => {
-    const db = fakeDb({ first: invoiceRow({ number: '1.R.SC.26', sent_on: '2026-02-01' }) });
+    const db = fakeDb({ first: issued({ sent_on: '2026-02-01' }) });
     const inv = await markSent(db, 5, '2026-02-01');
     expect(inv.sent_on).toBe('2026-02-01');
-    expect(db.calls[0].sql).toMatch(/status != 'void'/);
-    expect(db.calls[0].args).toContain('2026-02-01');
+    expect(update(db).sql).toMatch(/status != 'void'/);
+    expect(update(db).sql).toMatch(/sent_on = \?/);
+    expect(update(db).args).toContain('2026-02-01');
   });
 
   it('markPaid binds the paid_on date', async () => {
-    const db = fakeDb({ first: invoiceRow({ number: '1.R.SC.26', paid_on: '2026-03-01' }) });
+    const db = fakeDb({ first: issued({ paid_on: '2026-03-01' }) });
     const inv = await markPaid(db, 5, '2026-03-01');
     expect(inv.paid_on).toBe('2026-03-01');
+    expect(update(db).sql).toMatch(/paid_on = \?/);
+    expect(update(db).args).toContain('2026-03-01'); // bound, not interpolated
+    expect(update(db).sql).not.toContain('2026-03-01');
+  });
+
+  // Previously a silent null — the caller could not tell "that is a draft"
+  // from "no such invoice".
+  it('markSent refuses a draft with a status error rather than returning null', async () => {
+    const db = fakeDb({ first: invoiceRow({ number: null, status: 'draft' }) });
+    await expect(markSent(db, 5, '2026-02-01')).rejects.toMatchObject({ field: 'status' });
+    expect(db.calls).toHaveLength(1); // the guard read only; no UPDATE fired
+  });
+
+  it('markPaid refuses a draft with a status error rather than returning null', async () => {
+    const db = fakeDb({ first: invoiceRow({ number: null, status: 'draft' }) });
+    await expect(markPaid(db, 5, '2026-03-01')).rejects.toMatchObject({ field: 'status' });
+    expect(db.calls).toHaveLength(1);
+  });
+
+  it('refuses a void invoice too', async () => {
+    const db = fakeDb({ first: issued({ status: 'void' }) });
+    await expect(markSent(db, 5, '2026-02-01')).rejects.toMatchObject({ field: 'status' });
+    await expect(markPaid(fakeDb({ first: issued({ status: 'void' }) }), 5, '2026-03-01'))
+      .rejects.toMatchObject({ field: 'status' });
+  });
+
+  it('still returns null when there is no such invoice', async () => {
+    expect(await markSent(fakeDb({ first: null }), 999, '2026-02-01')).toBeNull();
+    expect(await markPaid(fakeDb({ first: null }), 999, '2026-03-01')).toBeNull();
+  });
+});
+
+/**
+ * Dates are stored and compared as text. '2026-9-5' binds without complaint
+ * and then sorts after '2026-12-01' and before '2026-10-01' forever, so due
+ * dates and the overdue total are wrong from then on. Each entry point that
+ * takes a day refuses a malformed one, naming its own parameter.
+ */
+describe('date validation', () => {
+  it('issueInvoice refuses a malformed `on` before reading anything', async () => {
+    const db = fakeDb({ first: { id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null } });
+    await expect(issueInvoice(db, 5, '2026-9-5')).rejects.toMatchObject({ field: 'on' });
+    expect(db.calls).toHaveLength(0);
+  });
+
+  it('markSent refuses a malformed `on`', async () => {
+    const db = fakeDb({ first: invoiceRow({ number: '1.R.SC.26', status: 'issued' }) });
+    await expect(markSent(db, 5, '01/02/2026')).rejects.toMatchObject({ field: 'on' });
+    expect(db.calls).toHaveLength(0);
+  });
+
+  it('markPaid refuses a malformed `on`', async () => {
+    const db = fakeDb({ first: invoiceRow({ number: '1.R.SC.26', status: 'issued' }) });
+    await expect(markPaid(db, 5, '2026-3-1')).rejects.toMatchObject({ field: 'on' });
+    expect(db.calls).toHaveLength(0);
+  });
+
+  it('financeOverview refuses a malformed `today`', async () => {
+    const db = fakeDb({ first: { cents: 0 }, all: [] });
+    await expect(financeOverview(db, '2026-9-20')).rejects.toMatchObject({ field: 'today' });
+    expect(db.calls).toHaveLength(0);
+  });
+
+  it('refuses a well-shaped day that is not a real date', async () => {
+    const db = fakeDb({ first: { cents: 0 }, all: [] });
+    await expect(financeOverview(db, '2026-02-30')).rejects.toMatchObject({ field: 'today' });
+    await expect(financeOverview(db, '2026-13-01')).rejects.toMatchObject({ field: 'today' });
+  });
+
+  it('accepts a real leap day', async () => {
+    const db = fakeDb({ first: { cents: 0 }, all: [] });
+    await expect(financeOverview(db, '2028-02-29')).resolves.toBeTruthy();
   });
 });
 
@@ -391,15 +648,29 @@ describe('voidInvoice', () => {
     });
     const inv = await voidInvoice(db, 5, 'client cancelled the campaign');
     expect(inv.number).toBe('1.R.SC.26');
-    const setClause = db.calls[0].sql.split('WHERE')[0];
+    const update = db.calls.find((c) => c.sql.trim().startsWith('UPDATE invoices'));
+    const setClause = update.sql.split('WHERE')[0];
     expect(setClause).not.toMatch(/\bnumber\s*=/);
-    expect(db.calls[0].sql).toContain("status = 'void'");
+    expect(update.sql).toContain("status = 'void'");
   });
 
   it('requires a reason', async () => {
     const db = fakeDb();
     await expect(voidInvoice(db, 5, '')).rejects.toMatchObject({ field: 'reason' });
     expect(db.calls).toHaveLength(0);
+  });
+
+  // Previously a silent null: the guarded UPDATE matched no row and the
+  // caller could not tell a draft from a missing invoice.
+  it('refuses a draft with a status error rather than returning null', async () => {
+    const db = fakeDb({ first: invoiceRow({ number: null, status: 'draft' }) });
+    await expect(voidInvoice(db, 5, 'changed my mind')).rejects.toMatchObject({ field: 'status' });
+    expect(db.calls).toHaveLength(1); // the guard read only; no UPDATE fired
+  });
+
+  it('still returns null when there is no such invoice', async () => {
+    const db = fakeDb({ first: null });
+    expect(await voidInvoice(db, 999, 'gone')).toBeNull();
   });
 });
 
@@ -518,5 +789,64 @@ describe('financeOverview', () => {
     const db = fakeDb({ first: { cents: 0 }, all: [] });
     await financeOverview(db);
     expect(db.calls.some((c) => c.args.some((a) => typeof a === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a)))).toBe(true);
+  });
+});
+
+/**
+ * 0003 declared `status` and `vat_treatment` in comments only, while 0001 and
+ * 0002 constrain their vocabularies with CHECK. SQLite cannot add a constraint
+ * in place, so 0005 drops and recreates the three finance tables — safe only
+ * because finance starts from zero and they are empty on both databases.
+ */
+describe('0005_finance_constraints.sql', () => {
+  const sql = readFileSync(new URL('../migrations/0005_finance_constraints.sql', import.meta.url), 'utf8');
+  const sql0003 = readFileSync(new URL('../migrations/0003_finance.sql', import.meta.url), 'utf8');
+
+  it('constrains status to draft | issued | void', () => {
+    expect(sql).toMatch(/CHECK\s*\(\s*status\s+IN\s*\(\s*'draft'\s*,\s*'issued'\s*,\s*'void'\s*\)\s*\)/);
+  });
+
+  it('constrains vat_treatment to exactly the treatments db.js knows', () => {
+    expect(sql).toMatch(
+      /CHECK\s*\(\s*vat_treatment\s+IN\s*\(\s*'standard'\s*,\s*'reverse_charge'\s*,\s*'exempt_small'\s*,\s*'export'\s*\)\s*\)/,
+    );
+    for (const treatment of Object.keys(VAT_TREATMENTS)) expect(sql).toContain(`'${treatment}'`);
+  });
+
+  it('keeps the partial unique index that makes seq unbroken per year', () => {
+    expect(sql).toMatch(
+      /CREATE UNIQUE INDEX IF NOT EXISTS invoices_seq_per_year ON invoices\(year, seq\) WHERE seq IS NOT NULL/,
+    );
+    for (const index of ['invoices_by_client', 'invoices_by_status', 'invoice_lines_by_invoice']) {
+      expect(sql, `${index} missing from 0005`).toContain(index);
+    }
+  });
+
+  it('drops children before parents and recreates in the reverse order', () => {
+    const drops = ['invoice_lines', 'invoices', 'clients']
+      .map((t) => sql.indexOf(`DROP TABLE IF EXISTS ${t};`));
+    expect(drops.every((i) => i >= 0)).toBe(true);
+    expect(drops).toEqual([...drops].sort((a, b) => a - b));
+
+    const creates = ['clients', 'invoices', 'invoice_lines']
+      .map((t) => sql.indexOf(`CREATE TABLE IF NOT EXISTS ${t} (`));
+    expect(creates.every((i) => i >= 0)).toBe(true);
+    expect(creates).toEqual([...creates].sort((a, b) => a - b));
+    expect(Math.max(...drops)).toBeLessThan(Math.min(...creates));
+  });
+
+  it('keeps every column 0003 declared', () => {
+    // Column names as they appear at the start of a line inside 0003's CREATEs.
+    const columns = [...sql0003.matchAll(/^\s{2}([a-z_]+)\s+(?:TEXT|INTEGER|REAL)\b/gm)].map((m) => m[1]);
+    expect(columns.length).toBeGreaterThan(20);
+    for (const column of new Set(columns)) {
+      expect(sql, `column ${column} dropped by 0005`).toMatch(new RegExp(`^\\s{2}${column}\\s+`, 'm'));
+    }
+  });
+
+  it('says in its header that it is safe only because the tables are empty', () => {
+    const header = sql.slice(0, sql.indexOf('DROP TABLE'));
+    expect(header).toMatch(/2026-09-20/);
+    expect(header).toMatch(/empty/i);
   });
 });

@@ -396,6 +396,42 @@ export async function getLead(db, uid) {
   return { ...lead, events: events ?? [] };
 }
 
+/** The mailbox sync's way in: Gmail knows an address, HQ knows uids.
+ *  Compared lowercased and trimmed on both sides. Returns the uid or null. */
+export async function findLeadUidByEmail(db, email) {
+  const address = String(email ?? '').trim().toLowerCase();
+  if (!address.includes('@')) return null;
+
+  const row = await db.prepare(
+    'SELECT uid FROM leads WHERE LOWER(TRIM(email)) = ? LIMIT 1',
+  ).bind(address).first();
+  return row?.uid ?? null;
+}
+
+/** The sync's fallback: you often write to a named person rather than the
+ *  published inbox, so the company domain identifies the lead. Deliberately
+ *  refuses to guess — two leads at one domain match nothing. Free-mail
+ *  domains are filtered out by the caller (see api/gmail.js). */
+export async function findLeadUidByEmailDomain(db, domain) {
+  const host = String(domain ?? '').trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/.test(host)) return null;
+
+  const { results } = await db.prepare(
+    `SELECT uid FROM leads WHERE LOWER(TRIM(email)) LIKE ? ESCAPE '\\' LIMIT 2`,
+  ).bind(`%@${escapeLikeTerm(host)}`).all();
+  const rows = results ?? [];
+  return rows.length === 1 ? rows[0].uid : null;
+}
+
+/** Where a lead stands right now, without the detail view's event query.
+ *  Null means there is no such lead; a lead with no state row reads 'new'. */
+export async function getLeadStage(db, uid) {
+  const row = await db.prepare(
+    "SELECT COALESCE(s.stage, 'new') AS stage FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid WHERE l.uid = ?",
+  ).bind(uid).first();
+  return row?.stage ?? null;
+}
+
 /** Writes lead_state, appends the matching lead_events rows, and stamps
  *  looked_at/sent_at/replied_at/won_at/passed_at the first time a lead
  *  reaches that stage — matching the old app's DATE_FIELD stamping. */
@@ -570,6 +606,50 @@ function assertVatTreatment(value) {
   return value;
 }
 
+/** €100,000,000.00. Far above any invoice this agency will ever write, far
+ *  below 2^53, so every cents figure stays exactly representable through the
+ *  arithmetic below. */
+const CENTS_MAX = 10_000_000_000;
+const QTY_MAX = 1_000_000;
+/** A quantity is hours, days or units — four decimal places is already more
+ *  precision than any of those are ever billed in. */
+const QTY_MAX_DECIMALS = 4;
+
+/** Every cents figure this module binds or computes. Integer, non-negative,
+ *  and inside CENTS_MAX — a float in a money column is a corrupt invoice. */
+function assertCents(value, field) {
+  if (!Number.isInteger(value)) throw new ValidationError(`${field} must be a whole number of cents`, field);
+  if (value < 0) throw new ValidationError(`${field} must not be negative`, field);
+  if (value > CENTS_MAX) throw new ValidationError(`${field} must be at most ${CENTS_MAX} cents`, field);
+  return value;
+}
+
+/** A TEXT column takes text or nothing. Anything else (an object, a number, a
+ *  boolean) binds without complaint and is read back as something the screen
+ *  never expected, so it is refused by name here. */
+function requireTextOrNull(value, field) {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string') throw new ValidationError(`${field} must be text or null`, field);
+  return value;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Dates are stored and compared as text: '2026-9-5' binds happily and then
+ *  sorts before '2026-10-01' and after '2026-12-01' forever, so due dates and
+ *  the overdue total silently go wrong. The shape is checked, and then that it
+ *  is a real calendar day — 2026-02-30 matches the regex but does not exist. */
+function requireDate(value, field) {
+  if (typeof value !== 'string' || !DATE_RE.test(value)) {
+    throw new ValidationError(`${field} must be a date in YYYY-MM-DD form`, field);
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    throw new ValidationError(`${field} is not a real date`, field);
+  }
+  return value;
+}
+
 /** One source of "today", matching nowIso()'s clock so financeOverview and
  *  issueInvoice never disagree about what day it is. */
 function todayDate() {
@@ -602,13 +682,13 @@ export async function createClient(db, input = {}) {
      RETURNING ${CLIENT_COLUMNS}`,
   ).bind(
     name,
-    input.initials ?? null,
-    input.slug ?? null,
-    input.email ?? null,
-    input.address ?? null,
+    requireTextOrNull(input.initials, 'initials'),
+    requireTextOrNull(input.slug, 'slug'),
+    requireTextOrNull(input.email, 'email'),
+    requireTextOrNull(input.address, 'address'),
     typeof input.country === 'string' && input.country ? input.country : 'BE',
-    input.vat_number ?? null,
-    input.company_reg ?? null,
+    requireTextOrNull(input.vat_number, 'vat_number'),
+    requireTextOrNull(input.company_reg, 'company_reg'),
     at,
   ).first();
 }
@@ -623,7 +703,7 @@ export async function updateClient(db, id, patch = {}) {
     if (patch[field] === undefined) continue;
     if (field === 'name') { sets.push('name = ?'); args.push(requireString(patch.name, 'name')); continue; }
     sets.push(`${field} = ?`);
-    args.push(patch[field]);
+    args.push(requireTextOrNull(patch[field], field));
   }
 
   if (!sets.length) throw new ValidationError('nothing to update', 'patch');
@@ -729,9 +809,9 @@ export async function createInvoice(db, input = {}) {
      RETURNING ${INVOICE_COLUMNS}`,
   ).bind(
     clientId,
-    input.slug ?? null,
+    requireTextOrNull(input.slug, 'slug'),
     typeof input.subject === 'string' ? input.subject : '',
-    input.po_number ?? null,
+    requireTextOrNull(input.po_number, 'po_number'),
     typeof input.currency === 'string' && input.currency ? input.currency : 'EUR',
     vatTreatment,
     typeof input.notes === 'string' ? input.notes : '',
@@ -741,7 +821,15 @@ export async function createInvoice(db, input = {}) {
 }
 
 /** Drafts only — a number means it was issued, and an issued invoice's terms
- *  do not change retroactively. */
+ *  do not change retroactively.
+ *
+ *  Changing `vat_treatment` changes the money: the stored vat_cents and
+ *  total_cents were derived by setInvoiceLines from the *previous* treatment.
+ *  Left alone they go stale, and a draft flipped from reverse_charge to
+ *  standard would be issued printing "VAT 21%" against €0,00 and a total
+ *  short by the whole VAT. So whenever the treatment is in the patch the
+ *  totals are recomputed here, from the lines already stored, by the same
+ *  helper setInvoiceLines uses. */
 export async function updateInvoice(db, id, patch = {}) {
   assertId(id);
 
@@ -757,10 +845,19 @@ export async function updateInvoice(db, id, patch = {}) {
     if (field === 'client_id') { sets.push('client_id = ?'); args.push(requireInt(patch.client_id, 'client_id')); continue; }
     if (field === 'vat_treatment') { sets.push('vat_treatment = ?'); args.push(assertVatTreatment(patch.vat_treatment)); continue; }
     sets.push(`${field} = ?`);
-    args.push(patch[field]);
+    args.push(requireTextOrNull(patch[field], field));
   }
 
   if (!sets.length) throw new ValidationError('nothing to update', 'patch');
+
+  if (patch.vat_treatment !== undefined) {
+    const { results: storedLines } = await db.prepare(
+      'SELECT amount_cents FROM invoice_lines WHERE invoice_id = ?',
+    ).bind(id).all();
+    const totals = invoiceTotals((storedLines ?? []).map((l) => l.amount_cents), patch.vat_treatment);
+    sets.push('subtotal_cents = ?', 'vat_cents = ?', 'total_cents = ?');
+    args.push(totals.subtotal_cents, totals.vat_cents, totals.total_cents);
+  }
 
   sets.push('updated_at = ?');
   args.push(nowIso());
@@ -771,13 +868,75 @@ export async function updateInvoice(db, id, patch = {}) {
   ).bind(...args).first();
 }
 
-/** qty is the only place a non-integer is ever legitimately bound in this
- *  module — the schema declares `quantity REAL`. amount_cents is always
- *  computed back to an integer: exact when qty is already whole, rounded
- *  half up (Math.round, in integer arithmetic) only when it is fractional. */
-function lineAmountCents(qty, unitCents) {
-  const amount = qty * unitCents;
-  return Number.isInteger(qty) ? amount : Math.round(amount);
+/** Exact half-up division of non-negative integers, in BigInt.
+ *  floor((2n + d) / 2d) is half-up for n >= 0: a remainder of exactly half
+ *  goes up. BigInt because qty-scaled x unit_cents can exceed 2^53 before the
+ *  divide brings it back inside it, and money may not be approximate. */
+function divideHalfUp(numerator, denominator) {
+  return (numerator * 2n + denominator) / (denominator * 2n);
+}
+
+/** How many decimal places `qty` actually has. Refuses more than
+ *  QTY_MAX_DECIMALS (and any exponential form, which is always finer than
+ *  that) rather than silently rounding a quantity the caller meant. */
+function quantityDecimals(qty, index) {
+  const text = String(qty);
+  if (/e/i.test(text)) {
+    throw new ValidationError(
+      `lines[${index}].quantity must have at most ${QTY_MAX_DECIMALS} decimal places`,
+      'quantity',
+    );
+  }
+  const dot = text.indexOf('.');
+  const decimals = dot === -1 ? 0 : text.length - dot - 1;
+  if (decimals > QTY_MAX_DECIMALS) {
+    throw new ValidationError(
+      `lines[${index}].quantity must have at most ${QTY_MAX_DECIMALS} decimal places`,
+      'quantity',
+    );
+  }
+  return decimals;
+}
+
+/** ROUNDING POLICY: half-up on the *exact decimal value* of qty x unit_cents.
+ *
+ *  `Math.round(qty * unitCents)` rounds the binary float, not the number the
+ *  client agreed to: 0.29 x 50 is 14.499999999999998 in IEEE-754, so it gives
+ *  14 where the exact decimal 14.5 rounds up to 15. A cent is a cent on a
+ *  legal document, so the arithmetic is done in integers instead: qty is
+ *  scaled to a whole number by its own decimal places (at most four), the
+ *  multiplication happens in BigInt, and the quotient is rounded half up —
+ *  ties always away from zero, which for these always-non-negative amounts
+ *  means up. Half-up (not banker's rounding) because it is what the printed
+ *  invoices and the accountant already assume.
+ *
+ *  qty is the only non-integer ever legitimately bound in this module — the
+ *  schema declares `quantity REAL`. Every cents figure is always an integer. */
+function lineAmountCents(qty, unitCents, index) {
+  const decimals = quantityDecimals(qty, index);
+  const scale = 10 ** decimals;
+  // Exact: qty has `decimals` places, so qty * scale is a whole number and the
+  // float is within half an ULP of it well below 2^53.
+  const scaledQty = Math.round(qty * scale);
+  const amount = Number(divideHalfUp(BigInt(scaledQty) * BigInt(unitCents), BigInt(scale)));
+  return assertCents(amount, `lines[${index}].amount_cents`);
+}
+
+/** The one place subtotal / VAT / total are derived from a set of line
+ *  amounts. setInvoiceLines calls it with the lines it is about to write;
+ *  updateInvoice calls it with the lines already stored. Anything that can
+ *  change the treatment goes through here, so vat_cents can never be left
+ *  behind by the treatment it was computed from. */
+function invoiceTotals(amountsCents, vatTreatment) {
+  const subtotalCents = amountsCents.reduce((sum, cents) => sum + cents, 0);
+  assertCents(subtotalCents, 'subtotal_cents');
+  const rate = VAT_TREATMENTS[vatTreatment]?.rate ?? 0;
+  // Same half-up-on-the-exact-value policy as a line amount.
+  const vatCents = Number(divideHalfUp(BigInt(subtotalCents) * BigInt(rate), 100n));
+  const totalCents = subtotalCents + vatCents;
+  assertCents(vatCents, 'vat_cents');
+  assertCents(totalCents, 'total_cents');
+  return { subtotal_cents: subtotalCents, vat_cents: vatCents, total_cents: totalCents };
 }
 
 function assertInvoiceLine(line, index) {
@@ -785,14 +944,18 @@ function assertInvoiceLine(line, index) {
   if (typeof line.qty !== 'number' || !Number.isFinite(line.qty) || line.qty <= 0) {
     throw new ValidationError(`lines[${index}].qty must be a positive number`, `lines[${index}].qty`);
   }
-  if (!Number.isInteger(line.unit_cents) || line.unit_cents < 0) {
-    throw new ValidationError(`lines[${index}].unit_cents must be a non-negative integer (cents)`, `lines[${index}].unit_cents`);
+  if (line.qty > QTY_MAX) {
+    throw new ValidationError(`lines[${index}].qty must be at most ${QTY_MAX}`, `lines[${index}].qty`);
   }
+  assertCents(line.unit_cents, `lines[${index}].unit_cents`);
+  // Checked even for a no-charge line: the quantity is still stored and still
+  // printed, so an unrepresentable one is refused rather than quietly kept.
+  quantityDecimals(line.qty, index);
 
   const noCharge = line.no_charge ? 1 : 0;
   // A no-charge line prints "NO CHARGE" rather than €0,00 — it still costs
   // the client nothing, so it never contributes to the subtotal.
-  const amountCents = noCharge ? 0 : lineAmountCents(line.qty, line.unit_cents);
+  const amountCents = noCharge ? 0 : lineAmountCents(line.qty, line.unit_cents, index);
 
   return { description, qty: line.qty, unit_cents: line.unit_cents, amount_cents: amountCents, no_charge: noCharge };
 }
@@ -820,16 +983,13 @@ export async function setInvoiceLines(db, id, lines = []) {
     ).bind(id, line.description, line.qty, line.unit_cents, line.amount_cents, line.no_charge, i).run();
   }
 
-  const subtotalCents = clean.reduce((sum, l) => sum + l.amount_cents, 0);
-  const rate = VAT_TREATMENTS[current.vat_treatment]?.rate ?? 0;
-  const vatCents = Math.round((subtotalCents * rate) / 100);
-  const totalCents = subtotalCents + vatCents;
+  const totals = invoiceTotals(clean.map((l) => l.amount_cents), current.vat_treatment);
   const at = nowIso();
 
   const updated = await db.prepare(
     `UPDATE invoices SET subtotal_cents = ?, vat_cents = ?, total_cents = ?, updated_at = ?
      WHERE id = ? RETURNING ${INVOICE_COLUMNS}`,
-  ).bind(subtotalCents, vatCents, totalCents, at, id).first();
+  ).bind(totals.subtotal_cents, totals.vat_cents, totals.total_cents, at, id).first();
 
   return { ...updated, lines: clean.map((l, i) => ({ ...l, invoice_id: id, position: i })) };
 }
@@ -841,6 +1001,7 @@ export async function setInvoiceLines(db, id, lines = []) {
  *  second issue attempt affects no row instead of reissuing. */
 export async function issueInvoice(db, id, on) {
   assertId(id);
+  if (on !== undefined && on !== null) requireDate(on, 'on');
 
   const current = await db.prepare(
     `SELECT i.id, i.vat_treatment, c.initials, c.vat_number
@@ -885,8 +1046,25 @@ export async function issueInvoice(db, id, on) {
   return updated;
 }
 
+/** Reads the row the three transitions below all guard on. `null` means no
+ *  such invoice — the only case any of them is allowed to answer with null,
+ *  so a refusal is never mistaken for a missing invoice. */
+async function invoiceGuardRow(db, id) {
+  return db.prepare('SELECT id, number, status FROM invoices WHERE id = ?').bind(id).first();
+}
+
+/** A draft has no number to send, and a void invoice is not owed — both were
+ *  silent no-ops returning null, indistinguishable from "no such invoice".
+ *  They are refusals, and say so. */
 export async function markSent(db, id, on) {
   assertId(id);
+  if (on !== undefined && on !== null) requireDate(on, 'on');
+
+  const current = await invoiceGuardRow(db, id);
+  if (!current) return null;
+  if (current.number === null) throw new ValidationError('only an issued invoice can be marked sent', 'status');
+  if (current.status === 'void') throw new ValidationError('a void invoice cannot be marked sent', 'status');
+
   const at = nowIso();
   const sentOn = on ?? todayDate();
 
@@ -899,6 +1077,13 @@ export async function markSent(db, id, on) {
 
 export async function markPaid(db, id, on) {
   assertId(id);
+  if (on !== undefined && on !== null) requireDate(on, 'on');
+
+  const current = await invoiceGuardRow(db, id);
+  if (!current) return null;
+  if (current.number === null) throw new ValidationError('only an issued invoice can be marked paid', 'status');
+  if (current.status === 'void') throw new ValidationError('a void invoice cannot be marked paid', 'status');
+
   const at = nowIso();
   const paidOn = on ?? todayDate();
 
@@ -911,11 +1096,18 @@ export async function markPaid(db, id, on) {
 
 /** Never deletes, never clears `number` — a cancelled invoice is voided,
  *  the number stays (a legal requirement, not tidiness). Only an issued
- *  (non-draft) invoice can be voided; a draft is deleted instead. */
+ *  (non-draft) invoice can be voided; a draft is deleted instead, and asking
+ *  to void one is refused rather than silently doing nothing. */
 export async function voidInvoice(db, id, reason) {
   assertId(id);
   const reasonText = typeof reason === 'string' ? reason.trim() : '';
   if (!reasonText) throw new ValidationError('a reason is required to void an invoice', 'reason');
+
+  const current = await invoiceGuardRow(db, id);
+  if (!current) return null;
+  if (current.number === null) {
+    throw new ValidationError('only an issued invoice can be voided; delete a draft instead', 'status');
+  }
 
   const at = nowIso();
 
@@ -943,6 +1135,7 @@ export async function deleteDraft(db, id) {
  *  `overdue_cents` is computed from `due_on` against `today` every time —
  *  there is no stored overdue column to go stale. */
 export async function financeOverview(db, today) {
+  if (today !== undefined && today !== null) requireDate(today, 'today');
   const day = today ?? todayDate();
   const year = day.slice(0, 4);
 
