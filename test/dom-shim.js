@@ -40,7 +40,18 @@ class Element {
 
   get childElementCount() { return this.children.filter((c) => c instanceof Element).length; }
 
-  appendChild(child) { this.children.push(child); return child; }
+  appendChild(child) { this.children.push(child); child.parentNode = this; return child; }
+
+  removeChild(child) {
+    const at = this.children.indexOf(child);
+    if (at !== -1) this.children.splice(at, 1);
+    child.parentNode = null;
+    return child;
+  }
+
+  /** `node.remove()` — a real DOM method the screens use to take an element
+   *  back off the page (the invoice's font stylesheet). */
+  remove() { this.parentNode?.removeChild(this); }
   append(...nodes) { for (const node of nodes) if (node) this.appendChild(node); return this; }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   getAttribute(name) { return this.attributes[name] ?? null; }

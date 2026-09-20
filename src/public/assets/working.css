@@ -164,11 +164,9 @@
 .paper .ring { position:absolute; right:120px; bottom:-200px; width:300px; height:300px; border-radius:50%; border:1px solid rgba(255,255,255,.18); }
 .paper .hero .row { position:relative; display:flex; justify-content:space-between; align-items:flex-start; gap:24px; }
 .paper .hero-amount { margin-top:24px; align-items:flex-end; gap:32px; }
-.paper .logo {
-  font-family:var(--mono); font-weight:500; font-size:15px; letter-spacing:.32em;
-  text-transform:uppercase; line-height:1;
-}
-.paper .tagline { font-size:12px; color:rgba(255,255,255,.65); margin-top:6px; }
+.paper .logo { font-weight:700; font-size:26px; letter-spacing:-.01em; line-height:1; }
+.paper .logo span { color:var(--sky); }
+.paper .tagline { font-size:12px; color:rgba(255,255,255,.65); margin-top:5px; }
 .paper .meta {
   font-family:var(--mono); font-size:11px; letter-spacing:.1em; text-transform:uppercase;
   color:rgba(255,255,255,.65); text-align:right; line-height:1.9; white-space:nowrap;

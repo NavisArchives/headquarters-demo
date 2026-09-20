@@ -4,11 +4,14 @@ import { REAL_INVOICE } from './finance-lib.test.js';
 
 // The screens build DOM, so a DOM has to exist before they are imported.
 installDom();
-const { invoiceRow, moneyBlock, paperDoc, totalsBlock } = await import('../src/public/assets/screens/finance.js');
+const {
+  invoiceRow, moneyBlock, paperDoc, totalsBlock, invoiceFonts,
+} = await import('../src/public/assets/screens/finance.js');
 
 /** settings.issuer as /api/finance/issuer answers it (design addendum 4). */
 const ISSUER = Object.freeze({
-  name: "ANDY's ARCHIVES",
+  name: 'Realis Studio',
+  tagline: 'Visual creation studio',
   address: 'Demo Street 1,\nBuilding 1\nDemo District, Testville',
   tax_id_label: 'Tax ID',
   vat_number: '0000000000',
@@ -36,87 +39,137 @@ beforeEach(() => { installDom(); });
 
 /* ----------------------------------------------------- the printed page --- */
 
-describe('the printed invoice 5.R.A.L.01', () => {
+describe("the printed invoice 5.R.A.L.01, on the owner's template", () => {
   const paper = () => html(paperDoc(REAL_INVOICE, ISSUER));
 
-  it('prints the totals block exactly as the invoice does', () => {
-    const markup = html(totalsBlock(REAL_INVOICE));
-    for (const line of [
-      ['Project Total', '€3000.00'],
-      ['Prepayment website (50%)', '€1300.00'],
-      ['Digital marketing', '€400.00'],
-      ['Total for prepayment', '€1700.00'],
-    ]) {
-      expect(markup, line[0]).toContain(`<span class="t-label">${line[0].replace(/&/g, '&amp;')}</span><span class="t-value">${line[1]}</span>`);
-    }
-    expect(markup).toContain('Tax (0%) - Reverse charge may apply.');
-    expect(markup).toContain('class="total-row strong"');
-  });
-
-  it('prints no figure the invoice does not have', () => {
-    const amounts = html(totalsBlock(REAL_INVOICE)).match(/€[\d.,]+/g) ?? [];
-    expect(amounts).toEqual(['€3000.00', '€1300.00', '€400.00', '€1700.00']);
-  });
-
-  it('puts the issuer above left and the address above right', () => {
+  it('heads the sheet with the issuer settings, never a name in the code', () => {
     const markup = paper();
-    expect(markup).toContain('<p class="issuer-name">ANDY&#x27;s ARCHIVES</p>'.replace('&#x27;', "'"));
-    expect(markup).toContain('+32 400 00 00 00');
-    expect(markup).toContain('owner@example.com');
-    expect(markup).toContain('Demo Street 1,');
-    expect(markup).toContain('Building 1');
-    expect(markup).toContain('Demo District, Testville');
-    expect(markup).toContain('Tax ID 0000000000');
+    expect(markup).toContain('<div class="logo">REALIS<span>.</span>STUDIO</div>');
+    expect(markup).toContain('<div class="tagline">Visual creation studio</div>');
   });
 
-  it('uses the placeholder mark until the real logo file exists', () => {
-    expect(paper()).toContain('/assets/icons/hq-512.png');
+  it('prints a one-word issuer name as it is stored, with no invented dot', () => {
+    const markup = html(paperDoc(REAL_INVOICE, { ...ISSUER, name: 'Realis' }));
+    expect(markup).toContain('<div class="logo">Realis</div>');
   });
 
-  it('bills the client, by number, for the amount requested', () => {
+  it('leaves the tagline out entirely when the issuer has none', () => {
+    const { tagline, ...noTagline } = ISSUER;
+    expect(html(paperDoc(REAL_INVOICE, noTagline))).not.toContain('class="tagline"');
+  });
+
+  it('carries the number and both dates in the mono meta column', () => {
     const markup = paper();
-    expect(markup).toContain('Billed to');
+    expect(markup).toContain('Invoice <b>5.R.A.L.01</b>');
+    expect(markup).toContain('Date <b>09 JUL 2026</b>');
+    expect(markup).toContain('Due <b>08 AUG 2026</b>');
+  });
+
+  it('puts the amount requested in the hero, split whole and cents', () => {
+    const markup = paper();
+    expect(markup).toContain('Amount due');
+    expect(markup).toContain('<span class="cur">€</span>1,700<span class="cents">.00</span>');
+    expect(markup).toContain('<div class="subject">Visual creation package - Prepayment</div>');
+  });
+
+  it('asks for the whole total on an ordinary invoice', () => {
+    const markup = html(paperDoc(
+      { ...REAL_INVOICE, kind: 'invoice', request_cents: null, requested_cents: 300000 },
+      ISSUER,
+    ));
+    expect(markup).toContain('<span class="cur">€</span>3,000<span class="cents">.00</span>');
+    expect(markup).toContain('<span class="l">Total</span><span class="v">€3,000.00</span>');
+  });
+
+  it('names both parties from the data', () => {
+    const markup = paper();
+    expect(markup).toContain('<div class="label">Billed to</div>');
     expect(markup).toContain('Aubin chirurgie plastique SRL');
     expect(markup).toContain('Av de la Démo 1');
     expect(markup).toContain('1000 Bruxelles');
-    expect(markup).toContain('VAT: BE 0000 000 097');
-    expect(markup).toContain('Invoice number');
-    expect(markup).toContain('5.R.A.L.01');
-    expect(markup).toContain('Invoice of (EUR)');
-    expect(markup).toContain('<p class="pf-amount">€1700.00</p>');
+    expect(markup).toContain('VAT BE 0000 000 097');
+    expect(markup).toContain('<div class="label">From</div>');
+    expect(markup).toContain('Demo Street 1,');
+    expect(markup).toContain('Demo District, Testville');
+    expect(markup).toContain('Tax ID 0000000000');
+    expect(markup).toContain('<div class="name">Realis Studio</div>');
   });
 
-  it('prints the subject and the date in the invoice\'s own style', () => {
+  it('numbers the item rows 01, 02, 03 and prints separated amounts', () => {
     const markup = paper();
-    expect(markup).toContain('Visual creation package - Prepayment');
-    expect(markup).toContain('>09 JUL 2026<');
+    expect(markup).toContain('<div class="num">01</div>');
+    expect(markup).toContain('<div class="num">02</div>');
+    expect(markup).toContain('<div class="num">03</div>');
+    expect(markup).toContain('<div class="title">Website</div><div class="desc">Design, creation</div>');
+    expect(markup).toContain('<div class="right">€2,000.00</div>');
+    expect(markup).toContain('<div class="title">Website marketing</div><div class="desc">SEO + Google</div>');
+    expect(markup).toContain('<div class="right">€600.00</div>');
+    expect(markup).toContain('<div class="title">Digital marketing</div>');
+    expect(markup).toContain('<div class="right">€400.00</div>');
+    expect(markup).toContain('<div>Item</div>');
+    expect(markup).toContain('<div class="right">Amount</div>');
   });
 
-  it('prints each line as a title, a description and a whole-euro amount', () => {
+  it('prints the totals box exactly as the template sets it', () => {
     const markup = paper();
-    expect(markup).toContain('<b>Website</b><small>Design, creation</small>');
-    expect(markup).toContain('<span class="amt">€2000</span>');
-    expect(markup).toContain('<b>Website marketing</b><small>SEO + Google</small>');
-    expect(markup).toContain('<span class="amt">€600</span>');
-    expect(markup).toContain('<b>Digital marketing</b>');
-    expect(markup).toContain('<span class="amt">€400</span>');
-    expect(markup).toContain('Item detail');
-    expect(markup).toContain('Amount');
+    for (const [label, value] of [
+      ['Project total', '€3,000.00'],
+      ['Prepayment website (50%)', '€1,300.00'],
+      ['Digital marketing', '€400.00'],
+      ['Tax (0%) - Reverse charge may apply.', '€0.00'],
+    ]) {
+      expect(markup, label).toContain(`<div class="line"><span>${label}</span><span>${value}</span></div>`);
+    }
+    expect(markup).toContain('<span class="l">Total for prepayment</span><span class="v">€1,700.00</span>');
   });
 
   it('ends on how to pay and by when', () => {
     const markup = paper();
-    expect(markup).toContain('Payment Method');
-    expect(markup).toContain('Huizenga Andy');
-    expect(markup).toContain('IBAN BE00 0000 0000 0001');
-    expect(markup).toContain('BIC TRWIBEB1XXX');
-    expect(markup).toContain('Terms &amp; Conditions');
+    expect(markup).toContain('<div class="label">Payment details</div>');
+    expect(markup).toContain('<div class="name">Huizenga Andy</div>');
+    expect(markup).toContain('<div class="acct">BE00 0000 0000 0001</div>');
+    expect(markup).toContain('<div class="acct">TRWIBEB1XXX</div>');
+    expect(markup).toContain('<div class="label">Terms</div>');
     expect(markup).toContain('Please pay within 30 days of receiving this invoice.');
+    expect(markup).toContain('Thank you for your business.');
+  });
+
+  it('escapes what it prints instead of interpolating markup', () => {
+    const markup = html(paperDoc({ ...REAL_INVOICE, subject: '<script>x</script>' }, ISSUER));
+    expect(markup).not.toContain('<script>');
+    expect(markup).toContain('&lt;script&gt;');
   });
 
   it('says VOID on a void invoice, and nothing like it otherwise', () => {
     expect(paper()).not.toContain('VOID');
     expect(html(paperDoc({ ...REAL_INVOICE, status: 'void' }, ISSUER))).toContain('VOID');
+  });
+});
+
+/* ----------------------------------------------- the editor's own preview --- */
+
+describe('the totals block the editor previews', () => {
+  it('still reads in the dashboard\'s own figures', () => {
+    const markup = html(totalsBlock(REAL_INVOICE));
+    expect(markup).toContain('<span class="t-label">Project Total</span><span class="t-value">€3000.00</span>');
+    expect(markup).toContain('<span class="t-label">Total for prepayment</span><span class="t-value">€1700.00</span>');
+    expect(markup).toContain('class="total-row strong"');
+  });
+});
+
+/* ------------------------------------------------------------- the fonts --- */
+
+describe('the invoice fonts', () => {
+  it('are added for the print page and taken off again when it is left', () => {
+    expect(invoiceFonts(false)).toBe(null);
+    const link = invoiceFonts(true);
+    expect(link.href).toContain('JetBrains+Mono');
+    expect(html(document.head)).toContain('fonts.googleapis.com');
+    // Rendering the same route twice does not add a second stylesheet.
+    expect(invoiceFonts(true)).toBe(link);
+    expect(html(document.head).match(/<link/g)).toHaveLength(1);
+    invoiceFonts(false);
+    expect(html(document.head)).not.toContain('fonts.googleapis.com');
   });
 });
 

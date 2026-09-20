@@ -3,6 +3,7 @@ import {
   FieldError, centsFromEuros, eurosFromCents, money, lineMoney, shortMoney,
   formatDate, daysOverdue, splitLine, joinLine, statusLabel, taxLine, lineAmount,
   requestLines, totalsRows, totalsText, nextNumberHint,
+  printMoney, amountParts, requestedCents, printTotalsRows, logoParts,
 } from '../src/public/assets/finance-lib.js';
 
 /** Invoice 5.R.A.L.01 as /api/finance/invoices/1 answers it today. */
@@ -303,5 +304,66 @@ describe('the number a draft will be given', () => {
   it('has nothing to promise without initials', () => {
     expect(nextNumberHint([REAL_INVOICE], { id: 2, initials: '' })).toBe(null);
     expect(nextNumberHint([REAL_INVOICE], null)).toBe(null);
+  });
+});
+
+/* ----------------------------------------- the owner's printed template --- */
+
+describe("the template's money, dates and totals", () => {
+  it('prints every figure separated and to two decimals', () => {
+    expect(printMoney(200000)).toBe('€2,000.00');
+    expect(printMoney(60000)).toBe('€600.00');
+    expect(printMoney(40000)).toBe('€400.00');
+    expect(printMoney(0)).toBe('€0.00');
+    expect(printMoney(50)).toBe('€0.50');
+    expect(printMoney(123456789)).toBe('€1,234,567.89');
+    expect(printMoney(-130000)).toBe('-€1,300.00');
+    expect(printMoney(null)).toBe('€0.00');
+  });
+
+  it('leaves the dashboard\'s own formatter alone', () => {
+    expect(money(300000)).toBe('€3000.00');
+    expect(lineMoney(200000)).toBe('€2000');
+    expect(shortMoney(300000)).toBe('€3,000');
+  });
+
+  it('splits the hero amount into a whole number and two cents', () => {
+    expect(amountParts(170000)).toEqual({ sign: '', whole: '1,700', cents: '00' });
+    expect(amountParts(123456)).toEqual({ sign: '', whole: '1,234', cents: '56' });
+    expect(amountParts(5)).toEqual({ sign: '', whole: '0', cents: '05' });
+    expect(amountParts(-170000)).toEqual({ sign: '-', whole: '1,700', cents: '00' });
+  });
+
+  it('asks for the request on a prepayment and the total otherwise', () => {
+    expect(requestedCents(REAL_INVOICE)).toBe(170000);
+    expect(requestedCents({ ...REAL_INVOICE, kind: 'invoice' })).toBe(300000);
+    expect(requestedCents({ kind: 'prepayment', total_cents: 300000 })).toBe(300000);
+  });
+
+  it('splits the issuer name on its first space, and only there', () => {
+    expect(logoParts('Realis Studio')).toEqual({ head: 'REALIS', dot: '.', tail: 'STUDIO' });
+    expect(logoParts("ANDY's ARCHIVES")).toEqual({ head: 'ANDY\'S', dot: '.', tail: 'ARCHIVES' });
+    expect(logoParts('Realis')).toEqual({ head: 'Realis', dot: '', tail: '' });
+    expect(logoParts(null)).toEqual({ head: '', dot: '', tail: '' });
+  });
+
+  it('lays out the totals box the template draws', () => {
+    expect(printTotalsRows(REAL_INVOICE)).toEqual([
+      { label: 'Project total', value: '€3,000.00' },
+      { label: 'Prepayment website (50%)', value: '€1,300.00' },
+      { label: 'Digital marketing', value: '€400.00' },
+      { label: 'Tax (0%) - Reverse charge may apply.', value: '€0.00' },
+      { label: 'Total for prepayment', value: '€1,700.00', strong: true },
+    ]);
+  });
+
+  it('shows one total, and a taxed one, on an ordinary invoice', () => {
+    expect(printTotalsRows({
+      kind: 'invoice', total_cents: 121000, vat_rate: 21, vat_cents: 21000, vat_mention: null,
+    })).toEqual([
+      { label: 'Project total', value: '€1,210.00' },
+      { label: 'Tax (21%)', value: '€210.00' },
+      { label: 'Total', value: '€1,210.00', strong: true },
+    ]);
   });
 });

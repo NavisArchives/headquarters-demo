@@ -8,7 +8,7 @@ import { renderHQ } from './screens/hq.js';
 import { renderProjectsList, renderProjectDetail } from './screens/projects.js';
 import { renderMissions } from './screens/missions.js';
 import { renderLeads } from './screens/leads.js';
-import { renderFinance, renderInvoicePage } from './screens/finance.js';
+import { renderFinance, renderInvoicePage, invoiceFonts } from './screens/finance.js';
 import { renderAdmin } from './screens/admin.js';
 
 const NAV = [
@@ -166,6 +166,10 @@ async function renderRoute() {
 
   const main = document.getElementById('main');
   clear(main);
+
+  // The invoice's own fonts belong to the invoice: they are added when that
+  // route renders and taken off again by the next route that does not.
+  invoiceFonts(route.name === 'invoice');
 
   try {
     let content;

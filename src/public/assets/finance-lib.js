@@ -58,6 +58,58 @@ export function lineMoney(cents) {
   return `${n < 0 ? '-' : ''}€${whole ? String(Math.abs(n) / 100) : (Math.abs(n) / 100).toFixed(2)}`;
 }
 
+/** The printed form the owner's template uses: `€2,000.00` — always two
+ *  decimals, always a thousands separator. `money` stays as it is: the
+ *  dashboard and the editor preview print the older, separator-less figure,
+ *  and changing that would move numbers on screens this template never
+ *  touches. */
+export function printMoney(cents) {
+  const n = Number(cents ?? 0);
+  const euros = (Math.abs(n) / 100).toLocaleString('en-US', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2,
+  });
+  return `${n < 0 ? '-' : ''}€${euros}`;
+}
+
+/**
+ * The hero's "Amount due", split the way the template sets it: a big
+ * separated whole number and a faded `.NN` beside it — `€1,700` + `.00` on
+ * the owner's rendered reference.
+ */
+export function amountParts(cents) {
+  const n = Math.abs(Number(cents ?? 0));
+  return {
+    sign: Number(cents ?? 0) < 0 ? '-' : '',
+    whole: Math.trunc(n / 100).toLocaleString('en-US'),
+    cents: String(n % 100).padStart(2, '0'),
+  };
+}
+
+/**
+ * The issuer's name as the hero's logo: `Realis Studio` -> `REALIS` · `.` ·
+ * `STUDIO`, the dot being the template's blue accent. The split is on the
+ * first space only, so "ANDY's ARCHIVES" is one word and one dot, and a
+ * single-word name is printed as it is stored — nothing is invented.
+ */
+export function logoParts(name) {
+  const text = String(name ?? '').trim();
+  const at = text.indexOf(' ');
+  if (at === -1) return { head: text, dot: '', tail: '' };
+  return {
+    head: text.slice(0, at).toUpperCase(),
+    dot: '.',
+    tail: text.slice(at + 1).trim().toUpperCase(),
+  };
+}
+
+/** What this invoice is asking for now: the request on a prepayment, the
+ *  whole total otherwise. The one place that choice is made. */
+export function requestedCents(invoice = {}) {
+  const total = Number(invoice.total_cents ?? 0);
+  if (invoice.kind !== 'prepayment') return total;
+  return Number(invoice.requested_cents ?? invoice.request_cents ?? total);
+}
+
 /** The on-screen form, for the dark dashboard: `€3,000`, `€1,234.56`. */
 export function shortMoney(cents) {
   const n = Number(cents ?? 0);
@@ -273,6 +325,37 @@ export function totalsRows(invoice = {}) {
 /** The totals block as plain lines — what a test and a hint string read. */
 export const totalsText = (invoice) => totalsRows(invoice)
   .map((row) => `${row.label} ${row.value}`.trim());
+
+/**
+ * The totals box on the owner's template. The same four kinds of line as
+ * `totalsRows`, in his wording and his figures:
+ *
+ *   Project total                             €3,000.00
+ *   Prepayment website (50%)                  €1,300.00
+ *   Digital marketing                           €400.00
+ *   Tax (0%) · Reverse charge may apply            €0.00
+ *   Total for prepayment                      €1,700.00
+ *
+ * Two differences from `totalsRows`, both the template's: every figure is
+ * separated and two-decimal (`printMoney`), and the tax line always carries an
+ * amount — the template's grey box has a right-hand column on every row, and a
+ * 0% treatment that printed nothing would leave a hole in it.
+ */
+export function printTotalsRows(invoice = {}) {
+  const prepayment = invoice.kind === 'prepayment';
+  const rows = [{ label: 'Project total', value: printMoney(invoice.total_cents ?? 0) }];
+  if (prepayment) {
+    for (const line of requestLines(invoice)) rows.push({ label: line.label, value: printMoney(line.cents) });
+  }
+  const tax = taxLine(invoice);
+  rows.push({ label: tax.label, value: printMoney(invoice.vat_cents ?? 0) });
+  rows.push({
+    label: prepayment ? 'Total for prepayment' : 'Total',
+    value: printMoney(requestedCents(invoice)),
+    strong: true,
+  });
+  return rows;
+}
 
 /**
  * The number this draft WILL be given: `<next seq>.R.<initials>.<that

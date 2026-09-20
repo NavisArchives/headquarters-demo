@@ -15,7 +15,8 @@ import {
   input, select, button, modal, send, notice,
 } from '../forms.js';
 import {
-  FieldError, centsFromEuros, eurosFromCents, money, lineMoney, shortMoney,
+  FieldError, centsFromEuros, eurosFromCents, shortMoney, printMoney,
+  amountParts, requestedCents, printTotalsRows, logoParts,
   formatDate, splitLine, joinLine, statusLabel, totalsRows, lineAmount,
   nextNumberHint,
 } from '../finance-lib.js';
@@ -33,10 +34,6 @@ const KINDS = [
   ['invoice', 'Invoice — asks for the whole total'],
   ['prepayment', 'Prepayment — asks for part of the project now'],
 ];
-
-/** The HQ placeholder mark. The real "RA" logo file is still missing; when it
- *  lands it replaces this one path and nothing else. */
-const LOGO_SRC = '/assets/icons/hq-512.png';
 
 /* ------------------------------------------------------------- plumbing --- */
 
@@ -210,110 +207,148 @@ export function moneyBlock(finance, navigate, onOpen) {
 
 /* ------------------------------------------------------ the paper page --- */
 
-function paperField(label, node, className = '') {
-  const field = el('div', `pf ${className}`.trim());
-  field.append(el('p', 'pf-label', label));
-  if (node) field.append(node);
-  return field;
-}
-
+/** The address the owner stores as one multi-line string, as the template's
+ *  muted lines. */
 function addressLines(text, className) {
   const wrap = el('div', className);
   for (const line of String(text ?? '').split('\n')) {
-    if (line.trim()) wrap.append(el('p', null, line.trim()));
+    if (line.trim()) wrap.append(el('p', 'muted', line.trim()));
   }
+  if (className) wrap.className = className;
+  return wrap;
+}
+
+/** `Invoice 5.R.A.L.01` in the hero's mono meta column: a muted word and a
+ *  white value. */
+function metaLine(label, value) {
+  const line = el('div');
+  line.append(document.createTextNode(`${label} `), el('b', null, value));
+  return line;
+}
+
+/** One party column: the eyebrow, the name, then whatever lines it has. */
+function party(className, label, name, lines) {
+  const wrap = el('div', className);
+  wrap.append(el('div', 'label', label), el('div', 'name', name || ''));
+  for (const line of lines) if (line) wrap.append(el('div', 'muted', line));
   return wrap;
 }
 
 /**
- * Invoice 5.R.A.L.01 as it is printed: white A4, the issuer above left, the
- * three address lines above right, one rounded card with who it is for, the
- * number and the amount, then the items and the totals block.
+ * The printed invoice, as the owner's template draws it
+ * (`docs/invoice-template.html`): a dark navy hero carrying the amount due,
+ * the two parties, numbered item rows, the grey totals box, and the navy
+ * payment block beside the terms — one A4 sheet, nothing on it that the API
+ * did not supply.
  *
- * Exported so the render test can assert on the totals without a browser.
+ * Exported so the render test can assert on the whole sheet without a browser.
  */
 export function paperDoc(invoice, issuer = {}) {
   const paper = el('article', 'paper');
 
-  const top = el('header', 'paper-top');
-  const brand = el('div', 'paper-brand');
-  const logo = el('div', 'logo-box');
-  const img = el('img');
-  img.src = LOGO_SRC;
-  img.alt = '';
-  logo.append(img);
-  const naming = el('div');
-  naming.append(el('p', 'issuer-name', issuer.name || ''));
-  const contact = el('div', 'issuer-contact');
-  if (issuer.phone) contact.append(el('p', null, issuer.phone));
-  if (issuer.email) contact.append(el('p', null, issuer.email));
-  naming.append(contact);
-  brand.append(logo, naming);
+  /* ---- hero ---- */
+  const heroBlock = el('div', 'hero');
+  heroBlock.append(el('div', 'blob'), el('div', 'ring'));
 
-  const addr = addressLines(issuer.address, 'paper-addr');
-  if (issuer.vat_number) {
-    addr.append(el('p', 'tax-id', `${issuer.tax_id_label || 'Tax ID'} ${issuer.vat_number}`));
-  }
-  top.append(brand, addr);
+  const brandRow = el('div', 'row');
+  const brand = el('div');
+  const logo = el('div', 'logo');
+  const mark = logoParts(issuer.name);
+  logo.append(document.createTextNode(mark.head));
+  if (mark.dot) logo.append(el('span', null, mark.dot), document.createTextNode(mark.tail));
+  brand.append(logo);
+  if (issuer.tagline) brand.append(el('div', 'tagline', issuer.tagline));
+  const meta = el('div', 'meta');
+  meta.append(
+    metaLine('Invoice', invoice.number || 'Draft'),
+    metaLine('Date', formatDate(invoice.issued_on) || formatDate(invoice.created_at) || '—'),
+    metaLine('Due', formatDate(invoice.due_on) || '—'),
+  );
+  brandRow.append(brand, meta);
 
-  const card = el('section', 'paper-card');
+  const dueRow = el('div', 'row hero-amount');
+  const amount = amountParts(requestedCents(invoice));
+  const amountValue = el('div', 'amount');
+  amountValue.append(
+    el('span', 'cur', '€'),
+    document.createTextNode(`${amount.sign}${amount.whole}`),
+    el('span', 'cents', `.${amount.cents}`),
+  );
+  const due = el('div');
+  due.append(el('div', 'label', 'Amount due'), amountValue);
+  const subject = el('div');
+  subject.append(el('div', 'label label-right', 'Subject'), el('div', 'subject', invoice.subject || ''));
+  dueRow.append(due, subject);
 
+  heroBlock.append(brandRow, dueRow);
+
+  /* ---- who ---- */
   const client = invoice.client ?? {};
-  const billed = el('div', 'billed');
-  billed.append(el('b', null, client.name || ''));
-  if (client.address) billed.append(addressLines(client.address, 'billed-addr'));
-  if (client.vat_number) billed.append(el('p', 'billed-vat', `VAT: ${client.vat_number}`));
-
-  const rowOne = el('div', 'paper-row');
-  rowOne.append(
-    paperField('Billed to', billed),
-    paperField('Invoice number', el('p', 'pf-value', invoice.number || 'Draft — not yet numbered')),
-    paperField(`Invoice of (${invoice.currency || 'EUR'})`, el('p', 'pf-amount', money(
-      invoice.requested_cents ?? invoice.request_cents ?? invoice.total_cents,
-    )), 'pf-right'),
+  const parties = el('div', 'parties');
+  parties.append(
+    party('party client', 'Billed to', client.name, [
+      ...String(client.address ?? '').split('\n').map((line) => line.trim()).filter(Boolean),
+      client.vat_number ? `VAT ${client.vat_number}` : '',
+    ]),
+    party('party', 'From', issuer.name, [
+      ...String(issuer.address ?? '').split('\n').map((line) => line.trim()).filter(Boolean),
+      issuer.vat_number ? `${issuer.tax_id_label || 'Tax ID'} ${issuer.vat_number}` : '',
+    ]),
   );
 
-  const rowTwo = el('div', 'paper-row paper-row-2');
-  rowTwo.append(
-    paperField('Subject', el('p', 'pf-value pf-strong', invoice.subject || '')),
-    paperField('Date', el('p', 'pf-value', formatDate(invoice.issued_on) || formatDate(invoice.created_at) || '—')),
-  );
-  card.append(rowOne, rowTwo);
-
-  card.append(el('hr', 'paper-rule'));
-
-  const itemsHead = el('div', 'items-head');
-  itemsHead.append(el('span', null, 'Item detail'), el('span', null, 'Amount'));
-  card.append(itemsHead);
-
+  /* ---- what ---- */
   const items = el('div', 'items');
+  const head = el('div', 'head');
+  head.append(el('div', null, '#'), el('div', null, 'Item'), el('div', 'right', 'Amount'));
+  items.append(head);
+
+  let n = 0;
   for (const line of invoice.lines ?? []) {
+    n += 1;
     const { title, detail } = splitLine(line.description);
-    const item = el('div', 'item');
-    const text = el('div', 'item-text');
-    text.append(el('b', null, title));
-    if (detail) text.append(el('small', null, detail));
-    item.append(text, el('span', 'amt', line.no_charge ? 'NO CHARGE' : lineMoney(line.amount_cents)));
-    items.append(item);
+    const row = el('div', 'row');
+    const text = el('div');
+    text.append(el('div', 'title', title));
+    if (detail) text.append(el('div', 'desc', detail));
+    row.append(
+      el('div', 'num', String(n).padStart(2, '0')),
+      text,
+      el('div', 'right', line.no_charge ? 'NO CHARGE' : printMoney(line.amount_cents)),
+    );
+    items.append(row);
   }
-  card.append(items, el('hr', 'paper-rule'));
 
-  card.append(totalsBlock(invoice));
+  /* ---- how much ---- */
+  const totalsWrap = el('div', 'totals-wrap');
+  const totals = el('div', 'totals');
+  for (const row of printTotalsRows(invoice)) {
+    if (row.strong) {
+      const grand = el('div', 'grand');
+      grand.append(el('span', 'l', row.label), el('span', 'v', row.value));
+      totals.append(grand);
+      continue;
+    }
+    const line = el('div', 'line');
+    line.append(el('span', null, row.label), el('span', null, row.value));
+    totals.append(line);
+  }
+  totalsWrap.append(totals);
 
-  paper.append(top, card);
-
-  const foot = el('footer', 'paper-foot');
+  /* ---- how to pay ---- */
+  const foot = el('div', 'foot');
   const pay = el('div', 'pay');
-  pay.append(el('p', 'pay-title', 'Payment Method'));
-  for (const value of [issuer.payment_name, issuer.iban ? `IBAN ${issuer.iban}` : '', issuer.bic ? `BIC ${issuer.bic}` : '']) {
-    if (value) pay.append(el('p', null, value));
+  pay.append(el('div', 'label', 'Payment details'));
+  if (issuer.payment_name) pay.append(el('div', 'name', issuer.payment_name));
+  for (const value of [issuer.iban, issuer.bic]) {
+    if (value) pay.append(el('div', 'acct', value));
   }
   const terms = el('div', 'terms');
-  terms.append(el('p', 'terms-title', 'Terms & Conditions'));
-  terms.append(el('p', null, `Please pay within ${issuer.payment_terms_days ?? 30} days of receiving this invoice.`));
+  terms.append(el('div', 'label', 'Terms'));
+  terms.append(el('div', 'muted', `Please pay within ${issuer.payment_terms_days ?? 30} days of receiving this invoice.`));
+  terms.append(el('div', 'muted thanks', 'Thank you for your business.'));
   foot.append(pay, terms);
-  paper.append(foot);
 
+  paper.append(heroBlock, parties, items, totalsWrap, foot);
   if (invoice.status === 'void') paper.append(el('p', 'paper-void', 'VOID'));
   return paper;
 }
@@ -328,6 +363,34 @@ export function totalsBlock(invoice, className = 'totals') {
     wrap.append(line);
   }
   return wrap;
+}
+
+/** The two families the owner's template is set in. Only the printed invoice
+ *  needs them, so only the printed invoice pays for them: the dashboard shell
+ *  loads its own fonts and never this stylesheet. */
+const PRINT_FONTS_ID = 'invoice-fonts';
+const PRINT_FONTS_HREF = 'https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap';
+
+/**
+ * Adds the invoice's font stylesheet to <head> on the way in and takes it off
+ * again on the way out. Called from app.js for every route, so leaving
+ * `/finance/<id>` for any other screen removes it.
+ */
+export function invoiceFonts(on) {
+  const head = document.head;
+  if (!head) return null;
+  const existing = document.getElementById?.(PRINT_FONTS_ID) ?? null;
+  if (!on) {
+    existing?.remove?.();
+    return null;
+  }
+  if (existing) return existing;
+  const link = el('link');
+  link.id = PRINT_FONTS_ID;
+  link.rel = 'stylesheet';
+  link.href = PRINT_FONTS_HREF;
+  head.append(link);
+  return link;
 }
 
 /** `/finance/<id>` — the printed invoice, alone on the page. */
@@ -361,6 +424,7 @@ export async function renderInvoicePage(ctx, id) {
   print.type = 'button';
   print.addEventListener('click', () => window.print());
   bar.append(print, el('p', null, 'Prints as one A4 page — the dashboard around it is not printed.'));
+  invoiceFonts(true);
 
   fragment.append(bar, paperDoc(invoice, issuer));
   return fragment;
