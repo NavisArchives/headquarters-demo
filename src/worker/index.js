@@ -1,6 +1,7 @@
 import registry from '../../projects.json' with { type: 'json' };
 import { verifyAccessJwt, createKeyCache } from '../shared/access-jwt.js';
 import { getStatus } from './status.js';
+import { handleMissions } from './api/missions.js';
 
 const keyCache = createKeyCache();
 const SLUGS = new Set(registry.map((p) => p.slug));
@@ -36,6 +37,9 @@ export default {
       // Deliberately uninformative: the reason is for the logs, not the caller.
       return text('Forbidden', 403);
     }
+
+    const missions = await handleMissions(request, env, url);
+    if (missions) return missions;
 
     if (url.pathname === '/api/status') {
       return json(await getStatus(registry, env, ctx));
