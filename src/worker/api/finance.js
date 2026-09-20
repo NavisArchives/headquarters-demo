@@ -105,6 +105,14 @@ export async function handleFinance(request, env, url, projects) {
       const action = item[2];
       if (!action && method === 'GET') return invoiceResult(await db.getInvoice(env.DB, id));
       if (!action && method === 'PATCH') return invoiceResult(await db.updateInvoice(env.DB, id, check(await body(request))));
+      // A whole draft in one request — header and lines together, in one D1
+      // batch (review finding H2). PATCH + PUT /lines still work on their own;
+      // this is the call the editor makes, so a refused line can no longer
+      // leave the header already saved.
+      if (!action && method === 'PUT') {
+        const { lines, ...patch } = check(await body(request));
+        return invoiceResult(await db.saveInvoice(env.DB, id, patch, lines));
+      }
       if (!action && method === 'DELETE') return result('deleted', await db.deleteDraft(env.DB, id));
       if (action === 'lines' && method === 'PUT') return invoiceResult(await db.setInvoiceLines(env.DB, id, (await body(request)).lines));
       if (action === 'payments' && method === 'GET') return result('payments', await db.listPayments(env.DB, id));

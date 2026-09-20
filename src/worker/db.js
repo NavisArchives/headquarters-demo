@@ -554,12 +554,14 @@ export async function setSetting(db, key, value) {
  * client can be billed for 2.5 hours). Every cents figure — unit_cents,
  * amount_cents, subtotal/vat/total_cents — is always Number.isInteger.
  *
- * Invoice numbers (`<seq>.R.<CLIENT INITIALS>.<NN>`, e.g. 5.R.A.L.01) are
+ * Invoice numbers (`<n>.R.A.<CLIENT LETTERS>.<NN>`, e.g. 5.R.A.L.01) are
  * allocated at issue, inside the single UPDATE that flips a draft to issued,
  * via correlated subqueries — so two concurrent issues cannot collide and
- * neither counter is ever computed in JS from a prior read. `seq` is one
- * unbroken global counter (it does NOT restart per year); `NN` counts that
- * client's invoices. The trailing pair is not a year — design addendum 4.
+ * neither counter is ever computed in JS from a prior read. `seq` counts
+ * within (series, year) — it restarts each January and each series — and the
+ * `A` is Andy, fixed, never the client's letter; `NN` counts that client's
+ * numbered invoices, all time. The trailing pair is not a year — design
+ * addendum 4, as restated 2026-09-21.
  *
  * What has been paid is never a boolean: it is the `payments` rows (0006).
  * `paid_cents`/`balance_cents` are derived in SQL on every read, an invoice
@@ -658,11 +660,16 @@ function requireText(value, field) {
   return value;
 }
 
-/** The letters printed in an invoice number: `A.L`, `SC`, `S.A`. Kept to
- *  letters and dots and to six characters because they are stitched into
- *  `number` — anything else makes an unparseable invoice number, and a number
- *  is on a legal document forever. */
-const INITIALS_RE = /^(?=.*[A-Za-z])[A-Za-z.]{1,6}$/;
+/** The client's letters in an invoice number: Aubin is `L`, Lumen `SC`.
+ *
+ *  Letters only, one to four, NO DOTS. The format is
+ *  `<n>.R.A.<letters>.<NN>` and the `A` in it is Andy — it is fixed, part of
+ *  the format, and was never the client's. Aubin's initials used to be
+ *  stored as `A.L` because the old format was `<n>.R.<initials>.<NN>` and the
+ *  A had to be smuggled through them; the printed number is the same either
+ *  way, which is exactly why it went unnoticed. A dot in the stored initials
+ *  now makes an unparseable number, so it is refused. */
+const INITIALS_RE = /^[A-Za-z]{1,4}$/;
 
 function requireInitialsOrNull(value, field = 'initials') {
   const text = requireTextOrNull(value, field);
@@ -670,7 +677,7 @@ function requireInitialsOrNull(value, field = 'initials') {
   const trimmed = text.trim();
   if (!trimmed) return null;
   if (!INITIALS_RE.test(trimmed)) {
-    throw new ValidationError(`${field} must be 1-6 characters, letters and dots only`, field);
+    throw new ValidationError(`${field} must be 1-4 letters, no dots — the A in the number is fixed`, field);
   }
   return trimmed;
 }
@@ -763,7 +770,7 @@ export async function updateClient(db, id, patch = {}) {
 /* --- Invoices ------------------------------------------------------------ */
 
 const INVOICE_COLUMNS = [
-  'id', 'number', 'seq', 'year', 'client_id', 'slug', 'subject', 'po_number', 'status',
+  'id', 'number', 'series', 'seq', 'year', 'client_id', 'slug', 'subject', 'po_number', 'status',
   'issued_on', 'due_on', 'sent_on', 'paid_on', 'currency', 'vat_treatment',
   'subtotal_cents', 'vat_cents', 'total_cents', 'kind', 'request_cents', 'parent_id',
   'notes', 'created_at', 'updated_at',
@@ -999,6 +1006,10 @@ function assertRequestCents(value, kind) {
   return value;
 }
 
+/** `series` is deliberately absent from the INSERT: the column's DEFAULT in
+ *  0007 is the live series, so a new draft joins it without this module
+ *  naming it, and the closed `agency` series can only ever be set by the
+ *  one-off data statement that set it on 5.R.A.L.01. */
 export async function createInvoice(db, input = {}) {
   const clientId = requireInt(input.client_id, 'client_id');
   const vatTreatment = assertVatTreatment(input.vat_treatment ?? 'reverse_charge');
@@ -1047,13 +1058,11 @@ export async function createInvoice(db, input = {}) {
  *  short by the whole VAT. So whenever the treatment is in the patch the
  *  totals are recomputed here, from the lines already stored, by the same
  *  helper setInvoiceLines uses. */
-export async function updateInvoice(db, id, patch = {}) {
-  assertId(id);
-
-  const current = await db.prepare('SELECT id, number, kind, request_cents FROM invoices WHERE id = ?').bind(id).first();
-  if (!current) return null;
-  if (current.number !== null) throw new ValidationError('only a draft invoice can be edited', 'status');
-
+/** The header half of a draft edit: which columns the patch touches and what
+ *  to bind for them, validated. Shared by `updateInvoice` (header alone) and
+ *  `saveInvoice` (header and lines in one batch), so the two can never drift
+ *  on what a field means or which refusal it earns. */
+function invoiceHeaderSets(patch, current) {
   const sets = [];
   const args = [];
   const kind = patch.kind === undefined ? current.kind : assertKind(patch.kind);
@@ -1080,6 +1089,18 @@ export async function updateInvoice(db, id, patch = {}) {
   if (kind === 'invoice' && patch.request_cents === undefined && current.request_cents !== null) {
     sets.push('request_cents = NULL');
   }
+
+  return { sets, args, kind };
+}
+
+export async function updateInvoice(db, id, patch = {}) {
+  assertId(id);
+
+  const current = await db.prepare('SELECT id, number, kind, request_cents FROM invoices WHERE id = ?').bind(id).first();
+  if (!current) return null;
+  if (current.number !== null) throw new ValidationError('only a draft invoice can be edited', 'status');
+
+  const { sets, args } = invoiceHeaderSets(patch, current);
 
   if (!sets.length) throw new ValidationError('nothing to update', 'patch');
 
@@ -1241,15 +1262,70 @@ export async function setInvoiceLines(db, id, lines = []) {
   };
 }
 
-/** Allocates `<seq>.R.<CLIENT INITIALS>.<NN>` — 5.R.A.L.01, then 6.R.A.L.02
- *  for the same client and 6.R.SC.01 for a new one — and flips a draft to
- *  issued, all inside one UPDATE.
+/**
+ * A whole draft — header and lines — written in ONE D1 batch.
  *
- *  `seq` is ONE running counter over every invoice ever issued
- *  (COALESCE(MAX(seq), 0) + 1, no year in it): the real numbering does not
- *  restart in January, which is why 0006 moves the unique index off
- *  (year, seq) onto seq alone. `year` is still filled, as the year the
- *  invoice was issued, but nothing counts within it.
+ * Review finding H2: the screen used to PATCH the header and then PUT the
+ * lines as two separate requests. When the second was refused (a 400 on
+ * `lines[0].quantity`, a dropped connection) the first had already landed and
+ * the totals had already been recomputed against the new treatment, so the
+ * invoice was half-saved while the screen said nothing had been. `db.batch`
+ * runs its statements inside one transaction, so either both halves land or
+ * neither does.
+ *
+ * Everything is validated before a single statement is built: an invalid line
+ * throws with the field it names and nothing has been written.
+ */
+export async function saveInvoice(db, id, patch = {}, lines) {
+  assertId(id);
+  if (!Array.isArray(lines) || !lines.length) throw new ValidationError('at least one line is required', 'lines');
+
+  const current = await db.prepare(
+    'SELECT id, number, kind, request_cents, vat_treatment FROM invoices WHERE id = ?',
+  ).bind(id).first();
+  if (!current) return null;
+  if (current.number !== null) throw new ValidationError('only a draft invoice can be edited', 'status');
+
+  const { sets, args } = invoiceHeaderSets(patch, current);
+  const clean = lines.map((line, index) => assertInvoiceLine(line, index));
+
+  // The lines about to be written, against the treatment about to be stored —
+  // not the one on the row now, which is exactly the staleness H2 describes.
+  const treatment = patch.vat_treatment === undefined ? current.vat_treatment : patch.vat_treatment;
+  const totals = invoiceTotals(clean.map((l) => l.amount_cents), treatment);
+  sets.push('subtotal_cents = ?', 'vat_cents = ?', 'total_cents = ?', 'updated_at = ?');
+  args.push(totals.subtotal_cents, totals.vat_cents, totals.total_cents, nowIso());
+  args.push(id);
+
+  const statements = [
+    db.prepare('DELETE FROM invoice_lines WHERE invoice_id = ?').bind(id),
+    ...clean.map((line, i) => db.prepare(
+      `INSERT INTO invoice_lines (invoice_id, description, quantity, unit_cents, amount_cents, no_charge, position)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, line.description, line.quantity, line.unit_cents, line.amount_cents, line.no_charge, i)),
+    db.prepare(`UPDATE invoices SET ${sets.join(', ')} WHERE id = ?`).bind(...args),
+  ];
+
+  await db.batch(statements);
+  return getInvoice(db, id);
+}
+
+/** Allocates `<n>.R.A.<CLIENT LETTERS>.<NN>` and flips a draft to issued, all
+ *  inside one UPDATE.
+ *
+ *  The format, as the owner states it finally (addendum 4, 2026-09-21):
+ *  `n` is the invoice's number within its year and series; `R` is Realis;
+ *  `A` is Andy and is FIXED — it is not the client's letter; the client's
+ *  letters follow (Aubin `L`, Lumen `SC`); `NN` is that client's
+ *  running index, all time, across every series.
+ *
+ *  `seq` therefore counts within (series, year): COALESCE(MAX(seq), 0) + 1
+ *  over the rows of this invoice's own series and year, which is what the
+ *  unique index in 0007 is on. The series exists because the numbering starts
+ *  over: 5.R.A.L.01 was issued as Realis *Agency* and stays in the `agency`
+ *  series; every invoice from now is `studio` and the first of them is 1.
+ *  So Aubin's next in 2026 is 1.R.A.L.02, and a new client Lumen issued
+ *  after it is 2.R.A.SC.01.
  *
  *  `NN` is that client's invoice count + 1, zero-padded to two digits by
  *  SQLite's printf, from a subquery over this client's numbered invoices —
@@ -1284,14 +1360,17 @@ export async function issueInvoice(db, id, on) {
 
   // Written twice: once for the `seq` column, once inside the `number` it is
   // stitched into. Both read the same snapshot within this one statement.
-  const nextSeq = '(SELECT COALESCE(MAX(seq), 0) + 1 FROM invoices)';
+  // Per (series, year) — this invoice's own series, read from its own row, so
+  // the statement stays self-contained and no series ever travels in from a
+  // request.
+  const nextSeq = "(SELECT COALESCE(MAX(v.seq), 0) + 1 FROM invoices v WHERE v.series = invoices.series AND v.year = ?)";
   const nextForClient = "(SELECT COUNT(*) + 1 FROM invoices WHERE client_id = ? AND number IS NOT NULL)";
 
   const updated = await db.prepare(
     `UPDATE invoices
      SET seq = ${nextSeq},
          year = ?,
-         number = ${nextSeq} || '.R.' || ? || '.' || printf('%02d', ${nextForClient}),
+         number = ${nextSeq} || '.R.A.' || ? || '.' || printf('%02d', ${nextForClient}),
          status = 'issued',
          issued_on = ?,
          due_on = ?,
@@ -1299,7 +1378,7 @@ export async function issueInvoice(db, id, on) {
      WHERE id = ? AND number IS NULL
      RETURNING ${INVOICE_COLUMNS}`,
   ).bind(
-    year, initials, current.client_id, issuedOn, dueOn, at, id,
+    year, year, year, initials, current.client_id, issuedOn, dueOn, at, id,
   ).first();
 
   if (!updated) throw new ValidationError('invoice is already issued', 'status');

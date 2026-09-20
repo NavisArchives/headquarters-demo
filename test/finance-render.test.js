@@ -144,6 +144,37 @@ describe("the printed invoice 5.R.A.L.01, on the owner's template", () => {
     expect(paper()).not.toContain('VOID');
     expect(html(paperDoc({ ...REAL_INVOICE, status: 'void' }, ISSUER))).toContain('VOID');
   });
+
+  /* Review finding M6: fields the data carried and the paper dropped. */
+
+  it('prints the PO number when the invoice has one, and nothing when it does not', () => {
+    expect(paper()).not.toContain('PO ');
+    const markup = html(paperDoc({ ...REAL_INVOICE, po_number: 'PO-2026-114' }, ISSUER));
+    expect(markup).toContain('PO ');
+    expect(markup).toContain('PO-2026-114');
+  });
+
+  it('prints the client\'s company registration when it is set', () => {
+    expect(paper()).not.toContain('Reg.');
+    const client = { ...REAL_INVOICE.client, company_reg: '0000.000.097' };
+    const markup = html(paperDoc({ ...REAL_INVOICE, client }, ISSUER));
+    expect(markup).toContain('Reg. 0000.000.097');
+  });
+
+  it('carries the void mark across the sheet, the status and the reason', () => {
+    const markup = html(paperDoc({
+      ...REAL_INVOICE, status: 'void', notes: 'Something else\nVoided: wrong client',
+    }, ISSUER));
+    expect(markup).toContain('class="paper is-void"');
+    expect(markup).toContain('class="void-mark"');
+    expect(markup).toContain('Status <b>VOID</b>');
+    expect(markup).toContain('Voided: wrong client');
+  });
+
+  it('still says a void invoice is void when no reason was recorded', () => {
+    const markup = html(paperDoc({ ...REAL_INVOICE, status: 'void', notes: '' }, ISSUER));
+    expect(markup).toContain('This invoice has been voided.');
+  });
 });
 
 /* ----------------------------------------------- the editor's own preview --- */

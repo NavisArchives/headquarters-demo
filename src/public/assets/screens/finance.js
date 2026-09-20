@@ -264,6 +264,11 @@ export function paperDoc(invoice, issuer = {}) {
     metaLine('Date', formatDate(invoice.issued_on) || formatDate(invoice.created_at) || '—'),
     metaLine('Due', formatDate(invoice.due_on) || '—'),
   );
+  // Legal fields the data carries and the paper used to drop (review finding
+  // M6). A PO number is what the client's accounts payable matches the
+  // invoice against; without it a purchase-order client cannot pay it.
+  if (invoice.po_number) meta.append(metaLine('PO', invoice.po_number));
+  if (invoice.status === 'void') meta.append(metaLine('Status', 'VOID'));
   brandRow.append(brand, meta);
 
   const dueRow = el('div', 'row hero-amount');
@@ -289,6 +294,9 @@ export function paperDoc(invoice, issuer = {}) {
     party('party client', 'Billed to', client.name, [
       ...String(client.address ?? '').split('\n').map((line) => line.trim()).filter(Boolean),
       client.vat_number ? `VAT ${client.vat_number}` : '',
+      // The client's company registration (KvK or equivalent) is stored and
+      // was never printed — M6. It identifies the legal entity being billed.
+      client.company_reg ? `Reg. ${client.company_reg}` : '',
     ]),
     party('party', 'From', issuer.name, [
       ...String(issuer.address ?? '').split('\n').map((line) => line.trim()).filter(Boolean),
@@ -349,7 +357,19 @@ export function paperDoc(invoice, issuer = {}) {
   foot.append(pay, terms);
 
   paper.append(heroBlock, parties, items, totalsWrap, foot);
-  if (invoice.status === 'void') paper.append(el('p', 'paper-void', 'VOID'));
+  // A voided invoice must be unmistakable on paper, on every sheet it runs
+  // to: the mark is fixed in the print box, so it repeats per page rather
+  // than sitting once at the end of the flow (M6).
+  if (invoice.status === 'void') {
+    paper.className = 'paper is-void';
+    const mark = el('div', 'void-mark');
+    mark.setAttribute('aria-hidden', 'true');
+    mark.append(el('span', null, 'VOID'));
+    paper.append(mark);
+    // The reason lives in `notes`, as `voidInvoice` writes it: "Voided: ...".
+    const reason = String(invoice.notes ?? '').split('\n').find((line) => line.startsWith('Voided:'));
+    paper.append(el('p', 'paper-void', reason || 'This invoice has been voided.'));
+  }
   return paper;
 }
 
@@ -403,27 +423,43 @@ export async function renderInvoicePage(ctx, id) {
   back.addEventListener('click', () => navigate('/finance'));
   fragment.append(back);
 
-  let invoice = null;
-  let issuer = {};
-  try {
-    const [invoiceBody, issuerBody] = await Promise.all([
-      apiFetch(`${base}/invoices/${id}`),
-      apiFetch(`${base}/issuer`),
-    ]);
-    invoice = invoiceBody.invoice;
-    issuer = issuerBody.issuer ?? {};
-  } catch (error) {
+  // Two fetches, two different failures (review finding M6). The invoice not
+  // being there is "it may have been deleted"; the issuer block not loading
+  // is not — the invoice exists and saying it may have been deleted is simply
+  // false. They are settled separately so each says its own truth.
+  const [invoiceResult, issuerResult] = await Promise.allSettled([
+    apiFetch(`${base}/invoices/${id}`),
+    apiFetch(`${base}/issuer`),
+  ]);
+
+  if (invoiceResult.status !== 'fulfilled' || !invoiceResult.value?.invoice) {
     const card = el('section', 'card');
-    card.append(emptyState('This invoice could not be opened', error?.message || 'It may have been deleted.'));
+    card.append(emptyState(
+      'This invoice could not be opened',
+      invoiceResult.reason?.message || 'It may have been deleted.',
+    ));
     fragment.append(card);
     return fragment;
+  }
+
+  const invoice = invoiceResult.value.invoice;
+  const issuer = issuerResult.status === 'fulfilled' ? (issuerResult.value.issuer ?? {}) : {};
+  if (issuerResult.status !== 'fulfilled') {
+    // The paper renders — but without the issuer block it is missing the name,
+    // the address, the tax ID and the IBAN, so it must not be printed as is.
+    const warn = el('section', 'card no-print');
+    warn.append(emptyState(
+      'Your own invoice details could not be loaded',
+      'The invoice below is missing your name, address, tax ID and payment details. Reload before printing or sending it.',
+    ));
+    fragment.append(warn);
   }
 
   const bar = el('div', 'print-bar no-print');
   const print = el('button', 'btn primary', 'Print / Save PDF');
   print.type = 'button';
   print.addEventListener('click', () => window.print());
-  bar.append(print, el('p', null, 'Prints as one A4 page — the dashboard around it is not printed.'));
+  bar.append(print, el('p', null, 'Prints as A4 — one page, or as many as the lines need. The dashboard around it is not printed.'));
   invoiceFonts(true);
 
   fragment.append(bar, paperDoc(invoice, issuer));
@@ -472,8 +508,11 @@ function clientEditor(client, state, onSaved) {
       client ? 'PATCH' : 'POST',
       data,
     );
-    dialog.close();
+    // Closed last, on success only (review finding H1). `modal()` removes the
+    // dialog from the document when it closes, so anything that rejects after
+    // a close has no error surface left — the owner sees nothing at all.
     await onSaved(saved);
+    dialog.close();
   }, { cls: 'btn primary', parent: dialog, fields }));
 }
 
@@ -551,7 +590,10 @@ async function openInvoice(ctx, id, state, refresh) {
   const dialog = modal(invoice.number || 'Draft invoice');
   const client = state.clients.find((c) => c.id === invoice.client_id) ?? invoice.client ?? null;
 
-  const reopen = async () => { dialog.close(); await refresh(); await openInvoice(ctx, id, state, refresh); };
+  // The refresh and the reopen happen first; this dialog closes only once the
+  // replacement is up (review finding H1). A `refresh()` that fails used to
+  // land its error on a dialog already removed from the document.
+  const reopen = async () => { await refresh(); await openInvoice(ctx, id, state, refresh); dialog.close(); };
 
   if (invoice.number) {
     dialog.append(issuedInvoice(ctx, invoice, state, dialog, refresh, reopen));
@@ -677,8 +719,13 @@ async function openInvoice(ctx, id, state, refresh) {
       if (!Number.isFinite(line.quantity) || line.quantity <= 0) throw new FieldError('Quantity must be more than zero.', `lines[${index}].quantity`);
     }
 
+    // ONE request, one D1 batch (review finding H2). It used to be a PATCH
+    // for the header followed by a PUT for the lines: a refusal on the second
+    // left the first already stored — the VAT treatment changed, the totals
+    // recomputed against it — while this screen said "One field needs a
+    // change", which reads as nothing was saved.
     const kind = fields.kind.control.value;
-    await send(`${base}/invoices/${id}`, 'PATCH', {
+    await send(`${base}/invoices/${id}`, 'PUT', {
       client_id: Number(fields.client_id.control.value),
       slug: fields.slug.control.value || null,
       kind,
@@ -686,8 +733,8 @@ async function openInvoice(ctx, id, state, refresh) {
       po_number: fields.po_number.control.value || null,
       vat_treatment: fields.vat_treatment.control.value,
       request_cents: kind === 'prepayment' ? centsFromEuros(fields.request_cents.control.value, 'request_cents') : null,
+      lines,
     });
-    await send(`${base}/invoices/${id}/lines`, 'PUT', { lines });
   }
 
   // Issuing can be refused for something that is not on this invoice at all:
@@ -705,10 +752,13 @@ async function openInvoice(ctx, id, state, refresh) {
       link.type = 'button';
       link.addEventListener('click', () => {
         const client = chosenClient();
-        dialog.close();
+        // This draft stays open behind the client editor and is closed by the
+        // editor's own success path, so a failing refresh still has somewhere
+        // to say so (review finding H1).
         clientEditor(client, state, async () => {
           await refresh();
           await openInvoice(ctx, id, state, refresh);
+          dialog.close();
         });
       });
       return link;
@@ -732,8 +782,8 @@ async function openInvoice(ctx, id, state, refresh) {
     }, opts),
     action('Delete draft', async () => {
       await send(`${base}/invoices/${id}`, 'DELETE', {});
-      dialog.close();
       await refresh();
+      dialog.close();
     }, opts),
   );
 }
@@ -801,9 +851,9 @@ function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
     part.append(el('p', null, `${shortMoney(invoice.not_yet_requested_cents)} of this project has not been invoiced. Creating part 2 drafts a new invoice for that amount, linked to this one — it is not sent, and nothing is owed until you issue it.`));
     part.append(action('Create part 2', async () => {
       const { invoice: draft } = await send(`${base}/invoices/${invoice.id}/part`, 'POST', {});
-      dialog.close();
       await refresh();
       await openInvoice(ctx, draft.id, state, refresh);
+      dialog.close();
     }, opts));
     wrap.append(part);
   }
@@ -815,8 +865,8 @@ function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
     voidBox.append(fields.reason.wrap, action('Void invoice', async () => {
       if (!fields.reason.control.value.trim()) throw new FieldError('A void needs a reason.', 'reason');
       await send(`${base}/invoices/${invoice.id}/void`, 'POST', { reason: fields.reason.control.value });
-      dialog.close();
       await refresh();
+      dialog.close();
     }, opts));
     wrap.append(voidBox);
   }
@@ -902,9 +952,9 @@ export async function renderFinance(ctx) {
           kind: fields.kind.control.value,
           subject: fields.subject.control.value,
         });
-        dialog.close();
         await refresh();
         await openInvoice(ctx, invoice.id, state, refresh);
+        dialog.close();
       }, { cls: 'btn primary', parent: dialog, fields }));
     }, 'btn primary'),
     button('Clients', () => clientsPanel(state, refresh)),

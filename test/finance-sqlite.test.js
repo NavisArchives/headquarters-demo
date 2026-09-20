@@ -55,13 +55,13 @@ async function withDatabase(fn) {
   try { await fn(database); } finally { await dispose(); }
 }
 
-/** Four settled invoices from 2025 for another client, so the running
- *  sequence stands at 4 and the next number is 5 — exactly where the real
- *  books are. They are paid, and paid in a different year, so they add
- *  nothing to this year's figures. */
+/** Four settled invoices from 2025 for another client. They are paid, and
+ *  paid in a different year, so they add nothing to this year's figures —
+ *  and since the counter is per (series, year), they take nothing from the
+ *  2026 sequence either. */
 async function seedHistory(database) {
   const older = await db.createClient(database, {
-    name: 'Earlier client', initials: 'S.A', country: 'BE', vat_number: 'BE0000000000',
+    name: 'Earlier client', initials: 'SA', country: 'BE', vat_number: 'BE0000000000',
   });
   for (let n = 1; n <= 4; n += 1) {
     const invoice = await db.createInvoice(database, { client_id: older.id, subject: `Archive ${n}`, vat_treatment: 'exempt_small' });
@@ -77,7 +77,7 @@ async function seedHistory(database) {
  *  €1700.00 asked for now, €1700.00 paid. */
 async function seedRunningInvoice(database) {
   const client = await db.createClient(database, {
-    name: 'Aubin chirurgie plastique SRL', initials: 'A.L', slug: 'marc-aubin',
+    name: 'Aubin chirurgie plastique SRL', initials: 'L', slug: 'marc-aubin',
     country: 'BE', vat_number: 'BE 0000 000 097',
   });
   const invoice = await db.createInvoice(database, {
@@ -91,7 +91,17 @@ async function seedRunningInvoice(database) {
     { description: 'Website marketing — SEO + Google', quantity: 1, unit_cents: 60000 },
     { description: 'Digital marketing — Design + Post (3x a week) + website maintenance · monthly cost', quantity: 1, unit_cents: 40000 },
   ]);
-  const issued = await db.issueInvoice(database, invoice.id, '2026-07-09');
+  await db.issueInvoice(database, invoice.id, '2026-07-09');
+  // The real 5.R.A.L.01 belongs to the CLOSED `agency` series and its `5`
+  // came from the old global counter, which the owner's final rule
+  // (addendum 4, 2026-09-21) replaces with a per-(series, year) one. So the
+  // row is pinned here exactly as the one-off data statement pins it in the
+  // real databases, rather than pretended to be re-allocatable: what the new
+  // rule allocates is what the tests below assert, starting from 1.
+  await database.prepare(
+    "UPDATE invoices SET series = 'agency', seq = 5, year = 2026, number = '5.R.A.L.01' WHERE id = ?",
+  ).bind(invoice.id).run();
+  const issued = await db.getInvoice(database, invoice.id);
   await db.markSent(database, invoice.id, '2026-07-09');
   await db.recordPayment(database, invoice.id, {
     amount_cents: 170000,
@@ -119,16 +129,20 @@ describe('migrations apply to real SQLite', () => {
     });
   }, 30000);
 
-  it('keeps one running sequence: seq is unique on its own, not per year', async () => {
+  it('counts per series and per year: the unique index is on (series, year, seq)', async () => {
     await withDatabase(async (database) => {
       const index = await database.prepare(
-        "SELECT sql FROM sqlite_master WHERE name = 'invoices_seq_unique'",
+        "SELECT sql FROM sqlite_master WHERE name = 'invoices_series_year_seq'",
       ).first();
-      expect(index?.sql).toMatch(/ON invoices\(seq\) WHERE seq IS NOT NULL/);
-      const gone = await database.prepare(
-        "SELECT sql FROM sqlite_master WHERE name = 'invoices_seq_per_year'",
-      ).first();
-      expect(gone).toBeNull();
+      expect(index?.sql).toMatch(/ON invoices\(series, year, seq\) WHERE seq IS NOT NULL/);
+      for (const gone of ['invoices_seq_unique', 'invoices_seq_per_year']) {
+        // eslint-disable-next-line no-await-in-loop -- two lookups
+        expect(await database.prepare('SELECT sql FROM sqlite_master WHERE name = ?').bind(gone).first()).toBeNull();
+      }
+      const columns = await database.prepare('PRAGMA table_info(invoices)').all();
+      const series = columns.results.find((c) => c.name === 'series');
+      expect(series.notnull).toBe(1);
+      expect(series.dflt_value).toBe("'studio'");
     });
   }, 30000);
 
@@ -229,7 +243,7 @@ describe('invoice 5.R.A.L.01, as the owner has it', () => {
 
   it('would be overdue for its requested amount, and only that, if it had not been paid', async () => {
     await withDatabase(async (database) => {
-      const client = await db.createClient(database, { name: 'Aubin', initials: 'A.L', country: 'BE', vat_number: 'BE082' });
+      const client = await db.createClient(database, { name: 'Aubin', initials: 'L', country: 'BE', vat_number: 'BE082' });
       const invoice = await db.createInvoice(database, {
         client_id: client.id, subject: 'Prepayment', kind: 'prepayment', request_cents: 170000,
       });
@@ -246,7 +260,7 @@ describe('invoice 5.R.A.L.01, as the owner has it', () => {
 
   it('refuses a payment above what it asked for, and records a partial one', async () => {
     await withDatabase(async (database) => {
-      const client = await db.createClient(database, { name: 'Aubin', initials: 'A.L', country: 'BE', vat_number: 'BE082' });
+      const client = await db.createClient(database, { name: 'Aubin', initials: 'L', country: 'BE', vat_number: 'BE082' });
       const invoice = await db.createInvoice(database, {
         client_id: client.id, kind: 'prepayment', request_cents: 170000, vat_treatment: 'exempt_small',
       });
@@ -274,7 +288,8 @@ describe('invoice 5.R.A.L.01, as the owner has it', () => {
 });
 
 describe('numbering, on the engine that allocates it', () => {
-  it('the next invoice for the same client is 6.R.A.L.02', async () => {
+  /** The two numbers the owner named when he restated the rule. */
+  it("the studio series starts at 1: Aubin's next 2026 invoice is 1.R.A.L.02", async () => {
     await withDatabase(async (database) => {
       await seedHistory(database);
       const { client } = await seedRunningInvoice(database);
@@ -283,38 +298,56 @@ describe('numbering, on the engine that allocates it', () => {
       await db.setInvoiceLines(database, second.id, [{ description: 'More work', quantity: 1, unit_cents: 50000 }]);
       const issued = await db.issueInvoice(database, second.id, '2026-09-20');
 
-      expect(issued.number).toBe('6.R.A.L.02');
-      expect(issued.seq).toBe(6);
+      // 1 — first of the studio series in 2026, the agency's 5 not counting.
+      // A — Andy, fixed. L — Aubin. 02 — her second invoice, all time.
+      expect(issued.number).toBe('1.R.A.L.02');
+      expect(issued.series).toBe('studio');
+      expect(issued.seq).toBe(1);
     });
   }, 30000);
 
-  it('the next invoice for a new client is 6.R.SC.01 — the sequence runs on, the client counter starts', async () => {
-    await withDatabase(async (database) => {
-      await seedHistory(database);
-      await seedRunningInvoice(database);
-
-      const fresh = await db.createClient(database, { name: 'Slippery Chameleon', initials: 'SC', country: 'NL', vat_number: 'NL1' });
-      const invoice = await db.createInvoice(database, { client_id: fresh.id, subject: 'First', vat_treatment: 'exempt_small' });
-      await db.setInvoiceLines(database, invoice.id, [{ description: 'Campaign', quantity: 1, unit_cents: 90000 }]);
-      const issued = await db.issueInvoice(database, invoice.id, '2026-09-20');
-
-      expect(issued.number).toBe('6.R.SC.01');
-      expect(issued.seq).toBe(6);
-    });
-  }, 30000);
-
-  it('does not restart in January: a new year continues the same sequence', async () => {
+  it('a new client issued after it is 2.R.A.SC.01 — the year runs on, the client counter starts', async () => {
     await withDatabase(async (database) => {
       await seedHistory(database);
       const { client } = await seedRunningInvoice(database);
+
+      const second = await db.createInvoice(database, { client_id: client.id, vat_treatment: 'exempt_small' });
+      await db.setInvoiceLines(database, second.id, [{ description: 'More work', quantity: 1, unit_cents: 50000 }]);
+      await db.issueInvoice(database, second.id, '2026-09-20');
+
+      const fresh = await db.createClient(database, { name: 'Lumen', initials: 'SC', country: 'NL', vat_number: 'NL1' });
+      const invoice = await db.createInvoice(database, { client_id: fresh.id, subject: 'First', vat_treatment: 'exempt_small' });
+      await db.setInvoiceLines(database, invoice.id, [{ description: 'Campaign', quantity: 1, unit_cents: 90000 }]);
+      const issued = await db.issueInvoice(database, invoice.id, '2026-09-21');
+
+      expect(issued.number).toBe('2.R.A.SC.01');
+      expect(issued.seq).toBe(2);
+    });
+  }, 30000);
+
+  it('restarts in January: the first invoice of the next year is 1 again', async () => {
+    await withDatabase(async (database) => {
+      await seedHistory(database);
+      const { client } = await seedRunningInvoice(database);
+
+      const same = await db.createInvoice(database, { client_id: client.id, vat_treatment: 'exempt_small' });
+      await db.setInvoiceLines(database, same.id, [{ description: 'This year', quantity: 1, unit_cents: 10000 }]);
+      await db.issueInvoice(database, same.id, '2026-12-31');
 
       const next = await db.createInvoice(database, { client_id: client.id, vat_treatment: 'exempt_small' });
       await db.setInvoiceLines(database, next.id, [{ description: 'New year', quantity: 1, unit_cents: 10000 }]);
       const issued = await db.issueInvoice(database, next.id, '2027-01-02');
 
-      expect(issued.number).toBe('6.R.A.L.02');
-      expect(issued.seq).toBe(6);
+      expect(issued.number).toBe('1.R.A.L.03');
+      expect(issued.seq).toBe(1);
       expect(issued.year).toBe(2027);
+    });
+  }, 30000);
+
+  it('the A is fixed and the initials carry no dot', async () => {
+    await withDatabase(async (database) => {
+      await expect(db.createClient(database, { name: 'Old shape', initials: 'A.L', country: 'BE' }))
+        .rejects.toMatchObject({ field: 'initials' });
     });
   }, 30000);
 
@@ -348,7 +381,7 @@ describe('part 2 of the prepayment', () => {
       expect((await db.financeOverview(database, '2026-09-20')).not_yet_requested_cents).toBe(130000);
 
       const issuedPart = await db.issueInvoice(database, part.id, '2026-09-20');
-      expect(issuedPart.number).toBe('6.R.A.L.02');
+      expect(issuedPart.number).toBe('1.R.A.L.02');
 
       expect((await db.getInvoice(database, parent.id)).not_yet_requested_cents).toBe(0);
       const overview = await db.financeOverview(database, '2026-09-20');
@@ -482,7 +515,7 @@ describe('the guards, on the engine that enforces them', () => {
    *  so whichever of two racing payments lands second writes nothing. */
   it('two payments that would together exceed the request: one lands, one is refused', async () => {
     await withDatabase(async (database) => {
-      const client = await db.createClient(database, { name: 'Aubin', initials: 'A.L', country: 'BE', vat_number: 'BE082' });
+      const client = await db.createClient(database, { name: 'Aubin', initials: 'L', country: 'BE', vat_number: 'BE082' });
       const invoice = await db.createInvoice(database, {
         client_id: client.id, kind: 'prepayment', request_cents: 170000, vat_treatment: 'exempt_small',
       });
@@ -517,7 +550,7 @@ describe('the guards, on the engine that enforces them', () => {
   it('every mutation answers with the same row a GET does', async () => {
     await withDatabase(async (database) => {
       const client = await db.createClient(database, {
-        name: 'Aubin', initials: 'A.L', slug: 'marc-aubin', country: 'BE', vat_number: 'BE082',
+        name: 'Aubin', initials: 'L', slug: 'marc-aubin', country: 'BE', vat_number: 'BE082',
       });
       const { lines, client: _client, payments, ...draft } = await db.getInvoice(
         database,
@@ -556,6 +589,98 @@ describe('the guards, on the engine that enforces them', () => {
       const voided = await db.voidInvoice(database, id, 'test');
       expect(voided).toEqual(await readBack());
       expect(voided.computed_status).toBe('void');
+    });
+  }, 30000);
+});
+
+/**
+ * Review finding H2. The editor used to PATCH the header and then PUT the
+ * lines. A refusal on the second left the first stored — and, when the VAT
+ * treatment was in the patch, the totals already recomputed against it —
+ * while the screen reported a field error, which reads as "nothing saved".
+ * `saveInvoice` writes both in one `db.batch`, so this is about the database
+ * actually rolling the header back, not about the SQL that was built.
+ */
+describe('saveInvoice writes the header and the lines atomically', () => {
+  it('applies both halves and recomputes the totals against the NEW treatment', async () => {
+    await withDatabase(async (database) => {
+      const client = await db.createClient(database, { name: 'X', initials: 'X', country: 'BE', vat_number: 'BE0000000097' });
+      const draft = await db.createInvoice(database, { client_id: client.id, vat_treatment: 'reverse_charge' });
+      await db.setInvoiceLines(database, draft.id, [{ description: 'Old', quantity: 1, unit_cents: 100000 }]);
+
+      const saved = await db.saveInvoice(database, draft.id, {
+        subject: 'Visual creation package', vat_treatment: 'standard',
+      }, [
+        { description: 'Website', quantity: 2, unit_cents: 100000 },
+      ]);
+
+      expect(saved.subject).toBe('Visual creation package');
+      expect(saved.vat_treatment).toBe('standard');
+      expect(saved.lines).toHaveLength(1);
+      expect(saved.lines[0].description).toBe('Website');
+      // 21% of the NEW lines, not of the old ones and not at the old rate.
+      expect(saved.subtotal_cents).toBe(200000);
+      expect(saved.vat_cents).toBe(42000);
+      expect(saved.total_cents).toBe(242000);
+      expect(saved).toEqual(await db.getInvoice(database, draft.id));
+    });
+  }, 30000);
+
+  it('a refused line leaves the header exactly as it was', async () => {
+    await withDatabase(async (database) => {
+      const client = await db.createClient(database, { name: 'X', initials: 'X', country: 'BE' });
+      const draft = await db.createInvoice(database, { client_id: client.id, vat_treatment: 'reverse_charge' });
+      await db.setInvoiceLines(database, draft.id, [{ description: 'Old', quantity: 1, unit_cents: 100000 }]);
+      const before = await db.getInvoice(database, draft.id);
+
+      await expect(db.saveInvoice(database, draft.id, { vat_treatment: 'standard' }, [
+        { description: 'Website', quantity: 0, unit_cents: 100000 },
+      ])).rejects.toMatchObject({ field: 'lines[0].quantity' });
+
+      const after = await db.getInvoice(database, draft.id);
+      expect(after.vat_treatment).toBe('reverse_charge');
+      expect(after.vat_cents).toBe(0);
+      expect(after).toEqual(before);
+    });
+  }, 30000);
+
+  it('a statement the database refuses rolls the whole batch back — lines included', async () => {
+    await withDatabase(async (database) => {
+      const client = await db.createClient(database, { name: 'X', initials: 'X', country: 'BE' });
+      const draft = await db.createInvoice(database, { client_id: client.id, vat_treatment: 'reverse_charge' });
+      await db.setInvoiceLines(database, draft.id, [{ description: 'Old', quantity: 1, unit_cents: 100000 }]);
+      const before = await db.getInvoice(database, draft.id);
+
+      // The header UPDATE is the LAST statement in the batch: the line DELETE
+      // and INSERTs have already run when this foreign key is refused. If the
+      // batch were not a transaction the invoice would be left with the new
+      // lines and the old header — exactly H2's half-saved state.
+      await expect(db.saveInvoice(database, draft.id, { client_id: 999999 }, [
+        { description: 'Website', quantity: 1, unit_cents: 250000 },
+      ])).rejects.toThrow();
+
+      const after = await db.getInvoice(database, draft.id);
+      expect(after.lines).toHaveLength(1);
+      expect(after.lines[0].description).toBe('Old');
+      expect(after).toEqual(before);
+    });
+  }, 30000);
+
+  it('refuses to touch an issued invoice', async () => {
+    await withDatabase(async (database) => {
+      const { issued } = await seedRunningInvoice(database);
+      await expect(db.saveInvoice(database, issued.id, { subject: 'No' }, [
+        { description: 'X', quantity: 1, unit_cents: 100 },
+      ])).rejects.toMatchObject({ field: 'status' });
+    });
+  }, 30000);
+
+  it('needs at least one line, and answers null for an invoice that is not there', async () => {
+    await withDatabase(async (database) => {
+      const client = await db.createClient(database, { name: 'X', initials: 'X', country: 'BE' });
+      const draft = await db.createInvoice(database, { client_id: client.id, vat_treatment: 'exempt_small' });
+      await expect(db.saveInvoice(database, draft.id, {}, [])).rejects.toMatchObject({ field: 'lines' });
+      expect(await db.saveInvoice(database, 999999, {}, [{ description: 'X', quantity: 1, unit_cents: 100 }])).toBeNull();
     });
   }, 30000);
 });

@@ -469,21 +469,29 @@ describe('issueInvoice — numbering', () => {
     expect(inv.seq).toBe(6);
 
     const update = db.calls.find((c) => c.sql.trim().startsWith('UPDATE invoices'));
-    expect(update.sql).toMatch(/COALESCE\(MAX\(seq\), 0\) \+ 1 FROM invoices\)/);
+    expect(update.sql).toMatch(/COALESCE\(MAX\(v\.seq\), 0\) \+ 1 FROM invoices v WHERE v\.series = invoices\.series AND v\.year = \?\)/);
     expect(update.sql).toMatch(/COUNT\(\*\) \+ 1 FROM invoices WHERE client_id = \? AND number IS NOT NULL/);
     expect(update.sql).toMatch(/WHERE id = \? AND number IS NULL/);
   });
 
-  /** The counter is global now: no `WHERE year = ?` may narrow it, or the
-   *  numbering restarts every January and 5.R.A.L.01 is followed by 1.R.… */
-  it('never scopes the running sequence to a year', async () => {
+  /** The counter runs within a (series, year), as the owner's final rule has
+   *  it: it restarts each January and it never crosses from the closed agency
+   *  series into the studio one. */
+  it('scopes the running sequence to this invoice\'s own series and year', async () => {
     const db = fakeDb({ first: { id: 5, client_id: 5, vat_treatment: 'standard', initials: 'SC', vat_number: null } });
     await issueInvoice(db, 5, '2026-01-15');
 
     const update = db.calls.find((c) => c.sql.trim().startsWith('UPDATE invoices'));
-    expect(update.sql).not.toMatch(/MAX\(seq\), 0\) \+ 1 FROM invoices WHERE year/);
-    // `year` is still filled — as a column, bound once, counted by nothing.
-    expect(update.args.filter((a) => a === 2026)).toHaveLength(1);
+    expect(update.sql).toMatch(/v\.series = invoices\.series AND v\.year = \?/);
+    // The series is read from the invoice's own row, never bound in from a
+    // request: nothing outside this module can choose which series an
+    // invoice is numbered in.
+    expect(update.args).not.toContain('studio');
+    expect(update.args).not.toContain('agency');
+    // The year is bound three times — twice for the counter's two
+    // occurrences, once for the column — and never as a two-digit fragment.
+    expect(update.args.filter((a) => a === 2026)).toHaveLength(3);
+    expect(update.args).not.toContain('26');
   });
 
   /*
@@ -494,14 +502,15 @@ describe('issueInvoice — numbering', () => {
    * `<seq subquery> || '.R.' || ? || '.' || printf('%02d', <client subquery>)`
    * and which value lands in which placeholder, so that is what is checked.
    */
-  const NUMBER_CONCAT = /number = \(SELECT COALESCE\(MAX\(seq\), 0\) \+ 1 FROM invoices\) \|\| '\.R\.' \|\| \? \|\| '\.' \|\| printf\('%02d', \(SELECT COUNT\(\*\) \+ 1 FROM invoices WHERE client_id = \? AND number IS NOT NULL\)\)/;
+  const NEXT_SEQ = /\(SELECT COALESCE\(MAX\(v\.seq\), 0\) \+ 1 FROM invoices v WHERE v\.series = invoices\.series AND v\.year = \?\)/;
+  const NUMBER_CONCAT = /number = \(SELECT COALESCE\(MAX\(v\.seq\), 0\) \+ 1 FROM invoices v WHERE v\.series = invoices\.series AND v\.year = \?\) \|\| '\.R\.A\.' \|\| \? \|\| '\.' \|\| printf\('%02d', \(SELECT COUNT\(\*\) \+ 1 FROM invoices WHERE client_id = \? AND number IS NOT NULL\)\)/;
 
   /** Where the initials placeholder sits in the bind list: the number of `?`
    *  that precede it in the statement text. */
   function initialsBindIndex(sql) {
     const match = sql.match(NUMBER_CONCAT);
     expect(match, 'the number is not built by the expected concatenation').toBeTruthy();
-    const upToInitials = sql.slice(0, match.index + match[0].indexOf("|| '.R.'"));
+    const upToInitials = sql.slice(0, match.index + match[0].indexOf("|| '.R.A.'"));
     return (upToInitials.match(/\?/g) ?? []).length;
   }
 
@@ -509,7 +518,7 @@ describe('issueInvoice — numbering', () => {
     return db.calls.find((c) => c.sql.trim().startsWith('UPDATE invoices'));
   }
 
-  it("builds <seq>.R.<INITIALS>.<NN> in that order: sequence, initials, then the client's own counter", async () => {
+  it("builds <n>.R.A.<LETTERS>.<NN> in that order: the year's counter, the fixed A, the client's letters, then that client's own counter", async () => {
     const db = fakeDb({ first: { id: 5, client_id: 7, vat_treatment: 'standard', initials: 'SC', vat_number: null } });
     await issueInvoice(db, 5, '2026-03-01');
 
@@ -517,8 +526,11 @@ describe('issueInvoice — numbering', () => {
     // The whole shape in one go — '.R.' before the initials, the initials
     // before the per-client counter. `6.R.01.SC` cannot match this.
     expect(update.sql).toMatch(NUMBER_CONCAT);
-    // ... and `seq` is the same in-statement global subquery.
-    expect(update.sql).toMatch(/seq = \(SELECT COALESCE\(MAX\(seq\), 0\) \+ 1 FROM invoices\)/);
+    // The `A` is the format's, not the client's: `6.R.SC.01` cannot match.
+    expect(update.sql).toContain("'.R.A.'");
+    // ... and `seq` is the same in-statement subquery, scoped to this
+    // invoice's own series and the year being bound.
+    expect(update.sql).toMatch(new RegExp(`seq = ${NEXT_SEQ.source}`));
     expect(update.sql).toMatch(/WHERE id = \? AND number IS NULL/);
 
     const at = initialsBindIndex(update.sql);
@@ -527,7 +539,7 @@ describe('issueInvoice — numbering', () => {
   });
 
   it('pads the per-client counter to two digits in SQL, not in JS', async () => {
-    const db = fakeDb({ first: { id: 5, client_id: 7, vat_treatment: 'standard', initials: 'A.L', vat_number: null } });
+    const db = fakeDb({ first: { id: 5, client_id: 7, vat_treatment: 'standard', initials: 'L', vat_number: null } });
     await issueInvoice(db, 5, '2026-03-01');
     expect(issuingUpdate(db).sql).toContain("printf('%02d'");
   });
@@ -541,8 +553,10 @@ describe('issueInvoice — numbering', () => {
     expect(update.args[at]).toBe('RA');
     expect(update.args[at + 1]).toBe(3);
     expect(update.args[at + 1]).not.toBe('31'); // the old <YY> is gone
-    // The year column itself is still filled, four digits.
+    // The year column itself is still filled, four digits — and the year is
+    // now also the scope of the running counter, bound before the initials.
     expect(update.args).toContain(2031);
+    expect(update.args.slice(0, at)).toEqual([2031, 2031, 2031]);
   });
 
   it('never computes either counter in JS: no SELECT of seq precedes the allocating UPDATE', async () => {
@@ -1289,8 +1303,8 @@ describe('createPartInvoice — part 2 of a prepayment', () => {
 });
 
 describe('client initials', () => {
-  it('accepts the real shapes: A.L, SC, S.A', async () => {
-    for (const initials of ['A.L', 'SC', 'S.A']) {
+  it('accepts the real shapes: L, SC, SA — letters only, no dots', async () => {
+    for (const initials of ['L', 'SC', 'SA']) {
       const db = fakeDb({ first: clientRow({ initials }) });
       await createClient(db, { name: 'X', initials });
       expect(db.calls[0].args).toContain(initials);
@@ -1299,7 +1313,9 @@ describe('client initials', () => {
 
   // They are stitched into `number`, which is on a legal document forever.
   it('refuses initials that cannot go in an invoice number', async () => {
-    for (const initials of ['', '   ', 'TOO LONG', 'A/L', 'ABCDEFG', '123', '...']) {
+    // 'A.L' is the OLD stored shape: the dot belonged to the format's fixed
+    // A, never to the client, and it is refused now (addendum 4, 2026-09-21).
+    for (const initials of ['', '   ', 'TOO LONG', 'A/L', 'A.L', 'ABCDE', '123', '...']) {
       const value = initials.trim() === '' ? 'x' : initials; // '' is "not given", tested below
       if (value === 'x') continue;
       await expect(createClient(fakeDb(), { name: 'X', initials }))

@@ -46,10 +46,10 @@ try {
   ).bind(nlClient.id, status, vat).run();
   await assert.rejects(badInsert('sent', 'standard'), /CHECK constraint failed/, 'status CHECK not enforced');
   await assert.rejects(badInsert('draft', 'made_up'), /CHECK constraint failed/, 'vat_treatment CHECK not enforced');
-  // 0006 moved the partial unique index off (year, seq) onto seq alone: the
+  // 0007 moves the partial unique index onto (series, year, seq): the
   // real numbering is one running counter and does not restart in January.
-  const seqIndex = await database.prepare("SELECT sql FROM sqlite_master WHERE name = 'invoices_seq_unique'").first();
-  assert.match(seqIndex?.sql ?? '', /ON invoices\(seq\) WHERE seq IS NOT NULL/, 'partial unique index invoices_seq_unique missing after 0006');
+  const seqIndex = await database.prepare("SELECT sql FROM sqlite_master WHERE name = 'invoices_series_year_seq'").first();
+  assert.match(seqIndex?.sql ?? '', /ON invoices\(series, year, seq\) WHERE seq IS NOT NULL/, 'partial unique index invoices_series_year_seq missing after 0007');
 
   // Changing vat_treatment must recompute vat/total from the stored lines (fixed in 7904dec).
   const rc = await db.createInvoice(database, { client_id: nlClient.id, subject: 'VAT recompute' }); // defaults to reverse_charge
@@ -71,7 +71,7 @@ try {
   await assert.rejects(db.setInvoiceLines(database, invoice.id, [{ description: '', quantity: 1, unit_cents: 5 }]));
   assert.equal((await db.getInvoice(database, invoice.id)).lines.length, 2);
   const issued = await db.issueInvoice(database, invoice.id, '2026-09-20');
-  assert.equal(issued.number, '1.R.TEST.01'); // <seq>.R.<initials>.<that client's NN>
+  assert.equal(issued.number, '1.R.A.TEST.01'); // <n>.R.A.<client letters>.<that client's NN>
   await assert.rejects(db.issueInvoice(database, invoice.id, '2026-09-20'));
   await assert.rejects(db.deleteDraft(database, invoice.id));
   await db.markSent(database, invoice.id, '2026-09-20');

@@ -41,7 +41,7 @@ export const REAL_INVOICE = Object.freeze({
   client: {
     id: 1,
     name: 'Aubin chirurgie plastique SRL',
-    initials: 'A.L',
+    initials: 'L',
     slug: 'marc-aubin',
     address: 'Av de la Démo 1\n1000 Bruxelles',
     country: 'BE',
@@ -291,14 +291,25 @@ describe('the totals block', () => {
 });
 
 describe('the number a draft will be given', () => {
-  const client = { id: 1, initials: 'A.L' };
+  const client = { id: 1, initials: 'L' };
+  const IN_2026 = { year: 2026 };
 
-  it('continues the global counter and the client counter', () => {
-    expect(nextNumberHint([REAL_INVOICE], client)).toBe('6.R.A.L.02');
+  it("starts the studio series at 1 and carries the client's own counter", () => {
+    // REAL_INVOICE is 5.R.A.L.01 of the CLOSED agency series, so it takes
+    // nothing from the studio counter — but it is still Aubin's first.
+    expect(nextNumberHint([REAL_INVOICE], client, IN_2026)).toBe('1.R.A.L.02');
   });
 
   it('starts a new client at 01', () => {
-    expect(nextNumberHint([REAL_INVOICE], { id: 2, initials: 'SC' })).toBe('6.R.SC.01');
+    expect(nextNumberHint([REAL_INVOICE], { id: 2, initials: 'SC' }, IN_2026)).toBe('1.R.A.SC.01');
+  });
+
+  it("counts only this series and this year: a studio invoice moves it on, another year's does not", () => {
+    const studio = {
+      ...REAL_INVOICE, id: 9, series: 'studio', seq: 1, year: 2026, client_id: 1,
+    };
+    expect(nextNumberHint([REAL_INVOICE, studio], { id: 2, initials: 'SC' }, IN_2026)).toBe('2.R.A.SC.01');
+    expect(nextNumberHint([REAL_INVOICE, { ...studio, year: 2025 }], { id: 2, initials: 'SC' }, IN_2026)).toBe('1.R.A.SC.01');
   });
 
   it('has nothing to promise without initials', () => {

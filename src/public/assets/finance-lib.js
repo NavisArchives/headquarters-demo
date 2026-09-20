@@ -357,15 +357,26 @@ export function printTotalsRows(invoice = {}) {
   return rows;
 }
 
+/** The live series. 5.R.A.L.01 was issued as Realis *Agency*; everything from
+ *  now is Realis *Studio*, whose first invoice is number 1. */
+export const SERIES = 'studio';
+
 /**
- * The number this draft WILL be given: `<next seq>.R.<initials>.<that
- * client's next NN>`, the same two counters issueInvoice allocates. A hint,
- * not a promise — issuing another invoice first moves both.
+ * The number this draft WILL be given: `<n>.R.A.<client letters>.<NN>`, the
+ * same two counters `issueInvoice` allocates — `n` within this series and
+ * this year, `NN` that client's running index over every series. The `A` is
+ * Andy and is fixed. A hint, not a promise: issuing another invoice first
+ * moves both.
  */
-export function nextNumberHint(invoices = [], client = null) {
+export function nextNumberHint(invoices = [], client = null, { series = SERIES, year = new Date().getFullYear() } = {}) {
   const initials = String(client?.initials ?? '').trim();
   if (!initials) return null;
-  const seq = invoices.reduce((max, invoice) => Math.max(max, Number(invoice.seq) || 0), 0) + 1;
+  const seq = invoices.reduce(
+    (max, invoice) => ((invoice.series ?? SERIES) === series && Number(invoice.year) === Number(year)
+      ? Math.max(max, Number(invoice.seq) || 0)
+      : max),
+    0,
+  ) + 1;
   const mine = invoices.filter((invoice) => invoice.client_id === client.id && invoice.number).length + 1;
-  return `${seq}.R.${initials}.${String(mine).padStart(2, '0')}`;
+  return `${seq}.R.A.${initials}.${String(mine).padStart(2, '0')}`;
 }

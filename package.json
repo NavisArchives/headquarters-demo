@@ -12,7 +12,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply hq --remote",
     "db:smoke": "node scripts/database-smoke.mjs",
     "test:print": "node scripts/print-pages.mjs",
-    "check:overlap": "node scripts/overlap-check.mjs"
+    "check:overlap": "node scripts/overlap-check.mjs",
+    "test:pdf": "node scripts/invoice-pdf.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",

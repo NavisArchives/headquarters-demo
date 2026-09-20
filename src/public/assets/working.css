@@ -141,7 +141,7 @@
   width:min(794px, 100%); margin:0 auto; background:#fff; color:var(--ink);
   font-family:"Instrument Sans", Helvetica, Arial, sans-serif;
   font-size:13px; line-height:1.45;
-  display:flex; flex-direction:column; overflow:hidden;
+  display:flex; flex-direction:column;
   border-radius:10px; box-shadow:var(--shadow);
   -webkit-print-color-adjust:exact; print-color-adjust:exact;
 }
@@ -219,6 +219,21 @@
 .paper .terms .thanks { margin-top:10px; }
 .paper .paper-void { margin:0; padding:0 var(--pad) 24px; color:#B42318; font-weight:700; letter-spacing:.2em; }
 
+/* A voided invoice says so across the paper, not only in a line at the foot.
+   The mark is its own layer so it never displaces content, and in print it is
+   position:fixed inside the page box, which repeats it on every sheet. */
+.paper.is-void { position:relative; }
+.paper .void-mark {
+  position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  pointer-events:none; overflow:hidden; z-index:2;
+}
+.paper .void-mark span {
+  transform:rotate(-24deg);
+  font-weight:700; letter-spacing:.18em; font-size:clamp(64px, 17vw, 150px);
+  color:rgba(180,35,24,.16); border:6px solid rgba(180,35,24,.16);
+  padding:.06em .18em; border-radius:12px; white-space:nowrap;
+}
+
 /* Phone: the hero's two halves and the two-column blocks stack. */
 @media (max-width:620px) {
   .paper .hero .row { flex-direction:column; align-items:flex-start; }
@@ -236,13 +251,39 @@
    carries its own. */
 @media print {
   @page { size:A4; margin:0; }
-  html, body { background:#fff !important; margin:0; padding:0; }
+  /* Full bleed. The template carries its own margins, so the page box must
+     have none and nothing between the page and the sheet may add any: the
+     navy hero has to reach all four edges of the paper. (Chrome's print
+     dialog must also be set to margins "None"/"Default" — its own default
+     half-inch margin is what put a white border around the owner's PDF.) */
+  html, body { background:#fff !important; margin:0 !important; padding:0 !important; }
   .topbar, footer.nb, .no-print, .back-link, dialog { display:none !important; }
-  .wrap { max-width:none; margin:0; padding:0; }
+  .wrap { max-width:none; margin:0 !important; padding:0 !important; border:0; }
+  /* The sheet is A4 WIDE and at least A4 tall — never a fixed height and
+     never clipped. A twelve-line invoice is simply longer than one page and
+     must run onto a second one whole; `height:297mm` with `overflow:hidden`
+     used to cut it off at the bottom of page one with no sign that anything
+     was missing. */
   .paper {
-    width:210mm; height:297mm; min-height:0; max-width:none; margin:0;
-    border-radius:0; box-shadow:none; page-break-after:always;
+    width:210mm; height:auto; min-height:297mm; max-width:none; margin:0;
+    border-radius:0; box-shadow:none;
   }
+  /* Nothing a reader has to join across a page break: a line row, the totals
+     box and the payment block each stay whole. */
+  .paper .items .head,
+  .paper .items .row,
+  .paper .totals-wrap,
+  .paper .totals,
+  .paper .pay,
+  .paper .foot { page-break-inside:avoid; break-inside:avoid; }
+  /* The footer sits after the content, not pinned to a fixed-height box:
+     `margin-top:auto` in this flex column fills whatever free space the sheet
+     has left, and is simply zero once the content has used it all — so a
+     short invoice keeps its footer at the bottom of page one and a long one
+     lets it follow the totals onto page two. */
+  .paper .foot { margin-top:auto; }
+  /* Fixed inside the page box, so the mark repeats on every printed sheet. */
+  .paper .void-mark { position:fixed; inset:0; }
 }
 
 /* Phone: the two links the finance screens put inside a line of text take

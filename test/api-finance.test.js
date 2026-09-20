@@ -96,7 +96,9 @@ describe('routing', () => {
       ['DELETE', '/api/finance/clients'],
       ['PUT', '/api/finance/clients/5'],
       ['PATCH', '/api/finance/invoices'],
-      ['PUT', '/api/finance/invoices/5'],
+      // PUT /api/finance/invoices/5 is the atomic whole-draft save (H2), so
+      // it is no longer an unsupported method on this path.
+      ['HEAD', '/api/finance/invoices/5'],
       ['GET', '/api/finance/invoices/5/issue'],
       ['DELETE', '/api/finance/invoices/5/payments'],
     ]) {
