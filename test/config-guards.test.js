@@ -91,4 +91,12 @@ describe('wrangler.jsonc config guards', () => {
       "assets.binding must be 'ASSETS': the Worker's fetch handler calls env.ASSETS.fetch(...) after verifying Access; a renamed binding would break that reference (or silently start referring to something else) and remove the gate"
     ).toBe('ASSETS');
   });
+
+  it('guards the STATUS binding that the login rate limiter depends on', () => {
+    const statusBinding = config.kv_namespaces?.find(ns => ns.binding === 'STATUS');
+    expect(
+      statusBinding?.binding,
+      'kv_namespaces must include an entry with binding "STATUS": the login rate limiter in src/worker/auth.js stores per-IP failure counts in this namespace; without this binding, the rate limiter fails open and has no protection against password guessing'
+    ).toBe('STATUS');
+  });
 });
