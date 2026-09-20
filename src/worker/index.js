@@ -4,6 +4,7 @@ import { authenticate, handleLoginRoutes } from './auth.js';
 import { getStatus } from './status.js';
 import { handleMissions } from './api/missions.js';
 import { handleLeads } from './api/leads.js';
+import { handleGmail } from './api/gmail.js';
 import { handleWorkspace } from './api/workspace.js';
 import { handleFinance } from './api/finance.js';
 import { handleProjects } from './api/projects.js';
@@ -67,6 +68,12 @@ export default {
 
     const leads = await handleLeads(request, env, url);
     if (leads) return leads;
+
+    // Gmail, forwarded to the local server on the Mac (GMAIL_BRIDGE). Behind
+    // authenticate() like everything else: the bridge trusts whatever reaches
+    // it, so nothing may reach it unauthenticated.
+    const gmail = await handleGmail(request, env, url);
+    if (gmail) return gmail;
 
     if (url.pathname === '/api/status') {
       return json(await getStatus(registry, env, ctx));
