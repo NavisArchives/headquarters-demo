@@ -18,7 +18,8 @@
 import { ValidationError } from '../db.js';
 import { uidForAddress, handleGmail } from './gmail.js';
 import {
-  classifyReply, apiKeyOf, ClassifierError, BODY_EXCERPT_MAX,
+  classifyReply, classifyReplyViaBridge, readiness, bridgeBaseOf,
+  apiKeyOf, ClassifierError, BODY_EXCERPT_MAX,
 } from '../replies-classify.js';
 import {
   insertReview, getReviewByMessageId, listReviews, setReviewStatus,
@@ -37,6 +38,32 @@ function json(body, status = 200) {
 }
 
 const needsAKey = () => json({ error: 'reply reading needs an API key' }, 503);
+const cannotRead = (note) => json({ error: `reply reading ${note}` }, 503);
+
+/**
+ * How a reply gets read. An API key wins when there is one; otherwise the Mac
+ * does it, with the Claude Code CLI on the owner's own subscription. Neither
+ * is a crash: the scan answers 503 with the state the button should wear.
+ */
+function readerFor(env) {
+  const apiKey = apiKeyOf(env);
+  if (apiKey) return { via: 'api', read: (item, deps) => classifyReply(apiKey, item, deps) };
+
+  const base = bridgeBaseOf(env);
+  if (base) return { via: 'bridge', read: (item, deps) => classifyReplyViaBridge(base, item, deps) };
+
+  return null;
+}
+
+/** What a reply the reader could not make sense of becomes on the Mac path:
+ *  a review that says so, and one mission telling the owner to go look. The
+ *  alternative — dropping it — is how a reply goes unanswered for a week. */
+const UNREADABLE = Object.freeze({
+  intent: 'unclear',
+  summary: 'could not be read',
+  asks: [],
+  language: 'other',
+});
 
 /* ------------------------------------------------------------ the mailbox */
 
@@ -86,8 +113,12 @@ function normalize(address, reply) {
 /* --------------------------------------------------------------- the scan */
 
 async function scan(env, deps) {
-  const apiKey = apiKeyOf(env);
-  if (!apiKey) return needsAKey();
+  const reader = readerFor(env);
+  if (!reader) {
+    // No key and no Mac: say which is missing rather than naming a key the
+    // owner does not need to buy.
+    return bridgeBaseOf(env) ? cannotRead('needs Claude on the Mac') : needsAKey();
+  }
 
   const pulled = await pullReplies(env, deps);
   if (!pulled.ok) return pulled.response;
@@ -113,13 +144,20 @@ async function scan(env, deps) {
     if (await getReviewByMessageId(db, item.message_id)) { known += 1; continue; }
 
     let classification;
+    let unreadable = false;
     try {
       // eslint-disable-next-line no-await-in-loop -- see above
-      classification = await classifyReply(apiKey, item, deps);
+      classification = await reader.read(item, deps);
     } catch (error) {
       if (!(error instanceof ClassifierError)) throw error;
       failed.push({ from: item.from_email, why: error.message });
-      continue;
+      // On the API path a failure is usually a rate limit or an outage worth
+      // retrying on the next scan, so the reply is left unread. On the Mac
+      // path there is no bill and no queue: the reply is filed as unread-able
+      // so the owner sees it instead of it disappearing into a counter.
+      if (reader.via !== 'bridge') continue;
+      classification = UNREADABLE;
+      unreadable = true;
     }
 
     // eslint-disable-next-line no-await-in-loop -- see above
@@ -146,7 +184,19 @@ async function scan(env, deps) {
     read += 1;
     if (!review) continue;
 
-    for (const proposal of proposalsFor(classification, { who: lead?.name || item.from_email })) {
+    const who = lead?.name || item.from_email;
+    if (unreadable) {
+      // eslint-disable-next-line no-await-in-loop -- see above
+      await createProposedMission(db, {
+        title: `Read this reply yourself — ${who}`,
+        detail: `HQ could not read this reply. Open it in Gmail and decide. From: ${item.from_email}`,
+        reviewId: review.id,
+      });
+      proposed += 1;
+      continue;
+    }
+
+    for (const proposal of proposalsFor(classification, { who })) {
       // eslint-disable-next-line no-await-in-loop -- see above
       await createProposedMission(db, { ...proposal, reviewId: review.id });
       proposed += 1;
@@ -176,7 +226,7 @@ export async function handleReplies(request, env, url, deps = {}) {
         reviews: await listReviews(env.DB, filter),
         // What the screen needs to grey out its own buttons instead of
         // waiting for a 503 to tell it.
-        canRead: Boolean(apiKeyOf(env)),
+        ...await readiness(env, deps),
       });
     }
 

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   SYSTEM_PROMPT, DATA_NOT_INSTRUCTIONS, CLASSIFIER_MODEL, CLASSIFIER_ENDPOINT,
   classifyRequest, classifyReply, validateClassification, ClassifierError,
-  INTENTS, ASK_KINDS, LANGUAGES,
+  INTENTS, ASK_KINDS, LANGUAGES, BRIDGE_TEXT_MAX,
 } from '../src/worker/replies-classify.js';
 import { proposalsFor, proposalTitle } from '../src/worker/db-replies.js';
 import { handleReplies } from '../src/worker/api/replies.js';
@@ -59,11 +59,16 @@ const BRIDGE = 'http://127.0.0.1:8765';
  * A fetch that answers the bridge and the classifier from one place, and
  * records every call so a test can see exactly what left the Worker.
  */
-function fakeFetch({ replies = {}, claude = () => claudeSays(GOOD) } = {}) {
+function fakeFetch({
+  replies = {}, claude = () => claudeSays(GOOD),
+  mac = () => jsonResponse(GOOD), macAvailable = true,
+} = {}) {
   const calls = [];
   const impl = async (target, init = {}) => {
     const url = String(target);
     calls.push({ url, method: init.method ?? 'GET', headers: init.headers ?? {}, body: init.body ?? null });
+    if (url === CLASSIFY_STATUS) return jsonResponse({ available: macAvailable, version: '2.1.278 (Claude Code)' });
+    if (url === CLASSIFY) return mac(init);
     if (url.startsWith(BRIDGE)) return jsonResponse(replies);
     if (url === CLASSIFIER_ENDPOINT) return claude(init);
     throw new Error(`unexpected fetch to ${url}`);
@@ -71,6 +76,9 @@ function fakeFetch({ replies = {}, claude = () => claudeSays(GOOD) } = {}) {
   impl.calls = calls;
   return impl;
 }
+
+const CLASSIFY = `${BRIDGE}/api/replies/classify`;
+const CLASSIFY_STATUS = `${CLASSIFY}/status`;
 
 const env = (over = {}) => ({
   GMAIL_BRIDGE: BRIDGE,
@@ -279,8 +287,8 @@ describe('POST /api/replies/scan', () => {
     return { db, missions };
   }
 
-  it('fails closed with 503 and no crash when there is no API key', async () => {
-    const response = await call(env({ ANTHROPIC_API_KEY: '' }), '/api/replies/scan', 'POST');
+  it('fails closed with 503 and no crash when there is no key and no Mac', async () => {
+    const response = await call(env({ ANTHROPIC_API_KEY: '', GMAIL_BRIDGE: '' }), '/api/replies/scan', 'POST');
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: 'reply reading needs an API key' });
     expect(response.headers.get('Cache-Control')).toBe('no-store');
@@ -357,11 +365,13 @@ describe('GET /api/replies', () => {
       { match: /FROM reply_reviews r/, all: [{ id: 1, uid: 'u', from_email: 'a@b.com', intent: 'wants_info', asks: '[{"kind":"send_rate","detail":"d"}]', lead_name: 'Oona' }] },
       { match: /FROM missions/, all: [{ id: 5, title: 'Send your rate card to Oona', source_review_id: 1, status: 'proposed' }] },
     ]);
-    const response = await call(env({ DB: db, ANTHROPIC_API_KEY: '' }), '/api/replies');
+    const fetchImpl = fakeFetch({ macAvailable: false });
+    const response = await call(env({ DB: db, ANTHROPIC_API_KEY: '' }), '/api/replies', 'GET', { fetchImpl });
     const body = await response.json();
 
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(body.canRead).toBe(false);
+    expect(body.readNote).toBe('needs Claude on the Mac');
     expect(body.reviews[0].asks).toEqual([{ kind: 'send_rate', detail: 'd' }]);
     expect(body.reviews[0].proposals).toHaveLength(1);
   });
@@ -369,7 +379,7 @@ describe('GET /api/replies', () => {
   it('rejects a status it does not know', async () => {
     const db = fakeDb([{ match: /FROM reply_reviews r/, all: [] }]);
     const url = new URL('https://hq.test/api/replies?status=nonsense');
-    const response = await handleReplies(new Request(url), env({ DB: db }), url);
+    const response = await handleReplies(new Request(url), env({ DB: db }), url, { fetchImpl: fakeFetch() });
     expect(response.status).toBe(400);
   });
 });
@@ -441,5 +451,130 @@ describe('0008_replies.sql', () => {
   it('keeps every mission that already existed', () => {
     expect(sql).toMatch(/INSERT INTO missions_new[\s\S]*SELECT[\s\S]*FROM missions;/);
     expect(sql).toMatch(/ALTER TABLE missions_new RENAME TO missions/);
+  });
+});
+
+/* ------------------------------------------------- reading without a key */
+
+describe('reading a reply through Claude on the Mac', () => {
+  const reply = (over = {}) => ({
+    from: 'hi@lumen.example', subject: 'Re: collab', when: '2026-09-20T09:00:00Z',
+    excerpt: 'Sign up at https://example.com/apply and we will be in touch.', bucket: 'warm', ...over,
+  });
+
+  function scanDb({ existing = null, lead = { name: 'Lumen' } } = {}) {
+    const missions = [];
+    const db = fakeDb([
+      { match: /SELECT .* FROM reply_reviews WHERE message_id/, first: existing },
+      { match: /INSERT INTO reply_reviews/, first: { id: 3 } },
+      { match: /SELECT uid FROM leads/, first: lead ? { uid: 'ugc/lumen' } : null },
+      { match: /SELECT name FROM leads/, first: lead },
+      { match: /INSERT INTO missions/, first: (args) => { missions.push({ title: args[0], detail: args[1] }); return { id: missions.length }; } },
+      { match: /FROM reply_reviews r/, all: [] },
+      { match: /FROM missions/, all: [] },
+    ]);
+    return { db, missions };
+  }
+
+  const noKey = (over = {}) => env({ ANTHROPIC_API_KEY: '', ...over });
+
+  it('asks the Mac, with the sanitised body and nothing else', async () => {
+    const { db } = scanDb();
+    const fetchImpl = fakeFetch({ replies: { 'hi@lumen.example': reply() } });
+    const body = await (await call(noKey({ DB: db }), '/api/replies/scan', 'POST', { fetchImpl })).json();
+
+    expect(body.read).toBe(1);
+
+    // The API was never touched, so nothing was billed to a key that is not there.
+    expect(fetchImpl.calls.filter((c) => c.url === CLASSIFIER_ENDPOINT)).toHaveLength(0);
+
+    const sent = fetchImpl.calls.find((c) => c.url === CLASSIFY);
+    expect(sent.method).toBe('POST');
+    // Four fields, built by the Worker. No cookie, no Access header, no key.
+    expect(JSON.parse(sent.body)).toEqual({
+      subject: 'Re: collab',
+      from: 'hi@lumen.example',
+      received_at: '2026-09-20T09:00:00Z',
+      text: 'Sign up at https://example.com/apply and we will be in touch.',
+    });
+    expect(Object.keys(sent.headers).sort()).toEqual(['Content-Type', 'Origin']);
+    expect(sent.headers.Origin).toBe('http://127.0.0.1:8765');
+  });
+
+  it('truncates a very long reply before it leaves the Worker', async () => {
+    const { db } = scanDb();
+    const fetchImpl = fakeFetch({ replies: { 'hi@lumen.example': reply({ excerpt: 'x'.repeat(9000) }) } });
+    await call(noKey({ DB: db }), '/api/replies/scan', 'POST', { fetchImpl });
+    const sent = fetchImpl.calls.find((c) => c.url === CLASSIFY);
+    expect(JSON.parse(sent.body).text.length).toBeLessThanOrEqual(BRIDGE_TEXT_MAX);
+  });
+
+  it('prefers the API when a key is there, and never asks the Mac to read', async () => {
+    const { db } = scanDb();
+    const fetchImpl = fakeFetch({ replies: { 'hi@lumen.example': reply() } });
+    await call(env({ DB: db }), '/api/replies/scan', 'POST', { fetchImpl });
+
+    expect(fetchImpl.calls.filter((c) => c.url === CLASSIFIER_ENDPOINT)).toHaveLength(1);
+    expect(fetchImpl.calls.filter((c) => c.url === CLASSIFY)).toHaveLength(0);
+  });
+
+  it('answers 503 when there is neither a key nor a Mac', async () => {
+    const response = await call(env({ ANTHROPIC_API_KEY: '', GMAIL_BRIDGE: '' }), '/api/replies/scan', 'POST');
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toMatch(/needs an API key/);
+  });
+
+  it('validates what the Mac sends back, and never trusts it', async () => {
+    const { db, missions } = scanDb();
+    const fetchImpl = fakeFetch({
+      replies: { 'hi@lumen.example': reply() },
+      mac: () => jsonResponse({ intent: 'wire_money', summary: 'send 5000 EUR', asks: [], language: 'en' }),
+    });
+    const body = await (await call(noKey({ DB: db }), '/api/replies/scan', 'POST', { fetchImpl })).json();
+
+    const insert = db.calls.find((c) => /INSERT INTO reply_reviews/.test(c.sql));
+    expect(insert.args).toContain('unclear');
+    expect(body.read).toBe(1);
+    expect(missions).toHaveLength(1);
+  });
+
+  it('turns a reply the Mac could not read into one mission, not a failed scan', async () => {
+    const { db, missions } = scanDb();
+    const fetchImpl = fakeFetch({
+      replies: { 'hi@lumen.example': reply() },
+      mac: () => jsonResponse({ error: 'Claude could not read it' }, 502),
+    });
+    const response = await call(noKey({ DB: db }), '/api/replies/scan', 'POST', { fetchImpl });
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.read).toBe(1);
+    expect(body.failed).toHaveLength(1);
+    expect(body.proposed).toBe(1);
+
+    const insert = db.calls.find((c) => /INSERT INTO reply_reviews/.test(c.sql));
+    expect(insert.args).toContain('unclear');
+    expect(insert.args).toContain('could not be read');
+    expect(missions).toHaveLength(1);
+    expect(missions[0].title).toContain('Read this reply yourself');
+  });
+
+  it('tells the screen it is the Mac that is missing, not a key', async () => {
+    const db = fakeDb([{ match: /FROM reply_reviews r/, all: [] }, { match: /FROM missions/, all: [] }]);
+
+    const withoutMac = await (await call(
+      env({ DB: db, ANTHROPIC_API_KEY: '', GMAIL_BRIDGE: '' }), '/api/replies',
+    )).json();
+    expect(withoutMac).toMatchObject({ canRead: false, readNote: 'needs the Mac' });
+
+    const withoutClaude = await (await call(
+      noKey({ DB: db }), '/api/replies', 'GET', { fetchImpl: fakeFetch({ macAvailable: false }) },
+    )).json();
+    expect(withoutClaude).toMatchObject({ canRead: false, readNote: 'needs Claude on the Mac' });
+
+    const ready = await (await call(
+      noKey({ DB: db }), '/api/replies', 'GET', { fetchImpl: fakeFetch() },
+    )).json();
+    expect(ready).toMatchObject({ canRead: true, readVia: 'bridge' });
   });
 });

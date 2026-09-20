@@ -123,6 +123,7 @@ export async function renderLeads() {
   };
   let reviews = funnel.reviews;
   let canReadReplies = funnel.canRead;
+  let readNote = funnel.readNote;
 
   function foldReviews() {
     for (const review of reviews) {
@@ -151,6 +152,7 @@ export async function renderLeads() {
     const again = await fetchReviews('open');
     reviews = again.reviews;
     canReadReplies = again.canRead;
+    readNote = again.readNote;
     foldReviews();
     paintSide();
   }
@@ -199,9 +201,10 @@ export async function renderLeads() {
   actions.appendChild(syncBtn);
   actions.appendChild(syncNote);
 
-  // Reading replies needs two things HQ may not have: the Mac (for the
-  // mailbox) and an API key (for the reading). Both are states the button
-  // wears, not errors it throws.
+  // Reading replies needs the Mac (for the mailbox) and something that can
+  // read (an API key, or Claude Code on that same Mac). Whatever is missing
+  // is a state the button wears, in the Worker's own words — never an error,
+  // and never "needs an API key" when a key is not what is missing.
   const scanNote = el('span', 'saved-note');
   const scanBtn = el('button', 'chip-btn', 'Scan replies');
   scanBtn.type = 'button';
@@ -211,8 +214,8 @@ export async function renderLeads() {
     scanNote.textContent = 'needs the Mac';
   } else if (!canReadReplies) {
     scanBtn.disabled = true;
-    scanBtn.title = 'needs an API key';
-    scanNote.textContent = 'needs an API key';
+    scanBtn.title = readNote;
+    scanNote.textContent = readNote;
   } else {
     scanBtn.title = 'Read the replies that came in and propose what to do about them';
   }

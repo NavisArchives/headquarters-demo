@@ -193,9 +193,17 @@ export function reviewCard(review, onChange, { showHead = true } = {}) {
 export async function fetchReviews(status = 'open') {
   try {
     const body = await apiFetch(`/api/replies?status=${encodeURIComponent(status)}`);
-    return { reviews: body?.reviews ?? [], canRead: Boolean(body?.canRead), error: null };
+    return {
+      reviews: body?.reviews ?? [],
+      canRead: Boolean(body?.canRead),
+      // Why not, in the screen's own words. The Worker knows whether the Mac
+      // can do the reading, so the buttons never say "needs an API key" when
+      // an API key is not what is missing.
+      readNote: typeof body?.readNote === 'string' && body.readNote ? body.readNote : 'needs an API key',
+      error: null,
+    };
   } catch (error) {
-    return { reviews: [], canRead: false, error: errorText(error) };
+    return { reviews: [], canRead: false, readNote: 'needs an API key', error: errorText(error) };
   }
 }
 

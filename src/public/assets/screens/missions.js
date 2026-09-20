@@ -333,12 +333,12 @@ export async function renderMissions() {
     eyebrow.appendChild(scanBtn);
     card.appendChild(eyebrow);
 
-    const { reviews, canRead, error } = await fetchReviews('open');
+    const { reviews, canRead, readNote, error } = await fetchReviews('open');
 
     if (!canRead) {
       scanBtn.disabled = true;
-      scanBtn.title = 'Reading replies needs an API key';
-      note.textContent = 'needs an API key';
+      scanBtn.title = `Reading replies ${readNote}`;
+      note.textContent = readNote;
     } else {
       scanBtn.addEventListener('click', async () => {
         scanBtn.disabled = true;
