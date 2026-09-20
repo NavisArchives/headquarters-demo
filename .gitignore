@@ -2,3 +2,10 @@ node_modules/
 .wrangler/
 dist/
 .dev.vars
+.claude/launch.json
+
+.DS_Store
+modules/leads/.gmail/
+.online-password
+*.log
+__pycache__/

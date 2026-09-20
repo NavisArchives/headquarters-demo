@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "hq",
   "main": "src/worker/index.js",
-  "compatibility_date": "2026-09-01",
+  "compatibility_date": "2025-07-18",
 
   // Load-bearing. Cloudflare Access protects hq.example.com, not the
   // Worker. With workers.dev enabled, hq.owner.workers.dev would serve
@@ -10,13 +10,17 @@
   "workers_dev": false,
 
   "assets": {
-    "directory": "./public",
+    "directory": "./src/public",
     "binding": "ASSETS",
-    "run_worker_first": true
+    "run_worker_first": true,
+    // Serve exactly the file asked for. The default auto-trailing-slash mode
+    // 307-redirects /index.html to /, which turns every page route into a redirect.
+    "html_handling": "none"
   },
 
   "kv_namespaces": [
-    { "binding": "STATUS", "id": "PLACEHOLDER_REPLACED_IN_TASK_10" }
+    { "binding": "STATUS", "id": "REPLACE_ME" },
+    { "binding": "OPENS", "id": "REPLACE_ME" }
   ],
 
   "d1_databases": [
@@ -24,8 +28,8 @@
   ],
 
   "vars": {
-    "ACCESS_TEAM": "PLACEHOLDER_REPLACED_IN_TASK_10",
-    "ACCESS_AUD": "PLACEHOLDER_REPLACED_IN_TASK_10",
+    "ACCESS_TEAM": "",
+    "ACCESS_AUD": "",
     "CF_ACCOUNT_ID": "REPLACE_ME",
     "LEADS_SUMMARY_URL": "https://leads-dashboard.owner.workers.dev/api/summary"
   },

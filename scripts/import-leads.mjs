@@ -8,7 +8,7 @@
  *   node scripts/import-leads.mjs [datasetsDir] [--dry-run]
  *
  * `datasetsDir` defaults to the sibling `leads/datasets/` folder under
- * HEADQUARTERS/ (today: ../../leads/datasets relative to this file, i.e.
+ * HEADQUARTERS/ (today: ../modules/leads/datasets relative to this file, i.e.
  * a sibling of this repo). Once that `leads/` folder merges into this repo
  * as `data/leads/datasets/`, pass that path explicitly, e.g.:
  *
@@ -37,7 +37,7 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 /** The sibling `leads/datasets/` folder under HEADQUARTERS/, as it exists
  *  today (this repo, `hq/`, and `leads/` are sibling folders). See the
  *  header comment above for the path once `leads/` merges into this repo. */
-export const DEFAULT_DATASETS_DIR = path.resolve(SCRIPT_DIR, '../../leads/datasets');
+export const DEFAULT_DATASETS_DIR = path.resolve(SCRIPT_DIR, '../modules/leads/datasets');
 
 /** Reads every `<dir>/<key>/data.json` (skipping folders starting with `_`,
  *  such as `_archive`, and any subfolder without a data.json) and returns

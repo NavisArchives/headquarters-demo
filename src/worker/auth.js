@@ -106,8 +106,10 @@ async function verifySessionCookie(value, password) {
   return constantTimeEqual(hmac, expected);
 }
 
-function setCookieHeader(value, maxAgeSec) {
-  return `${COOKIE_NAME}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSec}`;
+function setCookieHeader(value, maxAgeSec, request) {
+  const url = new URL(request.url);
+  const localHttp = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  return `${COOKIE_NAME}=${value}; Path=/; HttpOnly;${localHttp ? '' : ' Secure;'} SameSite=Lax; Max-Age=${maxAgeSec}`;
 }
 
 /* ---------- login rate limiting ---------- */
@@ -257,7 +259,7 @@ export async function handleLoginRoutes(request, env, url) {
       status: 302,
       headers: {
         Location: '/login',
-        'Set-Cookie': setCookieHeader('', 0),
+        'Set-Cookie': setCookieHeader('', 0, request),
         'Cache-Control': 'no-store',
       },
     });
@@ -295,7 +297,7 @@ export async function handleLoginRoutes(request, env, url) {
       status: 302,
       headers: {
         Location: '/',
-        'Set-Cookie': setCookieHeader(`${expiry}.${hmac}`, SESSION_MAX_AGE_SEC),
+        'Set-Cookie': setCookieHeader(`${expiry}.${hmac}`, SESSION_MAX_AGE_SEC, request),
         'Cache-Control': 'no-store',
       },
     });

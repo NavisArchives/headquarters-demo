@@ -984,3 +984,70 @@ export async function financeOverview(db, today) {
     by_client: byClient ?? [],
   };
 }
+
+export async function getProjectMeta(db, slug) {
+  return await db.prepare('SELECT * FROM project_meta WHERE slug = ?').bind(slug).first()
+    ?? { slug, notes: '', pinned: 0, updated_at: null };
+}
+export async function saveProjectMeta(db, slug, input) {
+  if (!input || typeof input.notes !== 'string') throw new ValidationError('Notes must be text', 'notes');
+  return db.prepare(`INSERT INTO project_meta (slug, notes, pinned, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(slug) DO UPDATE SET notes = excluded.notes, pinned = excluded.pinned, updated_at = excluded.updated_at
+    RETURNING *`).bind(slug, input.notes, input.pinned ? 1 : 0, nowIso()).first();
+}
+export async function getOverview(db) {
+  const today = nowIso().slice(0, 10);
+  const [summary, due, events] = await Promise.all([
+    db.prepare(`SELECT COUNT(*) AS total, SUM(CASE WHEN s.stage = 'won' THEN 1 ELSE 0 END) AS won,
+      SUM(CASE WHEN s.stage IN ('replied', 'talks') THEN 1 ELSE 0 END) AS conversations
+      FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid`).bind().first(),
+    db.prepare(`SELECT l.uid, l.name, s.follow_up FROM lead_state s JOIN leads l ON l.uid = s.uid
+      WHERE s.follow_up <= ? AND s.stage NOT IN ('won', 'passed') ORDER BY s.follow_up LIMIT 20`).bind(today).all(),
+    db.prepare(`SELECT title, kind, at FROM (
+      SELECT l.name AS title, e.kind || CASE WHEN e.detail != '' THEN ': ' || e.detail ELSE '' END AS kind, e.at AS at
+      FROM lead_events e JOIN leads l ON l.uid = e.uid
+      UNION ALL SELECT title, 'mission: ' || status AS kind, updated_at AS at FROM missions
+    ) ORDER BY at DESC LIMIT 10`).bind().all(),
+  ]);
+  return { leads: summary, followups: due.results ?? [], activity: events.results ?? [] };
+}
+
+export async function getLeadsWorkspace(db) {
+  const [leads, datasets, contexts, drafts, profile] = await Promise.all([
+    listLeads(db), db.prepare('SELECT * FROM datasets ORDER BY key').bind().all(),
+    db.prepare('SELECT uid, value FROM lead_context').bind().all(),
+    db.prepare('SELECT * FROM lead_drafts').bind().all(), getSetting(db, 'profile'),
+  ]);
+  const context = Object.fromEntries(contexts.results.map(r => [r.uid, JSON.parse(r.value)]));
+  const progress = { version: 2, migrated: { web: true, ugc: true }, leads: {} };
+  for (const lead of leads) {
+    progress.leads[lead.uid] = { ...context[lead.uid], status: lead.stage, star: !!lead.starred, notes: lead.notes || '', followUp: lead.follow_up || '', updatedAt: lead.updated_at || '', lookedAt: lead.looked_at, sentAt: lead.sent_at, repliedAt: lead.replied_at, wonAt: lead.won_at, passedAt: lead.passed_at };
+  }
+  const draftMap = {};
+  for (const draft of drafts.results) {
+    draftMap[draft.uid] ??= {};
+    if (draft.lang === '__name') draftMap[draft.uid].__name = draft.to_name;
+    else draftMap[draft.uid][draft.lang] = { subject: draft.subject, body: draft.body };
+  }
+  return { progress, profile: profile || {}, drafts: draftMap, datasets: datasets.results.map(dataset => ({
+    meta: { ...dataset, tiers: { hot: dataset.tier_hot, warm: dataset.tier_warm } },
+    rows: leads.filter(l => l.dataset === dataset.key).map(l => ({ ...JSON.parse(l.payload), uid: l.uid, id: l.id, tier: l.tier, contactType: l.contact_type, languages: JSON.parse(l.languages) })),
+  })) };
+}
+export async function mergeLeadProgress(db, input) {
+  if (!input?.leads || typeof input.leads !== 'object' || Array.isArray(input.leads)) throw new ValidationError('Invalid leads backup');
+  const current = new Map((await listLeads(db)).map(l => [l.uid, l]));
+  const pending = [];
+  for (const [uid, state] of Object.entries(input.leads)) {
+    const lead = current.get(uid);
+    if (!lead) continue;
+    if (!state || !STATE_STAGES.includes(state.status) || typeof state.notes !== 'string' || !Number.isFinite(Date.parse(state.updatedAt))) throw new ValidationError(`Invalid state for ${uid}`);
+    if (state.updatedAt <= (lead.updated_at || '')) continue;
+    pending.push([uid, state]);
+  }
+  for (const [uid, state] of pending) {
+    await patchLeadState(db, uid, { stage: state.status, starred: !!state.star, notes: state.notes, follow_up: state.followUp || null }, state.updatedAt);
+    await db.prepare(`INSERT INTO lead_context(uid,value,updated_at) VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`).bind(uid, JSON.stringify(state), state.updatedAt).run();
+  }
+  return { saved: pending.length };
+}

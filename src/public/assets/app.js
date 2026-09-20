@@ -1,0 +1,194 @@
+// The shell: boot, routing, header, data loading. No framework — plain
+// modules, plain DOM.
+
+import { merge, macOnline } from './lib.js';
+import { el, clear, emptyState } from './dom.js';
+import { apiFetch } from './api.js';
+import { renderHQ } from './screens/hq.js';
+import { renderProjectsList, renderProjectDetail } from './screens/projects.js';
+import { renderMissions } from './screens/missions.js';
+import { renderLeads } from './screens/leads.js';
+import { renderFinance } from './screens/finance.js';
+import { renderAdmin } from './screens/admin.js';
+
+const NAV = [
+  { path: '/', label: 'Headquarters', match: (r) => r.name === 'hq' },
+  { path: '/projects', label: 'Projects', match: (r) => r.name === 'projects' || r.name === 'project-detail' },
+  { path: '/missions', label: 'Missions', match: (r) => r.name === 'missions' },
+  { path: '/leads', label: 'Leads', match: (r) => r.name === 'leads' },
+  { path: '/finance', label: 'Finance', match: (r) => r.name === 'finance' },
+  { path: '/admin', label: 'Admin', match: (r) => r.name === 'admin' },
+];
+
+/** Shared, mutable app state. Screens read it via `ctx.store`. */
+const store = {
+  projects: [],
+  email: null,
+  status: null,
+  merged: [],
+  projectsError: null,
+};
+
+let sessionEnded = false;
+let renderVersion = 0;
+
+function parseRoute(pathname) {
+  if (pathname === '/') return { name: 'hq' };
+  if (pathname === '/projects') return { name: 'projects' };
+  const detail = pathname.match(/^\/p\/([^/]+)\/?$/);
+  if (detail) return { name: 'project-detail', slug: decodeURIComponent(detail[1]) };
+  if (pathname === '/missions') return { name: 'missions' };
+  if (pathname === '/leads') return { name: 'leads' };
+  if (pathname === '/finance') return { name: 'finance' };
+  if (pathname === '/admin') return { name: 'admin' };
+  return { name: 'hq' };
+}
+
+function navigate(path, { replace = false } = {}) {
+  if (path !== location.pathname) {
+    if (replace) history.replaceState(null, '', path);
+    else history.pushState(null, '', path);
+  }
+  renderRoute();
+}
+
+/** Passed to every screen: navigation, the shared store, and a way to reload it. */
+const ctx = {
+  navigate,
+  store,
+  reloadShellData: loadShellData,
+};
+
+function initials(email) {
+  if (!email) return 'HQ';
+  const local = email.split('@')[0];
+  const parts = local.split(/[._+-]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return local.slice(0, 2).toUpperCase();
+}
+
+function renderNav(route) {
+  const nav = document.getElementById('nav');
+  clear(nav);
+  for (const item of NAV) {
+    const button = el('button', null, item.label);
+    button.type = 'button';
+    button.setAttribute('aria-current', String(Boolean(item.match(route))));
+    button.addEventListener('click', () => navigate(item.path));
+    nav.appendChild(button);
+  }
+}
+
+function renderHeader() {
+  const macBtn = document.getElementById('macbtn');
+  const online = macOnline(store.merged);
+  clear(macBtn);
+  macBtn.appendChild(el('i', `dot ${online ? 'd-ok' : 'd-bad'}`));
+  macBtn.appendChild(document.createTextNode(online ? 'Mac online' : 'Mac not connected'));
+
+  const emailChip = document.getElementById('email-chip');
+  if (store.email) {
+    emailChip.textContent = store.email;
+    emailChip.hidden = false;
+  } else {
+    emailChip.hidden = true;
+  }
+
+  const signout = document.getElementById('signout');
+  signout.href = store.email ? '/cdn-cgi/access/logout' : '/logout';
+
+  document.getElementById('avatar').textContent = initials(store.email);
+}
+
+function showSessionEndedBanner() {
+  sessionEnded = true;
+  const main = document.getElementById('main');
+  clear(main);
+  const reload = el('button', 'btn primary', 'Reload');
+  reload.type = 'button';
+  reload.addEventListener('click', () => location.reload());
+  main.appendChild(el('div', 'card', null));
+  main.lastElementChild.appendChild(
+    emptyState('Your session ended', 'Reload the page to sign in again.', reload),
+  );
+}
+
+window.addEventListener('hq:session-ended', showSessionEndedBanner);
+window.addEventListener('popstate', () => renderRoute());
+
+async function loadShellData() {
+  const [projectsResult, statusResult] = await Promise.allSettled([
+    apiFetch('/api/projects'),
+    apiFetch('/api/status'),
+  ]);
+
+  if (projectsResult.status === 'fulfilled') {
+    store.projects = projectsResult.value?.projects ?? [];
+    store.email = projectsResult.value?.email ?? null;
+    store.projectsError = null;
+  } else {
+    store.projects = [];
+    store.email = null;
+    store.projectsError = projectsResult.reason;
+  }
+
+  // /api/status is allowed to fail: the registry (above) is enough to render
+  // Projects and Headquarters, just with every project's state defaulted.
+  store.status = statusResult.status === 'fulfilled' ? statusResult.value : null;
+  store.merged = merge(store.projects, store.status?.projects);
+}
+
+function renderScreenError(error) {
+  const card = el('section', 'card');
+  card.appendChild(emptyState(
+    'This screen could not load',
+    error?.message || 'Something went wrong. Try reloading the page.',
+  ));
+  return card;
+}
+
+async function renderRoute() {
+  if (sessionEnded) {
+    showSessionEndedBanner();
+    return;
+  }
+
+  const version = ++renderVersion;
+  const route = parseRoute(location.pathname);
+  renderNav(route);
+  renderHeader();
+
+  const main = document.getElementById('main');
+  clear(main);
+
+  try {
+    let content;
+    switch (route.name) {
+      case 'projects': content = renderProjectsList(ctx); break;
+      case 'project-detail': content = await renderProjectDetail(ctx, route.slug); break;
+      case 'missions': content = await renderMissions(ctx); break;
+      case 'leads': content = await renderLeads(ctx); break;
+      case 'finance': content = await renderFinance(ctx); break;
+      case 'admin': content = renderAdmin(ctx); break;
+      case 'hq':
+      default: content = await renderHQ(ctx); break;
+    }
+    if (version !== renderVersion || sessionEnded) return;
+    main.appendChild(content);
+  } catch (error) {
+    if (version !== renderVersion || sessionEnded) return; // the banner already replaced #main
+    main.appendChild(renderScreenError(error));
+  }
+
+  const footer = el('footer', 'nb');
+  footer.textContent = store.projectsError
+    ? 'Some data could not load — showing what HQ has. Reload to try again.'
+    : 'Private headquarters · changes are saved to this environment’s database.';
+  main.appendChild(footer);
+  window.scrollTo(0, 0);
+}
+
+(async function boot() {
+  await loadShellData();
+  await renderRoute();
+})();

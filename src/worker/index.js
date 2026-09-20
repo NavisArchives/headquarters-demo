@@ -4,6 +4,9 @@ import { authenticate, handleLoginRoutes } from './auth.js';
 import { getStatus } from './status.js';
 import { handleMissions } from './api/missions.js';
 import { handleLeads } from './api/leads.js';
+import { handleWorkspace } from './api/workspace.js';
+import { handleFinance } from './api/finance.js';
+import { handleProjects } from './api/projects.js';
 import { handlePixel } from './px.js';
 
 const keyCache = createKeyCache();
@@ -48,6 +51,17 @@ export default {
     if (!auth.ok) return auth.response;
     const { identity } = auth;
 
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
+      const origin = request.headers.get('Origin');
+      if (origin && origin !== url.origin) return json({ error: 'Origin not allowed' }, 403);
+    }
+    const workspace = await handleWorkspace(request, env, url);
+    if (workspace) return workspace;
+    const finance = await handleFinance(request, env, url);
+    if (finance) return finance;
+    const projects = await handleProjects(request, env, url, SLUGS);
+    if (projects) return projects;
+
     const missions = await handleMissions(request, env, url);
     if (missions) return missions;
 
@@ -76,6 +90,7 @@ export default {
       return env.ASSETS.fetch(request);
     }
 
+    if (url.pathname.startsWith('/api/')) return json({ error: 'Not found' }, 404);
     return Response.redirect(new URL('/', url).toString(), 302);
   },
 };

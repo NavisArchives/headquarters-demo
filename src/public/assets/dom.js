@@ -1,0 +1,92 @@
+// Tiny DOM-building helpers shared by app.js and the screens. Deliberately
+// not in lib.js: lib.js is unit-tested under plain Node with no DOM, and
+// these need one.
+
+/** Create an element, optionally with a class and text content. */
+export function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+/** Append every argument (nodes or falsy-skippable) to a parent, return it. */
+export function append(parent, ...children) {
+  for (const child of children) {
+    if (child) parent.appendChild(child);
+  }
+  return parent;
+}
+
+/** Remove all children of a node. */
+export function clear(node) {
+  while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+/** The mockup's two-part hero heading: "<title> <em>italic</em>", plus a sub line. */
+export function hero(title, italic, sub) {
+  const wrap = el('div', 'hero');
+  const left = el('div');
+  const h1 = el('h1');
+  h1.appendChild(document.createTextNode(`${title} `));
+  h1.appendChild(el('em', null, italic));
+  left.appendChild(h1);
+  if (sub) left.appendChild(el('p', 'sub', sub));
+  wrap.appendChild(left);
+  return wrap;
+}
+
+/** The mockup's centred empty-state block. */
+export function emptyState(title, line, extra) {
+  const wrap = el('div', 'empty-state');
+  wrap.appendChild(el('h3', null, title));
+  wrap.appendChild(el('p', null, line));
+  if (extra) wrap.appendChild(extra);
+  return wrap;
+}
+
+const DOT_FOR_TAG = {
+  't-live': 'd-ok', 't-run': 'd-ok', 't-warn': 'd-warn', 't-bad': 'd-bad',
+};
+
+/** A status pill: [class, label] -> <span class="tag t-…"><i class="dot …"/>label</span> */
+export function tag([cls, label]) {
+  const t = el('span', `tag ${cls}`);
+  t.appendChild(el('i', `dot ${DOT_FOR_TAG[cls] || 'd-idle'}`));
+  t.appendChild(document.createTextNode(label));
+  return t;
+}
+
+/** One row in an "attention" list: a dot, a title (+ optional small sub), and a right-aligned "when". */
+export function attentionRow({ dot, who, sub, when, onClick }) {
+  const row = el('button', 'row');
+  row.type = 'button';
+  row.appendChild(el('i', `dot ${dot}`));
+  const whoNode = el('div', 'who');
+  whoNode.appendChild(document.createTextNode(who));
+  if (sub) whoNode.appendChild(el('small', null, sub));
+  row.appendChild(whoNode);
+  row.appendChild(el('span', 'when', when || ''));
+  if (onClick) row.addEventListener('click', onClick);
+  return row;
+}
+
+const TICK_CLASS = { done: 'done', in_progress: 'doing', blocked: 'blocked' };
+
+/** A read-only mission row, as used on the Headquarters panel. */
+export function missionRow(mission) {
+  const row = el('div', `mission${mission.status === 'done' ? ' is-done' : ''}`);
+  const tickClass = TICK_CLASS[mission.status];
+  const tick = el('span', `tick${tickClass ? ` ${tickClass}` : ''}`, mission.status === 'done' ? '✓' : '');
+  row.appendChild(tick);
+
+  const body = el('div', 'body');
+  body.appendChild(document.createTextNode(mission.title));
+  const subtitle = mission.status === 'blocked' && mission.blocked_on
+    ? `Blocked: ${mission.blocked_on}`
+    : (mission.detail || '');
+  if (subtitle) body.appendChild(el('small', null, subtitle));
+  row.appendChild(body);
+
+  return row;
+}
