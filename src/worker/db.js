@@ -801,6 +801,17 @@ const issuedChildrenCentsSql = (table = 'invoices') =>
   `(SELECT COALESCE(SUM(ch.total_cents), 0) FROM invoices ch
      WHERE ch.parent_id = ${table}.id AND ch.number IS NOT NULL AND ch.status != 'void')`;
 
+/** The same, but counting a child that exists and is not void even if it has
+ *  not been issued yet. Only `createPartInvoice` uses it, and it must: a
+ *  draft part 2 is invisible to the figure above (correctly — nobody has been
+ *  sent it), so drafting from that figure twice would hand the client the
+ *  same €1300.00 balance on two invoices, and issuing both would bill €4300.00
+ *  on a €3000.00 project. What may still be drafted is the remainder after
+ *  every child that already exists. */
+const childrenInFlightCentsSql = (table = 'invoices') =>
+  `(SELECT COALESCE(SUM(ch.total_cents), 0) FROM invoices ch
+     WHERE ch.parent_id = ${table}.id AND ch.status != 'void')`;
+
 /** The part of a prepayment's project that has not been asked for on any
  *  invoice yet — €1300.00 (part 2) on 5.R.A.L.01, and 0 the moment part 2 is
  *  issued. Reported on its own; never counted as outstanding or overdue. */
@@ -923,23 +934,35 @@ export async function getInvoice(db, id) {
   };
 }
 
-/** A mutation returns its row through `UPDATE ... RETURNING`, where SQLite
- *  allows no subquery, so the two derived figures are fetched by one extra
- *  bound SELECT rather than left off some responses and not others. */
+/** ONE shape for an invoice, whether it was read or just written.
+ *
+ *  A mutation returns its row through `UPDATE ... RETURNING`, where SQLite
+ *  allows no subquery, so the derived figures cannot ride along with it. They
+ *  are fetched by one extra bound SELECT — the same expressions
+ *  INVOICE_READ_COLUMNS uses — and the row then goes through
+ *  `withComputedStatus` exactly as a read does. Anything less and a screen
+ *  that re-renders from a mutation response gets a row with no
+ *  `computed_status`, no `overdue` and no `not_yet_requested_cents`, which
+ *  silently changes the next time it refetches. */
 async function withBalance(db, row) {
   if (!row) return row;
-  const paid = await db.prepare(
-    'SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM payments WHERE invoice_id = ?',
+  const derived = await db.prepare(
+    `SELECT ${paidCentsSql()} AS paid_cents, ${requestedCentsSql()} AS requested_cents,
+            ${dueCentsSql()} AS due_cents, total_cents - ${paidCentsSql()} AS balance_cents,
+            ${notYetRequestedCentsSql()} AS not_yet_requested_cents
+     FROM invoices WHERE id = ?`,
   ).bind(row.id).first();
-  const paidCents = Number(paid?.cents ?? 0);
-  const requestedCents = row.request_cents ?? row.total_cents;
-  return {
+
+  const paidCents = Number(derived?.paid_cents ?? 0);
+  const requestedCents = Number(derived?.requested_cents ?? row.request_cents ?? row.total_cents);
+  return withComputedStatus({
     ...row,
     paid_cents: paidCents,
     requested_cents: requestedCents,
-    due_cents: requestedCents - paidCents,
-    balance_cents: row.total_cents - paidCents,
-  };
+    due_cents: Number(derived?.due_cents ?? (requestedCents - paidCents)),
+    balance_cents: Number(derived?.balance_cents ?? (row.total_cents - paidCents)),
+    not_yet_requested_cents: Number(derived?.not_yet_requested_cents ?? 0),
+  }, todayDate());
 }
 
 /** 'invoice' (asks for the whole total) or 'prepayment' (asks for part of a
@@ -1137,25 +1160,33 @@ function invoiceTotals(amountsCents, vatTreatment) {
   return { subtotal_cents: subtotalCents, vat_cents: vatCents, total_cents: totalCents };
 }
 
+/** ONE name for the quantity: `quantity`, as the column and every read call
+ *  it, and as every refusal names it (`lines[0].quantity`). A form that keys
+ *  its highlighting off `error.field` needs one string per control, not two.
+ *  `qty` is still accepted as an input alias so a caller written against the
+ *  older shape keeps working, but nothing answers in it. */
 function assertInvoiceLine(line, index) {
   const description = requireString(line?.description, `lines[${index}].description`);
-  if (typeof line.qty !== 'number' || !Number.isFinite(line.qty) || line.qty <= 0) {
-    throw new ValidationError(`lines[${index}].qty must be a positive number`, `lines[${index}].qty`);
+  const field = `lines[${index}].quantity`;
+  const quantity = line.quantity === undefined ? line.qty : line.quantity;
+
+  if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0) {
+    throw new ValidationError(`${field} must be a positive number`, field);
   }
-  if (line.qty > QTY_MAX) {
-    throw new ValidationError(`lines[${index}].qty must be at most ${QTY_MAX}`, `lines[${index}].qty`);
+  if (quantity > QTY_MAX) {
+    throw new ValidationError(`${field} must be at most ${QTY_MAX}`, field);
   }
   assertCents(line.unit_cents, `lines[${index}].unit_cents`);
   // Checked even for a no-charge line: the quantity is still stored and still
   // printed, so an unrepresentable one is refused rather than quietly kept.
-  quantityDecimals(line.qty, index);
+  quantityDecimals(quantity, index);
 
   const noCharge = line.no_charge ? 1 : 0;
   // A no-charge line prints "NO CHARGE" rather than €0,00 — it still costs
   // the client nothing, so it never contributes to the subtotal.
-  const amountCents = noCharge ? 0 : lineAmountCents(line.qty, line.unit_cents, index);
+  const amountCents = noCharge ? 0 : lineAmountCents(quantity, line.unit_cents, index);
 
-  return { description, qty: line.qty, unit_cents: line.unit_cents, amount_cents: amountCents, no_charge: noCharge };
+  return { description, quantity, unit_cents: line.unit_cents, amount_cents: amountCents, no_charge: noCharge };
 }
 
 /** Drafts only. Replaces every line and recomputes subtotal/vat/total in
@@ -1178,7 +1209,7 @@ export async function setInvoiceLines(db, id, lines = []) {
     await db.prepare(
       `INSERT INTO invoice_lines (invoice_id, description, quantity, unit_cents, amount_cents, no_charge, position)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, line.description, line.qty, line.unit_cents, line.amount_cents, line.no_charge, i).run();
+    ).bind(id, line.description, line.quantity, line.unit_cents, line.amount_cents, line.no_charge, i).run();
   }
 
   const totals = invoiceTotals(clean.map((l) => l.amount_cents), current.vat_treatment);
@@ -1189,6 +1220,9 @@ export async function setInvoiceLines(db, id, lines = []) {
      WHERE id = ? RETURNING ${INVOICE_COLUMNS}`,
   ).bind(totals.subtotal_cents, totals.vat_cents, totals.total_cents, at, id).first();
 
+  // The lines echoed here are the ones just written, in the shape every read
+  // gives them — `quantity`, not `qty` — so a caller never has to know which
+  // call produced the row it is holding.
   return {
     ...await withBalance(db, updated),
     lines: clean.map((l, i) => ({ ...l, invoice_id: id, position: i })),
@@ -1356,11 +1390,28 @@ export async function recordPayment(db, invoiceId, input = {}) {
   }
 
   const at = nowIso();
+
+  // The check above is for the message; THIS is the guard. Read-then-insert
+  // is three statements with nothing holding the balance still between them:
+  // a double-clicked "record payment" has both reads see the same balance,
+  // both pass, and the invoice ends up overpaid with a negative due_cents.
+  // So the condition is part of the insert, the same way issueInvoice puts
+  // `WHERE number IS NULL` inside its one allocating UPDATE. No row inserted
+  // means someone else got there first.
   const payment = await db.prepare(
     `INSERT INTO payments (invoice_id, amount_cents, paid_on, label, method, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)
+     SELECT ?, ?, ?, ?, ?, ?
+     WHERE (SELECT COALESCE(SUM(p.amount_cents), 0) FROM payments p WHERE p.invoice_id = ?) + ?
+           <= (SELECT COALESCE(request_cents, total_cents) FROM invoices WHERE id = ?)
      RETURNING ${PAYMENT_COLUMNS}`,
-  ).bind(invoiceId, amountCents, paidOn, label, method, at).first();
+  ).bind(invoiceId, amountCents, paidOn, label, method, at, invoiceId, amountCents, invoiceId).first();
+
+  if (!payment) {
+    throw new ValidationError(
+      'this payment would take the invoice past what it asked for — reload and try again',
+      'amount_cents',
+    );
+  }
 
   await db.prepare(
     `UPDATE invoices
@@ -1455,6 +1506,7 @@ export async function createPartInvoice(db, parentId) {
   const parent = await db.prepare(
     `SELECT ${INVOICE_COLUMNS}, ${requestedCentsSql()} AS requested_cents,
             ${issuedChildrenCentsSql()} AS children_cents,
+            ${childrenInFlightCentsSql()} AS in_flight_cents,
             ${notYetRequestedCentsSql()} AS not_yet_requested_cents
      FROM invoices WHERE id = ?`,
   ).bind(parentId).first();
@@ -1466,13 +1518,28 @@ export async function createPartInvoice(db, parentId) {
     throw new ValidationError('only a prepayment invoice has a part left to invoice', 'kind');
   }
 
-  const remaining = Number(parent.not_yet_requested_cents ?? 0);
-  if (remaining <= 0) throw new ValidationError('nothing is left to invoice on this project', 'request_cents');
-
-  const { results: siblings } = await db.prepare(
-    'SELECT id FROM invoices WHERE parent_id = ?',
+  // Every child that exists, oldest first — drafts included. The reported
+  // figure ignores drafts (nobody has been sent one); what may be DRAFTED may
+  // not, or the same balance is handed out twice.
+  const { results: rows } = await db.prepare(
+    "SELECT id, number, status FROM invoices WHERE parent_id = ? AND status != 'void' ORDER BY id ASC",
   ).bind(parentId).all();
-  const part = (siblings ?? []).length + 2;
+  const siblings = rows ?? [];
+  const part = siblings.length + 2;
+
+  const open = siblings.find((child) => child.number === null);
+  if (open) {
+    throw new ValidationError(
+      `part ${siblings.indexOf(open) + 2} already exists (draft #${open.id})`,
+      'parent_id',
+    );
+  }
+
+  const remaining = Math.max(
+    Number(parent.total_cents) - Number(parent.requested_cents) - Number(parent.in_flight_cents ?? 0),
+    0,
+  );
+  if (remaining <= 0) throw new ValidationError('nothing is left to invoice on this project', 'request_cents');
 
   const subject = parent.subject || 'Project';
   const at = nowIso();
@@ -1500,7 +1567,7 @@ export async function createPartInvoice(db, parentId) {
   ).first();
 
   await setInvoiceLines(db, draft.id, [
-    { description: `Balance of ${subject}`, qty: 1, unit_cents: remaining },
+    { description: `Balance of ${subject}`, quantity: 1, unit_cents: remaining },
   ]);
 
   return getInvoice(db, draft.id);

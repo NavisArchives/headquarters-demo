@@ -282,11 +282,11 @@ describe('updateInvoice — VAT follows the treatment', () => {
 });
 
 describe('setInvoiceLines — the money rule', () => {
-  it('qty 3 x 1250 and qty 2.5 x 999 give amount_cents 3750 and 2498, and every cents figure bound is an integer', async () => {
+  it('quantity 3 x 1250 and 2.5 x 999 give amount_cents 3750 and 2498, and every cents figure bound is an integer', async () => {
     const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'standard' }, changes: 1 });
     const result = await setInvoiceLines(db, 5, [
-      { description: 'Three units', qty: 3, unit_cents: 1250 },
-      { description: 'Half unit', qty: 2.5, unit_cents: 999 },
+      { description: 'Three units', quantity: 3, unit_cents: 1250 },
+      { description: 'Half unit', quantity: 2.5, unit_cents: 999 },
     ]);
 
     expect(result.lines[0].amount_cents).toBe(3750);
@@ -317,10 +317,10 @@ describe('setInvoiceLines — the money rule', () => {
     expect(totals.args).toContain(3750 + 2498); // subtotal_cents = sum of the two line amounts
   });
 
-  it('a no_charge line contributes 0 to the subtotal regardless of qty/unit', async () => {
+  it('a no_charge line contributes 0 to the subtotal regardless of quantity/unit', async () => {
     const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'reverse_charge' } });
     const result = await setInvoiceLines(db, 5, [
-      { description: 'Spark Ads / Advertising rights', qty: 1, unit_cents: 50000, no_charge: true },
+      { description: 'Spark Ads / Advertising rights', quantity: 1, unit_cents: 50000, no_charge: true },
     ]);
     expect(result.lines[0].amount_cents).toBe(0);
     expect(result.lines[0].no_charge).toBe(1);
@@ -333,7 +333,7 @@ describe('setInvoiceLines — the money rule', () => {
     const db = fakeDb({
       first: invoiceRow({ number: null, vat_treatment: 'standard', subtotal_cents: 10000, vat_cents: 2100, total_cents: 12100 }),
     });
-    const result = await setInvoiceLines(db, 5, [{ description: 'Work', qty: 1, unit_cents: 10000 }]);
+    const result = await setInvoiceLines(db, 5, [{ description: 'Work', quantity: 1, unit_cents: 10000 }]);
     expect(result.subtotal_cents).toBe(10000);
     expect(result.vat_cents).toBe(2100);
     expect(result.total_cents).toBe(12100);
@@ -343,7 +343,7 @@ describe('setInvoiceLines — the money rule', () => {
   });
 
   /**
-   * Policy: half-up on the EXACT DECIMAL value of qty x unit_cents, never on
+   * Policy: half-up on the EXACT DECIMAL value of quantity x unit_cents, never on
    * the binary float. `Math.round(0.29 * 50)` is 14 because 0.29 * 50 is
    * 14.499999999999998 in IEEE-754; the exact decimal is 14.5, which rounds
    * up to 15. These five cases pin the policy down: two float traps, one true
@@ -357,7 +357,7 @@ describe('setInvoiceLines — the money rule', () => {
     ['2.5 x 999 -> 2498 (a true tie at 2497.5: half-UP)', 2.5, 999, 2498],
   ])('rounds %s', async (_label, qty, unitCents, expected) => {
     const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'exempt_small' } });
-    const result = await setInvoiceLines(db, 5, [{ description: 'Line', qty, unit_cents: unitCents }]);
+    const result = await setInvoiceLines(db, 5, [{ description: 'Line', quantity: qty, unit_cents: unitCents }]);
     expect(result.lines[0].amount_cents).toBe(expected);
     expect(Number.isInteger(result.lines[0].amount_cents)).toBe(true);
 
@@ -367,51 +367,76 @@ describe('setInvoiceLines — the money rule', () => {
     expect(totals.args).toContain(expected); // subtotal follows the same exact value
   });
 
+  /** One name for it: `quantity`, as the column, the reads and every refusal
+   *  have it. `qty` is still read as an input alias so a caller written
+   *  against the older shape keeps working, but nothing answers in it. */
+  it('answers in `quantity`, and still accepts `qty` on the way in', async () => {
+    const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'exempt_small' } });
+    const result = await setInvoiceLines(db, 5, [{ description: 'Legacy', qty: 2, unit_cents: 1000 }]);
+    expect(result.lines[0].quantity).toBe(2);
+    expect(result.lines[0]).not.toHaveProperty('qty');
+    expect(result.lines[0].amount_cents).toBe(2000);
+  });
+
+  it('names every quantity refusal lines[i].quantity, whichever spelling was sent', async () => {
+    const db = () => fakeDb({ first: { id: 5, number: null, vat_treatment: 'standard' } });
+    for (const line of [
+      { description: 'x', qty: 0 },
+      { description: 'x', quantity: 0 },
+      { description: 'x', quantity: -1 },
+      { description: 'x', quantity: 'two' },
+      { description: 'x' },
+    ]) {
+      await expect(setInvoiceLines(db(), 5, [{ unit_cents: 100, ...line }]))
+        .rejects.toMatchObject({ field: 'lines[0].quantity' });
+    }
+  });
+
   it('refuses a quantity finer than four decimal places rather than silently rounding it', async () => {
     const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'standard' } });
     // The field names the line, like every other per-line refusal, so the
     // form can highlight the row that is wrong (review finding O-2).
-    await expect(setInvoiceLines(db, 5, [{ description: 'x', qty: 1.23456, unit_cents: 100 }]))
+    await expect(setInvoiceLines(db, 5, [{ description: 'x', quantity: 1.23456, unit_cents: 100 }]))
       .rejects.toMatchObject({ field: 'lines[0].quantity' });
     expect(db.calls.some((c) => c.sql.includes('INSERT INTO invoice_lines'))).toBe(false);
   });
 
   it('accepts exactly four decimal places', async () => {
     const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'exempt_small' } });
-    const result = await setInvoiceLines(db, 5, [{ description: 'x', qty: 1.0625, unit_cents: 1600 }]);
+    const result = await setInvoiceLines(db, 5, [{ description: 'x', quantity: 1.0625, unit_cents: 1600 }]);
     expect(result.lines[0].amount_cents).toBe(1700); // 1.0625 x 1600 is exactly 1700
   });
 
   it('applies 21% VAT half-up on the exact value, not on a float', async () => {
     // subtotal 9995 x 21 / 100 is exactly 2098.95 -> 2099.
     const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'standard' } });
-    await setInvoiceLines(db, 5, [{ description: 'x', qty: 1, unit_cents: 9995 }]);
+    await setInvoiceLines(db, 5, [{ description: 'x', quantity: 1, unit_cents: 9995 }]);
     const totals = db.calls.find((c) => c.sql.includes('subtotal_cents = ?'));
     expect(totals.args.slice(0, 3)).toEqual([9995, 2099, 12094]);
   });
 
   it('rejects a quantity above the ceiling and a unit price above €100M', async () => {
     const db = () => fakeDb({ first: { id: 5, number: null, vat_treatment: 'standard' } });
-    await expect(setInvoiceLines(db(), 5, [{ description: 'x', qty: 1_000_001, unit_cents: 100 }]))
-      .rejects.toMatchObject({ field: 'lines[0].qty' });
-    await expect(setInvoiceLines(db(), 5, [{ description: 'x', qty: 1, unit_cents: 10_000_000_001 }]))
+    await expect(setInvoiceLines(db(), 5, [{ description: 'x', quantity: 1_000_001, unit_cents: 100 }]))
+      .rejects.toMatchObject({ field: 'lines[0].quantity' });
+    await expect(setInvoiceLines(db(), 5, [{ description: 'x', quantity: 1, unit_cents: 10_000_000_001 }]))
       .rejects.toMatchObject({ field: 'lines[0].unit_cents' });
-    await expect(setInvoiceLines(db(), 5, [{ description: 'x', qty: 1, unit_cents: -1 }]))
+    await expect(setInvoiceLines(db(), 5, [{ description: 'x', quantity: 1, unit_cents: -1 }]))
       .rejects.toMatchObject({ field: 'lines[0].unit_cents' });
     // 1000 x €100M would be €100bn: inside neither bound, refused as an amount.
-    await expect(setInvoiceLines(db(), 5, [{ description: 'x', qty: 1000, unit_cents: 10_000_000_000 }]))
+    await expect(setInvoiceLines(db(), 5, [{ description: 'x', quantity: 1000, unit_cents: 10_000_000_000 }]))
       .rejects.toMatchObject({ field: 'lines[0].amount_cents' });
   });
 
   it('rejects a non-integer unit_cents before touching the database', async () => {
     const db = fakeDb({ first: { id: 5, number: null, vat_treatment: 'standard' } });
-    await expect(setInvoiceLines(db, 5, [{ description: 'x', qty: 1, unit_cents: 12.5 }]))
+    await expect(setInvoiceLines(db, 5, [{ description: 'x', quantity: 1, unit_cents: 12.5 }]))
       .rejects.toBeInstanceOf(ValidationError);
   });
 
   it('refuses to set lines on an already-issued invoice', async () => {
     const db = fakeDb({ first: { id: 5, number: '1.R.SC.26', vat_treatment: 'standard' } });
-    await expect(setInvoiceLines(db, 5, [{ description: 'x', qty: 1, unit_cents: 100 }]))
+    await expect(setInvoiceLines(db, 5, [{ description: 'x', quantity: 1, unit_cents: 100 }]))
       .rejects.toMatchObject({ field: 'status' });
     expect(db.calls).toHaveLength(1);
   });
@@ -992,8 +1017,50 @@ describe('recordPayment', () => {
     expect(insert.args).toEqual([
       5, 170000, '2026-07-09', "Prepayment website (50%) €1,300 + Digital marketing €400", null,
       expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      // ... and again for the guard the insert carries: invoice, amount, invoice.
+      5, 170000, 5,
     ]);
     expect(insert.sql).not.toContain('170000');
+  });
+
+  /** The read-then-insert in between is not a lock: two double-clicked
+   *  requests both read the same balance and both pass the check. The
+   *  condition therefore rides inside the INSERT, as it does in
+   *  issueInvoice — no row inserted means someone got there first. */
+  it('carries its own guard: the insert refuses to take the invoice past what it asked for', async () => {
+    const db = fakeDb({ first: issued() });
+    await recordPayment(db, 5, { amount_cents: 170000, paid_on: '2026-07-09' });
+
+    const insert = db.calls.find((c) => c.sql.includes('INSERT INTO payments'));
+    expect(insert.sql).toMatch(/SELECT \?, \?, \?, \?, \?, \?/);
+    expect(insert.sql).toMatch(/WHERE \(SELECT COALESCE\(SUM\(p\.amount_cents\), 0\) FROM payments p WHERE p\.invoice_id = \?\) \+ \?/);
+    expect(insert.sql).toMatch(/<= \(SELECT COALESCE\(request_cents, total_cents\) FROM invoices WHERE id = \?\)/);
+  });
+
+  it('refuses with the field when the guarded insert takes no row', async () => {
+    // The precheck passes (the read says 170000 is due) and the insert still
+    // writes nothing: another payment landed in between.
+    const calls = [];
+    const responses = [issued(), null];
+    const db = {
+      calls,
+      prepare(sql) {
+        const record = { sql, args: [] };
+        calls.push(record);
+        const index = calls.length - 1;
+        const stmt = {
+          bind(...args) { record.args = args; return stmt; },
+          async all() { return { results: [] }; },
+          async first() { return responses[index] ?? null; },
+          async run() { return { success: true, meta: { changes: 0 } }; },
+        };
+        return stmt;
+      },
+    };
+    await expect(recordPayment(db, 5, { amount_cents: 170000 }))
+      .rejects.toMatchObject({ field: 'amount_cents' });
+    // Nothing was written, so paid_on is never recomputed.
+    expect(calls.some((c) => c.sql.includes('SET paid_on'))).toBe(false);
   });
 
   it('refuses an amount above what the invoice asked for, naming the field', async () => {
@@ -1171,9 +1238,30 @@ describe('createPartInvoice — part 2 of a prepayment', () => {
   });
 
   it('refuses when nothing is left to invoice', async () => {
-    const db = fakeDb({ first: parent({ not_yet_requested_cents: 0 }), all: [] });
+    const db = fakeDb({ first: parent({ requested_cents: 300000, in_flight_cents: 0 }), all: [] });
     await expect(createPartInvoice(db, 1)).rejects.toMatchObject({ field: 'request_cents' });
     expect(db.calls.some((c) => c.sql.includes('INSERT INTO invoices'))).toBe(false);
+  });
+
+  /** H-1: the reported figure ignores drafts (nobody has been sent one), so
+   *  drafting from it twice handed out the same €1300.00 balance twice and
+   *  issuing both billed €4300.00 on a €3000.00 project. */
+  it('refuses a second draft while one is already open, naming it', async () => {
+    const db = fakeDb({ first: parent(), all: [{ id: 7, number: null, status: 'draft' }] });
+    await expect(createPartInvoice(db, 1)).rejects.toMatchObject({
+      field: 'parent_id',
+      message: 'part 2 already exists (draft #7)',
+    });
+    expect(db.calls.some((c) => c.sql.includes('INSERT INTO invoices'))).toBe(false);
+  });
+
+  it('subtracts every child that exists, issued or not, from what may still be drafted', async () => {
+    const db = fakeDb({ first: parent({ in_flight_cents: 130000 }), all: [{ id: 7, number: '6.R.A.L.02', status: 'issued' }] });
+    await expect(createPartInvoice(db, 1)).rejects.toMatchObject({ field: 'request_cents' });
+
+    const read = db.calls[0];
+    expect(read.sql).toContain('AS in_flight_cents');
+    expect(read.sql).toMatch(/WHERE ch\.parent_id = invoices\.id AND ch\.status != 'void'\)\s+AS in_flight_cents/);
   });
 
   it('refuses an ordinary invoice, a draft and a void one', async () => {

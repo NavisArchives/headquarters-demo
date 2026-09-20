@@ -83,10 +83,14 @@ export async function handleFinance(request, env, url, projects) {
     }
     if (client && method === 'PATCH') return result('client', await db.updateClient(env.DB, Number(client[1]), check(await body(request))));
     if (project && method === 'GET') {
+      // The path carries a percent-encoded slug; the registry holds the real
+      // one. A malformed encoding is not a project either.
+      let slug;
+      try { slug = decodeURIComponent(project[1]); } catch { return json({ error: 'No such project' }, 404); }
       // An unknown slug is not a project, so there is nothing to answer with
       // — the same 404 /api/projects/<slug>/meta gives.
-      if (!known(project[1])) return json({ error: 'No such project' }, 404);
-      const money = await db.financeProject(env.DB, project[1]);
+      if (!known(slug)) return json({ error: 'No such project' }, 404);
+      const money = await db.financeProject(env.DB, slug);
       return json({ ...money, invoices: money.invoices.map(decorate) });
     }
     if (path === '/api/finance/invoices') {

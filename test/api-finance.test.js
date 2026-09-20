@@ -194,7 +194,7 @@ describe('400s name the field', () => {
   it('a line whose quantity is too precise, naming the line', async () => {
     const db = fakeDb([{ match: /SELECT id, number, vat_treatment/, first: { id: 5, number: null, vat_treatment: 'standard' } }]);
     const res = await json(await call('PUT', '/api/finance/invoices/5/lines', {
-      db, body: { lines: [{ description: 'x', qty: 1.23456, unit_cents: 100 }] },
+      db, body: { lines: [{ description: 'x', quantity: 1.23456, unit_cents: 100 }] },
     }));
     expect(res.status).toBe(400);
     expect(res.body.field).toBe('lines[0].quantity');
@@ -276,6 +276,18 @@ describe('payments', () => {
   it('refuses more than the invoice asked for, with the field', async () => {
     const db = fakeDb([{ match: /SELECT id, number, status, kind, total_cents/, first: balanceRow() }]);
     const res = await json(await call('POST', '/api/finance/invoices/5/payments', { db, body: { amount_cents: 300000 } }));
+    expect(res.status).toBe(400);
+    expect(res.body.field).toBe('amount_cents');
+  });
+
+  /** M-2: the guard lives in the INSERT, so a racing second request writes
+   *  nothing and must still be told why. */
+  it('is a 400 naming amount_cents when the guarded insert writes nothing', async () => {
+    const db = fakeDb([
+      { match: /SELECT id, number, status, kind, total_cents/, first: balanceRow() },
+      { match: /INSERT INTO payments/, first: null },
+    ]);
+    const res = await json(await call('POST', '/api/finance/invoices/5/payments', { db, body: { amount_cents: 170000 } }));
     expect(res.status).toBe(400);
     expect(res.body.field).toBe('amount_cents');
   });
@@ -393,6 +405,19 @@ describe('part 2', () => {
     const res = await json(await call('POST', '/api/finance/invoices/999/part', { db: fakeDb(), body: {} }));
     expect(res.status).toBe(404);
   });
+
+  /** H-1: a second call while a part draft is open is a 400 that names the
+   *  draft, not a second invoice for the same money. */
+  it('is a 400 naming parent_id when a part draft is already open', async () => {
+    const db = fakeDb([
+      { match: /AS in_flight_cents/, first: { ...invoiceRow(), requested_cents: 170000, in_flight_cents: 130000 } },
+      { match: /WHERE parent_id = \? AND status/, all: [{ id: 7, number: null, status: 'draft' }] },
+    ]);
+    const res = await json(await call('POST', '/api/finance/invoices/5/part', { db, body: {} }));
+    expect(res.status).toBe(400);
+    expect(res.body.field).toBe('parent_id');
+    expect(res.body.error).toContain('draft #7');
+  });
 });
 
 /**
@@ -438,6 +463,22 @@ describe('projects', () => {
     expect(res.body.client.name).toBe('Aubin chirurgie plastique SRL');
     // The slug is bound, never spliced into the SQL.
     expect(db.calls[0].args).toContain('marc-aubin');
+  });
+
+  it('decodes the slug before looking it up', async () => {
+    const db = fakeDb([
+      { match: /FROM clients WHERE slug = \?/, first: { id: 1, name: 'Aubin', slug: 'marc-aubin' } },
+      { match: /FROM invoices WHERE slug = \?/, all: [] },
+      { match: /AS invoiced_cents/, first: { invoiced_cents: 0, paid_cents: 0, owed_now_cents: 0, not_yet_requested_cents: 0 } },
+    ]);
+    const res = await json(await callWithRegistry('GET', '/api/finance/projects/marc%2Daubin', { db }));
+    expect(res.status).toBe(200);
+    expect(db.calls[0].args).toContain('marc-aubin');
+  });
+
+  it('is a 404 for a malformed encoding rather than a 500', async () => {
+    const res = await json(await callWithRegistry('GET', '/api/finance/projects/%E0%A4%A'));
+    expect(res.status).toBe(404);
   });
 
   it('is a 404 for a slug the registry does not have', async () => {

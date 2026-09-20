@@ -53,7 +53,7 @@ try {
 
   // Changing vat_treatment must recompute vat/total from the stored lines (fixed in 7904dec).
   const rc = await db.createInvoice(database, { client_id: nlClient.id, subject: 'VAT recompute' }); // defaults to reverse_charge
-  await db.setInvoiceLines(database, rc.id, [{ description: 'Campaign', qty: 1, unit_cents: 250000 }]);
+  await db.setInvoiceLines(database, rc.id, [{ description: 'Campaign', quantity: 1, unit_cents: 250000 }]);
   const money = async (id) => { const r = await db.getInvoice(database, id); return [r.subtotal_cents, r.vat_cents, r.total_cents]; };
   assert.deepEqual(await money(rc.id), [250000, 0, 250000]);
   await db.updateInvoice(database, rc.id, { vat_treatment: 'standard' });
@@ -65,10 +65,10 @@ try {
   // Invoice lifecycle end to end.
   const client = await db.createClient(database, { name: 'Smoke test client', initials: 'TEST', country: 'BE', vat_number: 'BE1234567890' });
   const invoice = await db.createInvoice(database, { client_id: client.id, vat_treatment: 'standard', subject: 'Test' });
-  await db.setInvoiceLines(database, invoice.id, [{ description: 'Service', qty: 2, unit_cents: 10000 }, { description: 'Included', qty: 1, unit_cents: 5000, no_charge: true }]);
+  await db.setInvoiceLines(database, invoice.id, [{ description: 'Service', quantity: 2, unit_cents: 10000 }, { description: 'Included', quantity: 1, unit_cents: 5000, no_charge: true }]);
   let detail = await db.getInvoice(database, invoice.id);
   assert.equal(detail.total_cents, 24200); assert.equal(detail.lines.length, 2);
-  await assert.rejects(db.setInvoiceLines(database, invoice.id, [{ description: '', qty: 1, unit_cents: 5 }]));
+  await assert.rejects(db.setInvoiceLines(database, invoice.id, [{ description: '', quantity: 1, unit_cents: 5 }]));
   assert.equal((await db.getInvoice(database, invoice.id)).lines.length, 2);
   const issued = await db.issueInvoice(database, invoice.id, '2026-09-20');
   assert.equal(issued.number, '1.R.TEST.01'); // <seq>.R.<initials>.<that client's NN>
