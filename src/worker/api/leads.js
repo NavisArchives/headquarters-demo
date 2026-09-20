@@ -4,6 +4,7 @@ import {
 } from '../db.js';
 import { DEFAULT_PROFILE, compose } from '../../shared/outreach.js';
 import { buildDesignedEmail } from '../../shared/email-template.js';
+import { runImport } from '../import-leads.js';
 
 const COLLECTION = '/api/leads';
 const PROFILE_PATH = '/api/settings/profile';
@@ -187,9 +188,10 @@ async function handleCompose(env, uid, url) {
   const storedProfile = await getSetting(env.DB, 'profile');
   const profile = storedProfile ?? DEFAULT_PROFILE;
   const savedDraft = lang ? await getDraft(env.DB, uid, lang) : null;
+  const mappedDraft = savedDraft ? { ...savedDraft, toName: savedDraft.to_name } : null;
 
   const row = buildComposeRow(lead);
-  const composed = compose(row, { lang, mode, profile, draft: savedDraft ?? undefined });
+  const composed = compose(row, { lang, mode, profile, draft: mappedDraft ?? undefined });
 
   const token = randomToken();
   if (env.OPENS) {
@@ -204,21 +206,12 @@ async function handleCompose(env, uid, url) {
 }
 
 /** `runImport` lives in src/worker/import-leads.js, written by another agent
- *  in parallel with this task. Imported dynamically rather than at module
- *  load so this route degrades to a 501 stub instead of a broken build if
- *  that module is ever absent — remove the try/catch once its presence is
- *  no longer in question. Its own ImportError (a bad dataset or row) is a
+ *  in parallel with this task. Its own ImportError (a bad dataset or row) is a
  *  client mistake, so it maps to 400 like ValidationError does, not 500. */
 async function handleImport(env, request) {
-  let mod;
-  try {
-    mod = await import('../import-leads.js');
-  } catch {
-    return json({ error: 'import not yet implemented' }, 501);
-  }
   const body = await readJsonObject(request);
   try {
-    return json(await mod.runImport(env.DB, body.datasets));
+    return json(await runImport(env.DB, body.datasets));
   } catch (error) {
     if (error?.name === 'ImportError') return badRequest(error);
     throw error;

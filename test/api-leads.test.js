@@ -324,6 +324,32 @@ describe('GET /api/leads/<uid>/compose', () => {
     expect([...kv.store.keys()].some((k) => k.startsWith('token:'))).toBe(true);
   });
 
+  it('maps draft to_name to toName when composing with non-empty to_name', async () => {
+    const db = fakeDb([
+      { match: LEAD_SELECT, first: leadRow() },
+      { match: EVENTS_SELECT, all: [] },
+      { match: SETTINGS_SELECT, first: null },
+      {
+        match: DRAFT_SELECT,
+        first: (args) => (args[1] === 'EN'
+          ? { uid: leadRow().uid, lang: 'EN', subject: 'Hi', body: 'Hi, let me tell you about this opportunity.', to_name: 'Marieke', updated_at: 'x' }
+          : null),
+      },
+    ]);
+    const kv = fakeKv();
+    const res = await call(
+      'GET',
+      '/api/leads/ugc-brands-agencies/lingo/compose?lang=EN&mode=email',
+      undefined,
+      { DB: db, OPENS: kv },
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    // When a draft with to_name='Marieke' is provided, the greeting should be personalized to Marieke
+    // rather than falling back to the company name (Lingo)
+    expect(body.body).toContain('Hi Marieke');
+  });
+
   it('404s an unknown uid', async () => {
     const db = fakeDb([{ match: LEAD_SELECT, first: null }]);
     const res = await call('GET', '/api/leads/ugc-brands-agencies/nope/compose', undefined, { DB: db });

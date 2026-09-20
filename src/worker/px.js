@@ -20,6 +20,8 @@ export async function handlePixel(request, env, url) {
   const match = PATH.exec(url.pathname);
   if (!match) return null;
 
+  if (request.method !== 'GET' && request.method !== 'HEAD') return null;
+
   const kv = env.OPENS;
   if (kv) {
     try {
@@ -27,7 +29,20 @@ export async function handlePixel(request, env, url) {
       if (record?.uid) {
         const key = `opens:${record.uid}`;
         const hits = (await kv.get(key, 'json')) ?? [];
-        hits.push(new Date().toISOString());
+        const now = new Date().toISOString();
+        const nowMs = Date.parse(now);
+
+        // Only record if more than 5 seconds since the last hit
+        const lastMs = hits.length > 0 ? Date.parse(hits[hits.length - 1]) : 0;
+        if (nowMs - lastMs >= 5000) {
+          hits.push(now);
+        }
+
+        // Keep only the 200 most recent hits
+        if (hits.length > 200) {
+          hits.splice(0, hits.length - 200);
+        }
+
         await kv.put(key, JSON.stringify(hits));
       }
     } catch (error) {

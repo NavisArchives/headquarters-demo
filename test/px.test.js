@@ -16,9 +16,9 @@ function fakeKv(initial = {}) {
   };
 }
 
-function call(path, env, headers) {
+function call(path, env, headers, method = 'GET') {
   const url = new URL(`https://hq.example.com${path}`);
-  const request = new Request(url, { method: 'GET', headers });
+  const request = new Request(url, { method, headers });
   return handlePixel(request, env, url);
 }
 
@@ -71,14 +71,15 @@ describe('GET /px/<token>.gif', () => {
 
     const known = await call('/px/abc123.gif', { OPENS: kv });
     const knownBytes = Array.from(new Uint8Array(await known.arrayBuffer()));
+    const knownHeaders = [...known.headers].sort();
 
     const sizeAfterKnownHit = kv.store.size;
     const unknown = await call('/px/does-not-exist.gif', { OPENS: kv });
     const unknownBytes = Array.from(new Uint8Array(await unknown.arrayBuffer()));
+    const unknownHeaders = [...unknown.headers].sort();
 
     expect(unknown.status).toBe(known.status);
-    expect(unknown.headers.get('Content-Type')).toBe(known.headers.get('Content-Type'));
-    expect(unknown.headers.get('Cache-Control')).toBe(known.headers.get('Cache-Control'));
+    expect(unknownHeaders).toEqual(knownHeaders);
     expect(unknownBytes).toEqual(knownBytes);
     expect(kv.store.size).toBe(sizeAfterKnownHit); // no new key written for the unknown token
   });
@@ -102,5 +103,61 @@ describe('GET /px/<token>.gif', () => {
 
     const res = await handlePixel(request, {}, url);
     expect(res.status).toBe(200);
+  });
+
+  it('returns null for POST and records nothing', async () => {
+    const kv = fakeKv({
+      'token:abc123': JSON.stringify({ uid: 'ugc-brands-agencies/lingo', sentAt: '2026-09-20T00:00:00.000Z' }),
+    });
+    const sizeBeforePost = kv.store.size;
+    const res = await call('/px/abc123.gif', { OPENS: kv }, {}, 'POST');
+    expect(res).toBeNull();
+    expect(kv.store.size).toBe(sizeBeforePost);
+  });
+
+  it('keeps only the 200 most recent hits', async () => {
+    const kv = fakeKv({
+      'token:abc123': JSON.stringify({ uid: 'ugc-brands-agencies/lingo', sentAt: '2026-09-20T00:00:00.000Z' }),
+      // Pre-populate with 249 hits at least 5 seconds apart
+      'opens:ugc-brands-agencies/lingo': JSON.stringify(
+        Array.from({ length: 249 }, (_, i) => new Date(2026, 8, 20, 0, 0, i * 5).toISOString()),
+      ),
+    });
+
+    await call('/px/abc123.gif', { OPENS: kv });
+    const hits = JSON.parse(kv.store.get('opens:ugc-brands-agencies/lingo'));
+    expect(hits).toHaveLength(200);
+    // The oldest should be gone
+    expect(hits[0]).not.toBe(new Date(2026, 8, 20, 0, 0, 0).toISOString());
+  });
+
+  it('drops a hit that lands within 5 seconds of the previous one', async () => {
+    const kv = fakeKv({
+      'token:abc123': JSON.stringify({ uid: 'ugc-brands-agencies/lingo', sentAt: '2026-09-20T00:00:00.000Z' }),
+      'opens:ugc-brands-agencies/lingo': JSON.stringify(['2026-09-20T00:00:00.000Z']),
+    });
+
+    // Simulate two hits: one at t=0, one at t=2 seconds (within 5 second window)
+    const mockDate = new Date('2026-09-20T00:00:02.000Z');
+    const originalDateNow = Date.now;
+    global.Date.now = () => mockDate.getTime();
+    global.Date = class extends Date {
+      constructor(...args) {
+        if (args.length === 0) return mockDate;
+        return super(...args);
+      }
+
+      static now() {
+        return mockDate.getTime();
+      }
+    };
+
+    await call('/px/abc123.gif', { OPENS: kv });
+    const hits = JSON.parse(kv.store.get('opens:ugc-brands-agencies/lingo'));
+    expect(hits).toHaveLength(1); // The second hit should not be recorded
+
+    // Restore Date
+    global.Date.now = originalDateNow;
+    global.Date = Date;
   });
 });
