@@ -258,3 +258,9 @@
 @media (prefers-reduced-motion: reduce) {
   .rx-a, .rx-pill, .rx-chip { transition: none; }
 }
+
+/* ---------- the two columns under the reach block ----------
+   Each column packs its cards at the top. Without this a column with one
+   card stretches that card to the height of the other column, and the
+   Status card becomes a mostly-empty box taller than everything it holds. */
+.rx-columns > .grid { align-content: start; }

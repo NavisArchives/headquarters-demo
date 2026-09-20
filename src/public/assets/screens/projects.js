@@ -473,7 +473,7 @@ export async function renderProjectDetail(ctx, slug) {
   // The answer to "where can I reach it" comes before anything else.
   fragment.appendChild(reachBlock(project, navigate, store.merged));
 
-  const grid = el('div', 'grid g-2');
+  const grid = el('div', 'grid g-2 rx-columns');
   const left = el('div', 'grid');
 
   const statusCard = el('section', 'card');
