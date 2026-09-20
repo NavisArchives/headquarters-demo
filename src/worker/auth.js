@@ -200,7 +200,10 @@ button:hover{background:var(--green-deep)}
   ${error ? `<p class="err">${esc(error)}</p>` : ''}
   <form method="POST" action="/login">
     <label for="p">Password</label>
-    <input id="p" name="password" type="password" autocomplete="current-password" autofocus required>
+    <!-- A plain text field masked with CSS, not type="password": this gate has
+         no username, and Safari/iCloud Keychain otherwise insists on filling it
+         with a saved login for another localhost app. -->
+    <input id="p" name="password" type="text" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore style="-webkit-text-security:disc" autofocus required>
     <button type="submit">Sign in</button>
   </form>
 </main>
