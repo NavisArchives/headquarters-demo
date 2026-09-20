@@ -70,7 +70,7 @@ var HOOK = {
   FR: {
     programme: "Je suis tombé sur votre programme créateurs et je préfère me présenter directement plutôt que via une plateforme.",
     job: "J'ai vu que vous cherchiez un créateur UGC, et je voulais me présenter directement.",
-    blank: "[Une phrase sur eux en particulier — à reprendre de « Why they are on the list » dans le panneau.]"
+    blank: "[Une phrase sur eux en particulier — à reprendre de « Why they are on the list » dans le panneau.]"
   },
   NL: {
     programme: "Ik kwam jullie creator-programma tegen en stel me liever direct voor dan via een platform.",
@@ -113,20 +113,20 @@ var INTRO = {
   EN: "{{greeting}},\n\n" +
     "I spent the last two years travelling through Europe. I'm back in Europe now and eager to get back to working with brands — I've just updated my portfolio: {{portfolio}}\n",
   FR: "{{greeting}},\n\n" +
-    "J'ai passé les deux dernières années à voyager à travers l’Europe. Je suis de retour en Europe et j'ai très envie de retravailler avec des marques — je viens de mettre mon portfolio à jour : {{portfolio}}\n",
+    "J'ai passé les deux dernières années à voyager à travers l’Europe. Je suis de retour en Europe et j'ai très envie de retravailler avec des marques — je viens de mettre mon portfolio à jour : {{portfolio}}\n",
   NL: "{{greeting}},\n\n" +
     "Ik heb de afgelopen twee jaar door Europa gereisd. Ik ben terug in Europa en heb veel zin om weer met merken te werken — mijn portfolio is net bijgewerkt: {{portfolio}}\n"
 };
 
 var CLOSE = {
   EN: "I'd love to get in touch and see whether there are campaigns we could work on together. Could you tell me what your current UGC briefs and rates look like?\n\n" + SIGN.EN,
-  FR: "J'aimerais beaucoup échanger avec vous et voir s'il y a des campagnes sur lesquelles nous pourrions travailler ensemble. Pourriez-vous me dire à quoi ressemblent vos briefs UGC et vos tarifs actuels ?\n\n" + SIGN.FR,
+  FR: "J'aimerais beaucoup échanger avec vous et voir s'il y a des campagnes sur lesquelles nous pourrions travailler ensemble. Pourriez-vous me dire à quoi ressemblent vos briefs UGC et vos tarifs actuels ?\n\n" + SIGN.FR,
   NL: "Ik kom graag in contact om te kijken of er campagnes zijn waar we samen aan kunnen werken. Kun je me laten weten hoe jullie UGC-briefings en tarieven er nu uitzien?\n\n" + SIGN.NL
 };
 
 var CLOSE_AGENCY = {
   EN: "I'd love to be considered for your roster. What does your onboarding look like, and what rates do you typically work with?\n\n" + SIGN.EN,
-  FR: "Je serais ravi d'être considéré pour votre réseau de créateurs. Comment se passe votre onboarding, et avec quels tarifs travaillez-vous généralement ?\n\n" + SIGN.FR,
+  FR: "Je serais ravi d'être considéré pour votre réseau de créateurs. Comment se passe votre onboarding, et avec quels tarifs travaillez-vous généralement ?\n\n" + SIGN.FR,
   NL: "Ik word graag opgenomen in jullie creator-bestand. Hoe ziet jullie onboarding eruit, en met welke tarieven werken jullie doorgaans?\n\n" + SIGN.NL
 };
 
@@ -139,7 +139,7 @@ var INTRO_WEB = {
 };
 var CLOSE_WEB = {
   EN: "Could I send you a short visual take — what your homepage would look like rebuilt? No obligation; if it isn't for you, you've lost nothing.\n\n" + SIGN.EN,
-  FR: "Puis-je vous envoyer une courte proposition visuelle — à quoi ressemblerait votre page d'accueil reconstruite ? Sans engagement ; si cela ne vous parle pas, vous n'aurez rien perdu.\n\n" + SIGN.FR,
+  FR: "Puis-je vous envoyer une courte proposition visuelle — à quoi ressemblerait votre page d'accueil reconstruite ? Sans engagement ; si cela ne vous parle pas, vous n'aurez rien perdu.\n\n" + SIGN.FR,
   NL: "Mag ik jullie een korte visuele voorzet sturen — hoe de homepage er opnieuw opgebouwd uit zou zien? Vrijblijvend; als het niets voor jullie is, zijn jullie niets kwijt.\n\n" + SIGN.NL
 };
 
@@ -147,27 +147,27 @@ var CLOSE_WEB = {
 var WHY = {
   beauty: {
     EN: "Most of my work has been in beauty: long-term ambassador for Brand One, Brand Two, Brand Three and Brand Four, and paid campaigns for Brand Five and Brand Six. Before that I sold fragrance in-store for two fragrance houses, so I'm used to explaining a product to someone who is about to buy it. I write, shoot and edit everything myself, and deliver natively in Dutch, French and English — one shoot day covers three markets instead of three castings.",
-    FR: "L'essentiel de mon travail s'est fait en beauté : ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four, et campagnes rémunérées pour Brand Five et Brand Six. Avant cela, j'ai vendu du parfum en boutique pour Brand Seven, Brand Eight et YSL — j'ai l'habitude d'expliquer un produit à quelqu'un qui s'apprête à l'acheter. J'écris, je filme et je monte moi-même, et je livre en néerlandais, en français et en anglais : une journée de tournage couvre trois marchés au lieu de trois castings.",
+    FR: "L'essentiel de mon travail s'est fait en beauté : ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four, et campagnes rémunérées pour Brand Five et Brand Six. Avant cela, j'ai vendu du parfum en boutique pour Brand Seven, Brand Eight et YSL — j'ai l'habitude d'expliquer un produit à quelqu'un qui s'apprête à l'acheter. J'écris, je filme et je monte moi-même, et je livre en néerlandais, en français et en anglais : une journée de tournage couvre trois marchés au lieu de trois castings.",
     NL: "Het grootste deel van mijn werk zit in beauty: langlopend ambassadeurschap voor Brand One, Brand Two, Brand Three en Brand Four, en betaalde campagnes voor Brand Five en Brand Six. Daarvoor verkocht ik parfum in de winkel voor Brand Seven, Brand Eight en YSL — ik ben gewend een product uit te leggen aan iemand die op het punt staat te kopen. Ik schrijf, film en monteer alles zelf en lever native in het Nederlands, Frans en Engels — één draaidag dekt drie markten in plaats van drie castings."
   },
   tech: {
     EN: "I'm a filmmaker and a full-stack developer, which is an unusual pairing in this work: I can set a product up, use it properly and show it actually working on camera, rather than faking the demo. On the brand side I've been a long-term ambassador for Brand One, Brand Two, Brand Three and Brand Four and shot paid campaigns for Brand Five and Brand Six, so the ad craft is there too. I write, shoot and edit myself and deliver natively in Dutch, French and English.",
-    FR: "Je suis à la fois vidéaste et développeur full-stack, une combinaison rare dans ce métier : je peux installer un produit, l'utiliser réellement et le montrer en fonctionnement à l'écran, au lieu de simuler la démo. Côté marques, j'ai été ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four, et j'ai tourné des campagnes rémunérées pour Brand Five et Brand Six. J'écris, je filme et je monte moi-même, et je livre en néerlandais, en français et en anglais.",
+    FR: "Je suis à la fois vidéaste et développeur full-stack, une combinaison rare dans ce métier : je peux installer un produit, l'utiliser réellement et le montrer en fonctionnement à l'écran, au lieu de simuler la démo. Côté marques, j'ai été ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four, et j'ai tourné des campagnes rémunérées pour Brand Five et Brand Six. J'écris, je filme et je monte moi-même, et je livre en néerlandais, en français et en anglais.",
     NL: "Ik ben filmmaker én full-stack developer, een zeldzame combinatie in dit werk: ik kan een product opzetten, het echt gebruiken en op camera laten werken in plaats van de demo te faken. Aan de merkkant was ik langlopend ambassadeur voor Brand One, Brand Two, Brand Three en Brand Four en draaide ik betaalde campagnes voor Brand Five en Brand Six. Ik schrijf, film en monteer zelf en lever native in het Nederlands, Frans en Engels."
   },
   food: {
     EN: "Food is the category where the gap between phone footage and someone who can actually light it shows up immediately — I come from film production and write, shoot, light and edit myself. Brand side: long-term ambassador for Brand One, Brand Two, Brand Three and Brand Four, and paid campaigns for Brand Five and Brand Six. I deliver natively in Dutch, French and English, so one shoot day covers Flanders, Wallonia and your international market instead of three separate castings.",
-    FR: "Le food est la catégorie où l'écart entre une vidéo au téléphone et quelqu'un qui sait éclairer se voit immédiatement — je viens de la production audiovisuelle et j'écris, filme, éclaire et monte moi-même. Côté marques : ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four, et campagnes rémunérées pour Brand Five et Brand Six. Je livre en néerlandais, en français et en anglais : une journée de tournage couvre la Flandre, la Wallonie et votre marché international au lieu de trois castings séparés.",
+    FR: "Le food est la catégorie où l'écart entre une vidéo au téléphone et quelqu'un qui sait éclairer se voit immédiatement — je viens de la production audiovisuelle et j'écris, filme, éclaire et monte moi-même. Côté marques : ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four, et campagnes rémunérées pour Brand Five et Brand Six. Je livre en néerlandais, en français et en anglais : une journée de tournage couvre la Flandre, la Wallonie et votre marché international au lieu de trois castings séparés.",
     NL: "Food is de categorie waar het verschil tussen telefoonbeelden en iemand die echt kan belichten meteen opvalt — ik kom uit de filmproductie en schrijf, film, belicht en monteer zelf. Aan de merkkant: langlopend ambassadeurschap voor Brand One, Brand Two, Brand Three en Brand Four, en betaalde campagnes voor Brand Five en Brand Six. Ik lever native in het Nederlands, Frans en Engels: één draaidag dekt Vlaanderen, Wallonië én jullie internationale markt in plaats van drie aparte castings."
   },
   agency: {
     EN: "I'm a filmmaker and UGC creator running a small studio, andyssarchives, between Berlin and Brussels. I deliver natively in Dutch, French and English — in practice, the same campaign in two or three language versions from one shoot, with no second casting. Background: long-term ambassador for Brand One, Brand Two, Brand Three and Brand Four, paid campaigns for Brand Five and Brand Six, and a film-production background, so I write, shoot, light and edit myself. I also build software, which makes me quick on the tech and app briefs other creators tend to avoid.",
-    FR: "Je suis vidéaste et créateur UGC, à la tête d'un petit studio, andyssarchives, entre Berlin et Bruxelles. Je livre en néerlandais, en français et en anglais — concrètement, la même campagne en deux ou trois versions linguistiques depuis un seul tournage, sans second casting. Parcours : ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four, campagnes rémunérées pour Brand Five et Brand Six, et une formation en production audiovisuelle — j'écris, je filme, j'éclaire et je monte moi-même. Je développe aussi des logiciels, ce qui me rend rapide sur les briefs tech et applis.",
+    FR: "Je suis vidéaste et créateur UGC, à la tête d'un petit studio, andyssarchives, entre Berlin et Bruxelles. Je livre en néerlandais, en français et en anglais — concrètement, la même campagne en deux ou trois versions linguistiques depuis un seul tournage, sans second casting. Parcours : ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four, campagnes rémunérées pour Brand Five et Brand Six, et une formation en production audiovisuelle — j'écris, je filme, j'éclaire et je monte moi-même. Je développe aussi des logiciels, ce qui me rend rapide sur les briefs tech et applis.",
     NL: "Ik ben filmmaker en UGC-creator met een kleine studio, andyssarchives, tussen Berlijn en Brussel. Ik lever native in het Nederlands, Frans en Engels — in de praktijk: dezelfde campagne in twee of drie taalversies vanuit één draaidag, zonder tweede casting. Achtergrond: langlopend ambassadeurschap voor Brand One, Brand Two, Brand Three en Brand Four, betaalde campagnes voor Brand Five en Brand Six, en een achtergrond in filmproductie — ik schrijf, film, belicht en monteer zelf. Daarnaast bouw ik software, waardoor ik snel ben op tech- en app-briefings waar andere creators vanaf blijven."
   },
   webdesign: {
     EN: "I design and build complete website rebuilds for established Belgian businesses: new structure, new design, fast on mobile, ready to be found. Recently an architecture practice and a plastic surgeon in Brussels.",
-    FR: "Je conçois et réalise des refontes complètes pour des entreprises belges établies : nouvelle structure, nouveau design, rapide sur mobile, prêt à être trouvé. Récemment un bureau d'architectes et un chirurgien plasticien à Bruxelles.",
+    FR: "Je conçois et réalise des refontes complètes pour des entreprises belges établies : nouvelle structure, nouveau design, rapide sur mobile, prêt à être trouvé. Récemment un bureau d'architectes et un chirurgien plasticien à Bruxelles.",
     NL: "Ik ontwerp en bouw volledige websiteherbouwen voor gevestigde Belgische bedrijven: nieuwe structuur, nieuw ontwerp, snel op mobiel, klaar om gevonden te worden. Recent onder meer een architectenbureau en een plastisch chirurg in Brussel."
   }
 };
@@ -248,7 +248,7 @@ T.brand = T.beauty; PITCH.brand = PITCH.beauty;
 /* --- DM versions (Instagram / LinkedIn) --- */
 var DM = {
   EN: "{{greeting}}, I'm Andy, a filmmaker and UGC creator (andyssarchives). I spent the last two years travelling through Europe and I'm back in Europe, picking up brand work again. I shoot, direct and edit myself and deliver natively in Dutch, French and English, so one shoot covers several markets. Previously long-term ambassador for Brand One, Brand Two, Brand Three and Brand Four. Are you working with UGC creators at the moment? Portfolio: {{portfolio}}",
-  FR: "{{greeting}}, je suis Andy, vidéaste et créateur UGC (andyssarchives). J'ai passé deux ans à voyager à travers l’Europe, je suis de retour en Europe et je reprends le travail avec les marques. Je filme, dirige et monte moi-même, et je livre en néerlandais, français et anglais : un seul tournage couvre plusieurs marchés. Ancien ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four. Travaillez-vous avec des créateurs UGC en ce moment ? Portfolio : {{portfolio}}",
+  FR: "{{greeting}}, je suis Andy, vidéaste et créateur UGC (andyssarchives). J'ai passé deux ans à voyager à travers l’Europe, je suis de retour en Europe et je reprends le travail avec les marques. Je filme, dirige et monte moi-même, et je livre en néerlandais, français et anglais : un seul tournage couvre plusieurs marchés. Ancien ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four. Travaillez-vous avec des créateurs UGC en ce moment ? Portfolio : {{portfolio}}",
   NL: "{{greeting}}, ik ben Andy, filmmaker en UGC-creator (andyssarchives). Ik heb twee jaar door Europa gereisd, ben terug in Europa en pak het merkenwerk weer op. Ik film, regisseer en monteer zelf en lever native in het Nederlands, Frans en Engels, dus één draaidag dekt meerdere markten. Eerder langlopend ambassadeur voor Brand One, Brand Two, Brand Three en Brand Four. Werken jullie momenteel met UGC-creators? Portfolio: {{portfolio}}"
 };
 

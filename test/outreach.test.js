@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync, existsSync } from 'node:fs';
 import { langsFor, segmentFor, SEGMENT_LABEL, DEFAULT_PROFILE, compose } from '../src/shared/outreach.js';
 
 function row(overrides) {
@@ -188,5 +189,33 @@ describe('compose', () => {
     const noLang = compose(webRow, { mode: 'email' });
     const explicit = compose(webRow, { lang: langsFor(webRow)[0], mode: 'email' });
     expect(noLang.subject).toBe(explicit.subject);
+  });
+});
+
+describe('French typographic non-breaking spaces', () => {
+  // French convention puts U+00A0 (NBSP) before : ; ? ! and inside « » quotes.
+  // The owner's original leads/assets/outreach.js has 17 of them across the FR
+  // template strings (HOOK.FR.blank, INTRO.FR, CLOSE.FR, CLOSE_AGENCY.FR,
+  // CLOSE_WEB.FR, WHY.FR.{beauty,tech,food,agency,webdesign}, DM.FR). A plain
+  // space there is a silent edit to the owner's tuned French prose, even though
+  // it reads the same to a skim. Pin the count so a future "helpful" formatter
+  // normalising whitespace fails loudly instead of silently.
+  const ORIGINAL_PATH = new URL('../../leads/assets/outreach.js', import.meta.url);
+  // 17 — counted directly from leads/assets/outreach.js (see ORIGINAL_PATH above)
+  // at the time this port was made. Hardcoded here so the test still pins the
+  // rule when that sibling checkout isn't present (e.g. in CI).
+  const FALLBACK_COUNT = 17;
+
+  it('has as many NBSP characters as the original template source', () => {
+    const portSrc = readFileSync(new URL('../src/shared/outreach.js', import.meta.url), 'utf8');
+    const portCount = (portSrc.match(/ /g) || []).length;
+
+    let expectedCount = FALLBACK_COUNT;
+    if (existsSync(ORIGINAL_PATH)) {
+      const originalSrc = readFileSync(ORIGINAL_PATH, 'utf8');
+      expectedCount = (originalSrc.match(/ /g) || []).length;
+    }
+
+    expect(portCount).toBe(expectedCount);
   });
 });
