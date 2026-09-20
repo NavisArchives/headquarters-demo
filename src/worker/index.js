@@ -15,6 +15,7 @@ const SLUGS = new Set(registry.map((p) => p.slug));
 
 // Every top-level route the single-page app answers to. Each one gets the
 // same shell (index.html) — the app's own router takes it from there.
+const INSTALL_PATHS = new Set(['/manifest.webmanifest', '/assets/icons/hq-192.png', '/assets/icons/hq-512.png', '/assets/icons/apple-touch-icon.png']);
 const SHELL_PATHS = new Set(['/', '/projects', '/missions', '/leads', '/finance', '/admin']);
 
 function json(body, status = 200) {
@@ -40,6 +41,13 @@ export default {
     // Access header at all.
     const pixel = await handlePixel(request, env, url);
     if (pixel) return pixel;
+
+    // The install manifest and its icons are public by design: Chrome fetches
+    // them without cookies when it offers "Install Headquarters". They carry
+    // a name and two pictures, nothing else. GET/HEAD only.
+    if (INSTALL_PATHS.has(url.pathname) && (request.method === 'GET' || request.method === 'HEAD')) {
+      return env.ASSETS.fetch(request);
+    }
 
     // /login and /logout, only when the deployment is in password mode.
     const loginResponse = await handleLoginRoutes(request, env, url);

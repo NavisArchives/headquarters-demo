@@ -9,3 +9,4 @@ modules/leads/.gmail/
 .online-password
 *.log
 __pycache__/
+HQ.app/

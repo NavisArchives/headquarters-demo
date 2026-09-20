@@ -66,7 +66,7 @@ describe('worker', () => {
     const response = await worker.fetch(get('/api/projects'), makeEnv(), ctx);
     const body = await response.json();
     expect(body.email).toBe('owner@example.com');
-    expect(body.projects.length).toBe(7);
+    expect(body.projects.length).toBe(6); // LEADS is part of HQ itself, not a project
   });
 
   it('serves the page shell for a project detail route', async () => {
@@ -140,5 +140,29 @@ describe('worker', () => {
     }
     expect(bodies[0]).toBe(bodies[1]);
     expect(bodies[1]).toBe(bodies[2]);
+  });
+
+  describe('install manifest', () => {
+    it('serves the manifest and its icons without any credential', async () => {
+      verifyAccessJwt.mockRejectedValue(new AccessError('no token', 'missing'));
+      for (const path of ['/manifest.webmanifest', '/assets/icons/hq-192.png', '/assets/icons/hq-512.png']) {
+        const response = await worker.fetch(get(path, {}), makeEnv(), ctx);
+        expect(response.status, path).toBe(200);
+      }
+    });
+
+    it('does not open any other asset or route by the same door', async () => {
+      verifyAccessJwt.mockRejectedValue(new AccessError('no token', 'missing'));
+      for (const path of ['/assets/app.js', '/assets/icons/../app.js', '/index.html', '/api/status']) {
+        const response = await worker.fetch(get(path, {}), makeEnv(), ctx);
+        expect(response.status, path).not.toBe(200);
+      }
+    });
+
+    it('answers GET and HEAD only', async () => {
+      verifyAccessJwt.mockRejectedValue(new AccessError('no token', 'missing'));
+      const response = await worker.fetch(new Request('https://hq.example.com/manifest.webmanifest', { method: 'POST' }), makeEnv(), ctx);
+      expect(response.status).not.toBe(200);
+    });
   });
 });
