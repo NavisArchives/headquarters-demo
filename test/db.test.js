@@ -40,8 +40,8 @@ describe('nowIso', () => {
 });
 
 describe('MISSION_STATUSES', () => {
-  it('is exactly the four documented statuses', () => {
-    expect([...MISSION_STATUSES]).toEqual(['pending', 'in_progress', 'blocked', 'done']);
+  it('is exactly the documented statuses, proposal first', () => {
+    expect([...MISSION_STATUSES]).toEqual(['proposed', 'pending', 'in_progress', 'blocked', 'done']);
   });
 });
 
@@ -126,15 +126,17 @@ describe('updateMission', () => {
   it('sets done_at when a mission becomes done', async () => {
     const db = fakeDb({ first: row({ status: 'done' }) });
     await updateMission(db, 1, { status: 'done' });
-    expect(db.calls[0].sql).toContain('done_at');
+    // A status change first reads the current one (a proposal may only be
+    // accepted), so the write is the statement after it.
+    expect(db.calls.at(-1).sql).toContain('done_at');
   });
 
   it('clears done_at when a done mission reopens', async () => {
     const db = fakeDb({ first: row({ status: 'pending' }) });
     await updateMission(db, 1, { status: 'pending' });
-    const sql = db.calls[0].sql;
-    expect(sql).toContain('done_at');
-    expect(db.calls[0].args).toContain(null);
+    const write = db.calls.at(-1);
+    expect(write.sql).toContain('done_at');
+    expect(write.args).toContain(null);
   });
 
   it('refuses to block a mission with no reason', async () => {

@@ -90,8 +90,12 @@ export function attentionSection(merged, missions, navigate, followups = [], ove
 
   const downProjects = merged.filter((p) => p.state?.kind === 'down' || p.state?.kind === 'failed');
   const blockedMissions = missions.filter((m) => m.status === 'blocked');
+  // Proposals read out of replies. They are not missions yet — the row says
+  // how many are waiting on a yes or a no, and sends you to the tray.
+  const proposals = missions.filter((m) => m.status === 'proposed');
 
-  if (!failures.length && !downProjects.length && !blockedMissions.length && !followups.length && !overdue.length) {
+  if (!failures.length && !downProjects.length && !blockedMissions.length
+      && !proposals.length && !followups.length && !overdue.length) {
     section.appendChild(emptyState(
       'Nothing needs you',
       'Anything down, any mission blocked, any overdue follow-up shows up here. Empty is the good state, not a broken one.',
@@ -118,6 +122,15 @@ export function attentionSection(merged, missions, navigate, followups = [], ove
       who: mission.title,
       sub: mission.blocked_on ? `Blocked: ${mission.blocked_on}` : 'Blocked',
       when: relativeTime(mission.updated_at),
+      onClick: () => navigate('/missions'),
+    }));
+  }
+  if (proposals.length) {
+    rows.appendChild(attentionRow({
+      dot: 'd-warn',
+      who: `${proposals.length} proposal${proposals.length === 1 ? '' : 's'} from replies`,
+      sub: 'Read from an email — accept or decline each one',
+      when: '',
       onClick: () => navigate('/missions'),
     }));
   }

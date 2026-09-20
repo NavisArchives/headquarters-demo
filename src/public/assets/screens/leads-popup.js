@@ -14,6 +14,7 @@ import {
   openModal, toast, copyText, copyRichHtml, openTab, openHtmlTab,
 } from '../leads-ui.js';
 import { createGmailDraft, authorizeUrl } from '../leads-gmail.js';
+import { reviewCard, ensureRepliesCss } from '../replies-ui.js';
 import {
   STAGES, STAGE_BY, MODES, SEGMENT_LABEL, VERIFIED, CONTACT_LABEL,
   normalizeLead, langsFor, segmentFor, stageStamp, relTime, formatDay, dueReason,
@@ -555,6 +556,25 @@ export function openLeadPopup(leads, startIndex, host) {
     return wrap;
   }
 
+  /**
+   * "What they said" — the reading of this lead's reply, and the proposals it
+   * produced. It is here because this is where you decide what to do about
+   * them; accepting still goes through the missions API, exactly as it does
+   * on the Missions screen.
+   */
+  function renderReview() {
+    const review = host.reviewFor ? host.reviewFor(lead) : null;
+    if (!review) return null;
+    ensureRepliesCss();
+    const wrap = el('div', 'sec');
+    wrap.appendChild(sectionHead('What they said'));
+    wrap.appendChild(reviewCard(review, async () => {
+      if (host.onReviewsChanged) await host.onReviewsChanged();
+      render();
+    }, { showHead: false }));
+    return wrap;
+  }
+
   function renderAngle() {
     if (!lead.pitch) return null;
     const wrap = el('div', 'sec');
@@ -798,6 +818,8 @@ export function openLeadPopup(leads, startIndex, host) {
     const grid = el('div', 'modal-grid');
     const left = el('div');
     left.appendChild(renderComposer());
+    const review = renderReview();
+    if (review) left.appendChild(review);
     const angle = renderAngle();
     if (angle) left.appendChild(angle);
     const why = renderWhy();

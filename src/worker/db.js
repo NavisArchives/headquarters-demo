@@ -1,4 +1,12 @@
-export const MISSION_STATUSES = Object.freeze(['pending', 'in_progress', 'blocked', 'done']);
+/**
+ * `proposed` comes first because it comes before everything: a mission read
+ * out of a reply starts there and stays there until the owner accepts it.
+ * Accepting is `proposed -> pending` and nothing else (see updateMission).
+ */
+export const MISSION_STATUSES = Object.freeze(['proposed', 'pending', 'in_progress', 'blocked', 'done']);
+
+/** The one status a proposal may be moved to. Accepting is a deliberate act. */
+export const ACCEPTED_FROM_PROPOSED = 'pending';
 
 const TITLE_MAX = 200;
 
@@ -120,6 +128,22 @@ export async function updateMission(db, id, patch = {}) {
   if (patch.status !== undefined) {
     const status = assertStatus(patch.status);
     const blockedOn = assertBlockedReason(status, patch.blocked_on);
+
+    // The whole safety mechanism of the reply funnel, enforced here rather
+    // than in the screen: a mission that was proposed by reading an email can
+    // only be accepted (-> pending) or deleted. It can never be started, done
+    // or blocked while still a proposal, and a real mission can never be
+    // pushed back into the proposal tray.
+    const current = await db.prepare('SELECT status FROM missions WHERE id = ?').bind(id).first();
+    if (current) {
+      if (current.status === 'proposed' && status !== ACCEPTED_FROM_PROPOSED) {
+        throw new ValidationError('a proposed mission has to be accepted before it can move', 'status');
+      }
+      if (current.status !== 'proposed' && status === 'proposed') {
+        throw new ValidationError('a mission cannot be turned back into a proposal', 'status');
+      }
+    }
+
     sets.push('status = ?');
     args.push(status);
     // Leaving blocked clears the reason; a stale "waiting on X" on a running

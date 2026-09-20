@@ -24,6 +24,7 @@ import {
 } from '../leads-lib.js';
 import { gmailStatus, fetchReplies, syncMailbox, forgetGmailStatus } from '../leads-gmail.js';
 import { openLeadPopup } from './leads-popup.js';
+import { fetchReviews, scanReplies } from '../replies-ui.js';
 import { loadProfile, openProfileEditor } from './leads-profile.js';
 
 const TAB_KEY = 'hq.leads.business';
@@ -72,11 +73,12 @@ export async function renderLeads() {
   // workspace route; a failure there costs a nicer name, nothing more.
   const listTitles = {};
   let datasetMeta = [];
-  const [workspace, profileLoaded, gmail, replies] = await Promise.all([
+  const [workspace, profileLoaded, gmail, replies, funnel] = await Promise.all([
     apiFetch('/api/leads/workspace').catch(() => null),
     loadProfile(),
     gmailStatus(),
     fetchReplies(),
+    fetchReviews('open'),
   ]);
   if (workspace?.datasets) {
     datasetMeta = workspace.datasets.map((d) => d.meta).filter(Boolean);
@@ -109,6 +111,49 @@ export async function renderLeads() {
     const prefix = `${row.business} — `;
     return title.startsWith(prefix) ? title.slice(prefix.length) : title;
   };
+
+  /* ---------------- the reply funnel ---------------- */
+
+  // What HQ has read and stored beats what the bridge classified on the fly:
+  // a review is a reading that survived, with proposals attached. Folding it
+  // into the same address-keyed map means "Replies to act on" counts open
+  // reviews without the tile having to learn a second shape.
+  const INTENT_BUCKET = {
+    auto_reply: 'auto', not_interested: 'declined', sign_up_elsewhere: 'signup',
+  };
+  let reviews = funnel.reviews;
+  let canReadReplies = funnel.canRead;
+
+  function foldReviews() {
+    for (const review of reviews) {
+      if (!review.from_email) continue;
+      replies[review.from_email] = {
+        bucket: INTENT_BUCKET[review.intent] || 'warm',
+        why: review.summary || 'HQ read this reply',
+        when: review.received_at || review.reviewed_at || '',
+        subject: review.subject || '',
+        excerpt: review.body_excerpt || '',
+        links: [],
+        from: review.from_email,
+      };
+    }
+  }
+  foldReviews();
+
+  /** The review for a lead, matched on the address HQ stored it under. */
+  const reviewFor = (row) => {
+    const address = (row.email || '').toLowerCase();
+    if (!address) return null;
+    return reviews.find((review) => review.from_email === address) || null;
+  };
+
+  async function reloadReviews() {
+    const again = await fetchReviews('open');
+    reviews = again.reviews;
+    canReadReplies = again.canRead;
+    foldReviews();
+    paintSide();
+  }
 
   const filterCtx = () => ({ opens, replies, now: Date.now() });
 
@@ -153,6 +198,34 @@ export async function renderLeads() {
   });
   actions.appendChild(syncBtn);
   actions.appendChild(syncNote);
+
+  // Reading replies needs two things HQ may not have: the Mac (for the
+  // mailbox) and an API key (for the reading). Both are states the button
+  // wears, not errors it throws.
+  const scanNote = el('span', 'saved-note');
+  const scanBtn = el('button', 'chip-btn', 'Scan replies');
+  scanBtn.type = 'button';
+  if (!gmailInfo.connected) {
+    scanBtn.disabled = true;
+    scanBtn.title = 'needs the Mac';
+    scanNote.textContent = 'needs the Mac';
+  } else if (!canReadReplies) {
+    scanBtn.disabled = true;
+    scanBtn.title = 'needs an API key';
+    scanNote.textContent = 'needs an API key';
+  } else {
+    scanBtn.title = 'Read the replies that came in and propose what to do about them';
+  }
+  scanBtn.addEventListener('click', async () => {
+    scanBtn.disabled = true;
+    scanNote.textContent = 'Reading your replies…';
+    const result = await scanReplies();
+    scanNote.textContent = result.note;
+    scanBtn.disabled = false;
+    if (result.ok) await reloadReviews();
+  });
+  actions.appendChild(scanBtn);
+  actions.appendChild(scanNote);
 
   const profileBtn = el('button', 'chip-btn', 'Your details');
   profileBtn.type = 'button';
@@ -631,6 +704,8 @@ export async function renderLeads() {
       profile: () => profile,
       openProfile,
       gmail: () => gmailInfo,
+      reviewFor,
+      onReviewsChanged: reloadReviews,
       onLeadChanged: (lead) => applyLead(lead),
       onOpens: (uid, timestamps) => {
         opens[uid] = timestamps;

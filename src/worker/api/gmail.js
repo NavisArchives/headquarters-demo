@@ -197,6 +197,11 @@ function eventsOf(data) {
   return events;
 }
 
+/** Exported for the reply funnel, which matches the same addresses the same way. */
+export async function uidForAddress(db, address) {
+  return uidFor(db, address);
+}
+
 async function uidFor(db, address) {
   const direct = await findLeadUidByEmail(db, address);
   if (direct) return direct;

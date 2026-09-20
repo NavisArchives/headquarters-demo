@@ -53,6 +53,14 @@ class Element {
    *  back off the page (the invoice's font stylesheet). */
   remove() { this.parentNode?.removeChild(this); }
   append(...nodes) { for (const node of nodes) if (node) this.appendChild(node); return this; }
+
+  /** `node.replaceChildren(...)` — how the screens repaint a host in place. */
+  replaceChildren(...nodes) {
+    for (const child of this.children) child.parentNode = null;
+    this.children = [];
+    this._text = '';
+    for (const node of nodes) if (node) this.appendChild(node);
+  }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   getAttribute(name) { return this.attributes[name] ?? null; }
   addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }

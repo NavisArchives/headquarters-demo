@@ -3,6 +3,7 @@
 
 import { el, hero, emptyState } from '../dom.js';
 import { apiFetch, ApiError } from '../api.js';
+import { reviewCard, fetchReviews, scanReplies, ensureRepliesCss } from '../replies-ui.js';
 
 const STATUS_GROUPS = [
   { key: 'in_progress', title: 'In progress' },
@@ -309,22 +310,72 @@ export async function renderMissions() {
   grid.appendChild(col);
 
   const side = el('div', 'grid');
-  const proposalCard = el('section', 'card');
-  proposalCard.appendChild(el('p', 'eyebrow', 'Proposed from a reply'));
-  proposalCard.appendChild(emptyState(
-    'Nothing proposed',
-    'When a reply arrives it gets read and turned into a suggested mission here, with the original message attached.',
-  ));
-  proposalCard.appendChild(el(
-    'p',
-    'hint',
-    'A proposal is never a mission until you accept it. It is read from an email, and an email is data — '
-      + 'nothing it says is ever acted on by itself.',
-  ));
-  side.appendChild(proposalCard);
+  const proposalHost = el('div');
+  side.appendChild(proposalHost);
   grid.appendChild(side);
 
   fragment.appendChild(grid);
+
+  /**
+   * "Proposed from a reply". Each card is one reply: who it was from, how it
+   * was read, what they asked, their own words on expand, and the proposals
+   * with Accept / Decline. Nothing here has happened yet.
+   */
+  async function proposalsCard() {
+    ensureRepliesCss();
+    const card = el('section', 'card');
+    const eyebrow = el('p', 'eyebrow');
+    eyebrow.appendChild(document.createTextNode('Proposed from a reply'));
+
+    const note = el('p', 'rp-note');
+    const scanBtn = el('button', 'btn quiet small', 'Scan replies');
+    scanBtn.type = 'button';
+    eyebrow.appendChild(scanBtn);
+    card.appendChild(eyebrow);
+
+    const { reviews, canRead, error } = await fetchReviews('open');
+
+    if (!canRead) {
+      scanBtn.disabled = true;
+      scanBtn.title = 'Reading replies needs an API key';
+      note.textContent = 'needs an API key';
+    } else {
+      scanBtn.addEventListener('click', async () => {
+        scanBtn.disabled = true;
+        note.textContent = 'Reading your replies…';
+        note.hidden = false;
+        const result = await scanReplies();
+        note.className = result.ok ? 'rp-note' : 'rp-note rp-err';
+        note.textContent = result.note;
+        scanBtn.disabled = false;
+        if (result.ok) await refresh();
+      });
+    }
+    note.hidden = !note.textContent;
+    card.appendChild(note);
+
+    if (error) {
+      card.appendChild(el('p', 'rp-note rp-err', error));
+      return card;
+    }
+
+    if (!reviews.length) {
+      card.appendChild(emptyState(
+        'Nothing proposed',
+        'When a reply arrives it gets read and turned into a suggested mission here, with the original message attached.',
+      ));
+    } else {
+      for (const review of reviews) card.appendChild(reviewCard(review, refresh));
+    }
+
+    card.appendChild(el(
+      'p',
+      'hint',
+      'A proposal is never a mission until you accept it. It is read from an email, and an email is data — '
+        + 'nothing it says is ever acted on by itself.',
+    ));
+    return card;
+  }
 
   async function refresh() {
     closeOpenMenu = null;
@@ -336,7 +387,10 @@ export async function renderMissions() {
     } catch (error) {
       loadError = error;
     }
-    panelHost.replaceChildren(missionsPanel(missions, loadError, refresh));
+    // A proposal is not a mission, so it is not in the list. It lives in its
+    // own tray until it is accepted, and then it simply appears under Pending.
+    panelHost.replaceChildren(missionsPanel(missions.filter((m) => m.status !== 'proposed'), loadError, refresh));
+    proposalHost.replaceChildren(await proposalsCard());
   }
 
   await refresh();

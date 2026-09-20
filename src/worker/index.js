@@ -5,6 +5,7 @@ import { getStatus } from './status.js';
 import { handleMissions } from './api/missions.js';
 import { handleLeads } from './api/leads.js';
 import { handleGmail } from './api/gmail.js';
+import { handleReplies } from './api/replies.js';
 import { handleWorkspace } from './api/workspace.js';
 import { handleFinance } from './api/finance.js';
 import { handleProjects } from './api/projects.js';
@@ -82,6 +83,11 @@ export default {
 
     const leads = await handleLeads(request, env, url);
     if (leads) return leads;
+
+    // The reply funnel. It sits before the Gmail proxy because it uses it:
+    // /api/replies/scan reads through handleGmail and nowhere else.
+    const replies = await handleReplies(request, env, url);
+    if (replies) return replies;
 
     // Gmail, forwarded to the local server on the Mac (GMAIL_BRIDGE). Behind
     // authenticate() like everything else: the bridge trusts whatever reaches
