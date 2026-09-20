@@ -1,8 +1,10 @@
-import registry from '../../projects.json' with { type: 'json' };
+import registry from '../../projects.json';
 import { createKeyCache } from '../shared/access-jwt.js';
 import { authenticate, handleLoginRoutes } from './auth.js';
 import { getStatus } from './status.js';
 import { handleMissions } from './api/missions.js';
+import { handleLeads } from './api/leads.js';
+import { handlePixel } from './px.js';
 
 const keyCache = createKeyCache();
 const SLUGS = new Set(registry.map((p) => p.slug));
@@ -29,6 +31,12 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
+    // The one route that runs before authentication, by necessity: a
+    // recipient's mail client fetches this pixel with no cookie and no
+    // Access header at all.
+    const pixel = await handlePixel(request, env, url);
+    if (pixel) return pixel;
+
     // /login and /logout, only when the deployment is in password mode.
     const loginResponse = await handleLoginRoutes(request, env, url);
     if (loginResponse) return loginResponse;
@@ -42,6 +50,9 @@ export default {
 
     const missions = await handleMissions(request, env, url);
     if (missions) return missions;
+
+    const leads = await handleLeads(request, env, url);
+    if (leads) return leads;
 
     if (url.pathname === '/api/status') {
       return json(await getStatus(registry, env, ctx));
