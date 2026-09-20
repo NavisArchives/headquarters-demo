@@ -170,6 +170,14 @@ describe('verifyAccessJwt', () => {
     expect(await codeOf(verifyAccessJwt(token, brokenOpts))).not.toBeNull();
   });
 
+  it('rejects a token with no aud claim with code "aud" when the aud option is present and valid', async () => {
+    // Distinct from the test above: here `aud` is a valid, non-empty option,
+    // so this must fail past the config guard and be caught by the
+    // aud-claim-absence check itself, not by the option validation.
+    const token = await makeToken({ payload: { aud: undefined } });
+    expect(await codeOf(verifyAccessJwt(token, opts()))).toBe('aud');
+  });
+
   it('rejects a token with no exp claim', async () => {
     const token = await makeToken({ payload: { exp: undefined } });
     expect(await codeOf(verifyAccessJwt(token, opts()))).toBe('expired');
@@ -181,28 +189,86 @@ describe('verifyAccessJwt', () => {
     expect(await codeOf(verifyAccessJwt(await makeToken(), badBody))).toBe('jwks_unavailable');
   });
 
-  it('refetches once on an unknown kid and accepts a token signed with a newly rotated key', async () => {
+  async function makeRotatedKeySetup() {
     const algorithm = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
       publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' };
     const rotatedPair = await crypto.subtle.generateKey(algorithm, true, ['sign', 'verify']);
     const rotatedJwk = await crypto.subtle.exportKey('jwk', rotatedPair.publicKey);
 
     let currentJwks = jwks; // starts out with only kid "k1"
+    let calls = 0;
     const keyCache = createKeyCache();
-    const rotatingFetch = async () => new Response(JSON.stringify(currentJwks));
-    const sharedOpts = { teamDomain: TEAM, aud: AUD, fetchImpl: rotatingFetch, keyCache };
+    const rotatingFetch = async () => { calls++; return new Response(JSON.stringify(currentJwks)); };
+    const t0 = 1_000_000_000_000; // arbitrary fixed instant, injected rather than wall-clock
+    const sharedOpts = (now) => ({ teamDomain: TEAM, aud: AUD, fetchImpl: rotatingFetch, keyCache, now });
 
-    // Prime the cache with the original key.
-    await verifyAccessJwt(await makeToken(), sharedOpts);
+    // Prime the cache with the original key at t0.
+    await verifyAccessJwt(await makeToken(), sharedOpts(t0));
+    expect(calls).toBe(1);
 
     // Rotate: the endpoint now also serves a new key under kid "k2", but the
-    // cache still only knows about "k1" until the kid miss forces a refetch.
+    // cache still only knows about "k1" until a kid miss forces a refetch.
     currentJwks = {
       keys: [...jwks.keys, { kid: 'k2', kty: rotatedJwk.kty, n: rotatedJwk.n, e: rotatedJwk.e, alg: 'RS256', use: 'sig' }],
     };
     const rotatedToken = await makeToken({ header: { kid: 'k2' } }, rotatedPair);
 
-    const payload = await verifyAccessJwt(rotatedToken, sharedOpts);
+    return { t0, rotatedToken, sharedOpts, getCalls: () => calls };
+  }
+
+  it('rejects a rotated-key token inside the cooldown window, with code "kid", and does not refetch', async () => {
+    const { t0, rotatedToken, sharedOpts, getCalls } = await makeRotatedKeySetup();
+
+    // Still inside the 60s cooldown: the kid miss must fail closed from
+    // cache, not trigger a second fetch — recovery is bounded, deliberately.
+    const stillCoolingDown = t0 + 30_000;
+    expect(await codeOf(verifyAccessJwt(rotatedToken, sharedOpts(stillCoolingDown)))).toBe('kid');
+    expect(getCalls()).toBe(1);
+  });
+
+  it('refetches once the cooldown has elapsed and accepts a token signed with the rotated key', async () => {
+    const { t0, rotatedToken, sharedOpts, getCalls } = await makeRotatedKeySetup();
+
+    // Past the 60s cooldown: the kid miss may now force a real refetch, and
+    // the newly rotated key must verify.
+    const afterCooldown = t0 + 61_000;
+    const payload = await verifyAccessJwt(rotatedToken, sharedOpts(afterCooldown));
     expect(payload.email).toBe('owner@example.com');
+    expect(getCalls()).toBe(2);
+  });
+
+  it('bounds unauthenticated kid-miss amplification: many unknown kids within the cooldown cause at most one JWKS fetch', async () => {
+    // No valid credentials are needed for this attack — the kid lookup
+    // happens before signature verification, so any well-formed RS256 token
+    // with a random kid drives a lookup. Without the cooldown this would be
+    // one or two outbound fetches per request; with it, at most one total.
+    let calls = 0;
+    const counting = async () => { calls++; return new Response(JSON.stringify(jwks)); };
+    const keyCache = createKeyCache();
+    const t0 = 2_000_000_000_000;
+
+    for (let i = 0; i < 25; i++) {
+      const header = { alg: 'RS256', kid: `unknown-${i}`, typ: 'JWT' };
+      const payload = { aud: [AUD], iss: `https://${TEAM}`, exp: Math.floor(Date.now() / 1000) + 3600 };
+      const token = `${encode(header)}.${encode(payload)}.AAAA`;
+      const code = await codeOf(verifyAccessJwt(token, {
+        teamDomain: TEAM, aud: AUD, fetchImpl: counting, keyCache, now: t0 + i,
+      }));
+      expect(code).toBe('kid');
+    }
+
+    expect(calls).toBeLessThanOrEqual(1);
+  });
+
+  it('costs exactly one fetch, not two, when a cold cache also misses on an unknown kid', async () => {
+    let calls = 0;
+    const counting = async () => { calls++; return new Response(JSON.stringify(jwks)); };
+    const keyCache = createKeyCache();
+    const header = { alg: 'RS256', kid: 'totally-unknown', typ: 'JWT' };
+    const payload = { aud: [AUD], iss: `https://${TEAM}`, exp: Math.floor(Date.now() / 1000) + 3600 };
+    const token = `${encode(header)}.${encode(payload)}.AAAA`;
+
+    expect(await codeOf(verifyAccessJwt(token, { teamDomain: TEAM, aud: AUD, fetchImpl: counting, keyCache }))).toBe('kid');
+    expect(calls).toBe(1);
   });
 });

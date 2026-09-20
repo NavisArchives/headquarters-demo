@@ -1,5 +1,14 @@
 const KEY_TTL_MS = 60 * 60 * 1000;
 const CLOCK_SKEW_SEC = 60;
+// How long an unknown kid must wait before it can force a second network
+// fetch of the JWKS for its team. Without this, a pre-auth attacker can send
+// well-formed RS256 tokens with random kids (no valid signature required —
+// the kid lookup happens before signature verification) and drive one or two
+// outbound fetches per request, exhausting Worker subrequests and JWKS
+// endpoint egress. With the cooldown, an unknown kid is answered from cache
+// once the JWKS was checked recently, and only forces a real refetch when
+// enough time has passed that a legitimate key rotation could explain it.
+const KID_REFETCH_COOLDOWN_MS = 60 * 1000;
 
 export class AccessError extends Error {
   /** @param {string} message @param {string} code */
@@ -33,7 +42,12 @@ function getTeamEntry(cache, teamDomain) {
   if (!cache.byTeam) cache.byTeam = Object.create(null);
   let entry = cache.byTeam[teamDomain];
   if (!entry) {
-    entry = { keys: null, fetchedAt: 0 };
+    // `fetchedAt` is when `keys` was last successfully populated (used for
+    // the normal TTL). `lastAttemptAt` is when a fetch was last *attempted*,
+    // successful or not — it's what gates the kid-miss cooldown, so that an
+    // endpoint returning an empty set (never populating `keys`/`fetchedAt`)
+    // still can't be used to force unlimited refetches.
+    entry = { keys: null, fetchedAt: 0, lastAttemptAt: 0 };
     cache.byTeam[teamDomain] = entry;
   }
   return entry;
@@ -62,10 +76,23 @@ async function fetchKeys(teamDomain, fetchImpl) {
 
 async function getKeys(teamDomain, cache, fetchImpl, now, forceRefetch = false) {
   const entry = getTeamEntry(cache, teamDomain);
-  if (!forceRefetch && entry.keys && entry.keys.length > 0 && now - entry.fetchedAt < KEY_TTL_MS) {
-    return entry.keys;
+  const isFresh = entry.keys && entry.keys.length > 0 && now - entry.fetchedAt < KEY_TTL_MS;
+
+  if (isFresh && !forceRefetch) return entry.keys;
+
+  if (forceRefetch) {
+    // Bound the amplification an unknown kid can cause: only bypass the
+    // cache when the cooldown has elapsed since the last fetch *attempt* for
+    // this team. This also means a fetch that just ran (e.g. because the
+    // cache was cold for this same verification) always counts as "within
+    // cooldown", so a single verification call can never cost more than one
+    // network fetch even if its kid is never found.
+    if (now - entry.lastAttemptAt < KID_REFETCH_COOLDOWN_MS) {
+      return entry.keys ?? [];
+    }
   }
 
+  entry.lastAttemptAt = now;
   const keys = await fetchKeys(teamDomain, fetchImpl);
   // Never cache an empty key set: a one-second blip on the JWKS endpoint
   // would otherwise pin "no keys" in place for the full TTL and lock every
@@ -126,8 +153,12 @@ export async function verifyAccessJwt(token, options) {
   let jwk = keys.find((k) => k.kid === header.kid);
   if (!jwk) {
     // Cloudflare rotates its Access signing keys; an unrecognised kid might
-    // just be new. Refetch once, bypassing the cache, before giving up — but
-    // only once, so a single bad kid can't force a refetch on every request.
+    // just be new. Ask for a refetch that bypasses the TTL — but getKeys only
+    // honours it once the KID_REFETCH_COOLDOWN_MS cooldown has elapsed since
+    // the last fetch attempt, so an unauthenticated flood of random kids
+    // (the kid lookup happens before signature verification, so no valid
+    // credentials are needed) can force at most one extra network fetch per
+    // cooldown window, not one per request.
     keys = await getKeys(teamDomain, keyCache, fetchImpl, now, true);
     jwk = keys.find((k) => k.kid === header.kid);
   }
