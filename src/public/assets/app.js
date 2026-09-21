@@ -29,22 +29,23 @@ function renderUserMenu() {
   if (!avatar || !list) return;
   const paint = () => {
     list.replaceChildren();
-    const who = el('div', 'menu__who');
+    const who = el('div', 'umenu__who');
     who.appendChild(el('b', null, 'Headquarters'));
     who.appendChild(el('small', null, store.email || 'local'));
     list.appendChild(who);
     const current = currentTheme();
     for (const [id, glyph, label] of THEMES) {
-      const b = el('button', `menu__item${id === current ? ' is-on' : ''}`, `${glyph}  ${label}`);
+      const b = el('button', `umenu__item${id === current ? ' is-on' : ''}`, `${glyph}  ${label}`);
       b.type = 'button';
       b.setAttribute('role', 'menuitemradio');
       b.setAttribute('aria-checked', String(id === current));
       b.addEventListener('click', () => { applyTheme(id); paint(); });
       list.appendChild(b);
     }
-    list.appendChild(el('hr', 'menu__rule'));
-    const out = el('a', 'menu__item', 'Sign out');
-    out.href = '/logout';
+    list.appendChild(el('hr', 'umenu__rule'));
+    const out = el('a', 'umenu__item', 'Sign out');
+    // Behind Access the session is Access's; locally it is the password cookie.
+    out.href = store.email ? '/cdn-cgi/access/logout' : '/logout';
     out.setAttribute('role', 'menuitem');
     list.appendChild(out);
   };
@@ -152,9 +153,6 @@ function renderHeader() {
   } else {
     emailChip.hidden = true;
   }
-
-  const signout = document.getElementById('signout');
-  signout.href = store.email ? '/cdn-cgi/access/logout' : '/logout';
 
   document.getElementById('avatar').textContent = initials(store.email);
   if (!renderUserMenu.done) { renderUserMenu(); renderUserMenu.done = true; }

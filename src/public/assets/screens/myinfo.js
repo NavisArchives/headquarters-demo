@@ -6,7 +6,7 @@
 import { el, hero } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { copyText, toast, openModal } from '../leads-ui.js';
-import { DEFAULT_MYINFO, LANGS, mergeMyInfo } from '../../../shared/myinfo.js';
+import { DEFAULT_MYINFO, LANGS, mergeMyInfo } from '../myinfo-data.js';
 
 const PATH = '/api/settings/myinfo';
 
