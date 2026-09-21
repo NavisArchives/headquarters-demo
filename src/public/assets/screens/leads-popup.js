@@ -10,6 +10,7 @@
 
 import { el, clear } from '../dom.js';
 import { apiFetch, ApiError } from '../api.js';
+import { identity } from '../identity.js';
 import {
   openModal, toast, copyText, copyRichHtml, openTab, openHtmlTab,
 } from '../leads-ui.js';
@@ -773,7 +774,8 @@ export function openLeadPopup(leads, startIndex, host) {
   function glance() {
     const web = isWebLead(lead);
     const chips = [];
-    chips.push({ t: web ? 'Realis Studio' : 'andyssarchives', cls: 'g-brand', title: web ? 'A website prospect — written as Realis Studio' : 'A UGC lead — written as andyssarchives' });
+    const brand = web ? identity().brandWeb : identity().brandUgc;
+    chips.push({ t: brand, cls: 'g-brand', title: web ? `A website prospect — written as ${brand}` : `A UGC lead — written as ${brand}` });
     if (web) chips.push({ t: lead.domain ? `Has a site · ${lead.domain}` : 'No website', cls: lead.domain ? '' : 'g-warn' });
     else chips.push({ t: [lead.category, lead.subcategory].filter(Boolean).join(' · ') || 'Brand', cls: '' });
     if (lead.languages.length) chips.push({ t: lead.languages.join(' / '), cls: '' });

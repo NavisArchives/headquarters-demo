@@ -16,5 +16,14 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "hq", "database_id": "REPLACE_ME" }
   ],
-  "vars": { "ACCESS_TEAM": "", "ACCESS_AUD": "", "CF_ACCOUNT_ID": "REPLACE_ME", "LEADS_SUMMARY_URL": "" }
+  "vars": {
+    "ACCESS_TEAM": "", "ACCESS_AUD": "", "CF_ACCOUNT_ID": "", "LEADS_SUMMARY_URL": "",
+    // A fictional studio, so no real name, domain, brand or project is ever
+    // in a public screenshot.
+    "DEMO": "on",
+    "HQ_DOMAIN": "hq.kestrelstudio.com",
+    "HQ_OWNER": "Sam",
+    "HQ_BRAND_WEB": "Kestrel Studio",
+    "HQ_BRAND_UGC": "Fieldnote"
+  }
 }

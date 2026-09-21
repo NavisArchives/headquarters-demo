@@ -1,4 +1,6 @@
 import registry from '../../projects.json';
+import demoRegistry from '../../demo/registry.json';
+import { identityFrom, demoStatus } from '../shared/identity.js';
 import { createKeyCache } from '../shared/access-jwt.js';
 import { authenticate, handleLoginRoutes } from './auth.js';
 import { getStatus } from './status.js';
@@ -66,6 +68,11 @@ export default {
     if (!auth.ok) return auth.response;
     const { identity } = auth;
 
+    // The throwaway used for portfolio screenshots serves a fictional
+    // registry and a status nobody had to probe. Production never sets DEMO.
+    const demo = env.DEMO === 'on';
+    const reg = demo ? demoRegistry : registry;
+
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
       const origin = request.headers.get('Origin');
       if (origin && origin !== url.origin) return json({ error: 'Origin not allowed' }, 403);
@@ -74,7 +81,7 @@ export default {
     if (workspace) return workspace;
     // The registry goes in so finance can say which project an invoice is
     // for — the project page and the invoice are the same job in two places.
-    const finance = await handleFinance(request, env, url, registry);
+    const finance = await handleFinance(request, env, url, reg);
     if (finance) return finance;
     const projects = await handleProjects(request, env, url, SLUGS);
     if (projects) return projects;
@@ -99,20 +106,20 @@ export default {
     // Starting and stopping the dev servers on the Mac, through the same
     // bridge. The registry goes in because an unknown slug/service pair is
     // refused here, before anything is forwarded.
-    const services = await handleServices(request, env, url, registry, { ctx });
+    const services = await handleServices(request, env, url, reg, { ctx });
     if (services) return services;
 
     if (url.pathname === '/api/status') {
-      return json(await getStatus(registry, env, ctx));
+      return json(demo ? demoStatus(reg) : await getStatus(reg, env, ctx));
     }
 
     if (url.pathname === '/api/projects') {
-      return json({ email: identity.email ?? null, projects: registry });
+      return json({ email: identity.email ?? null, projects: reg, identity: identityFrom(env) });
     }
 
     if (url.pathname.startsWith('/p/')) {
       const slug = url.pathname.slice(3);
-      if (!SLUGS.has(slug)) return text('No such project', 404);
+      if (!(demo ? new Set(reg.map((p) => p.slug)) : SLUGS).has(slug)) return text('No such project', 404);
       return env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
     }
 

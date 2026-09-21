@@ -5,6 +5,7 @@ import { merge, macOnline } from './lib.js';
 import { el, clear, emptyState } from './dom.js';
 import { apiFetch } from './api.js';
 import { closeAllModals } from './leads-ui.js';
+import { setIdentity, identity } from './identity.js';
 import { renderHQ } from './screens/hq.js';
 import { renderProjectsList, renderProjectDetail } from './screens/projects.js';
 import { renderMissions } from './screens/missions.js';
@@ -164,6 +165,9 @@ function renderHeader() {
     emailChip.hidden = true;
   }
 
+  const domain = document.querySelector('.brand i');
+  if (domain) domain.textContent = identity().domain;
+
   document.getElementById('avatar').textContent = initials(store.email);
   if (!renderUserMenu.done) { renderUserMenu(); renderUserMenu.done = true; }
 }
@@ -191,6 +195,7 @@ async function loadShellData() {
   ]);
 
   if (projectsResult.status === 'fulfilled') {
+    setIdentity(projectsResult.value?.identity);
     store.projects = projectsResult.value?.projects ?? [];
     store.email = projectsResult.value?.email ?? null;
     store.projectsError = null;

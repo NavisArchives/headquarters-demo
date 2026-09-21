@@ -7,6 +7,7 @@ import {
   el, hero, emptyState, attentionRow, missionRow,
 } from '../dom.js';
 import { apiFetch } from '../api.js';
+import { identity } from '../identity.js';
 import { reachPills, ensureProjectStyles } from './projects.js';
 import { shortMoney, daysOverdue } from '../finance-lib.js';
 
@@ -480,7 +481,7 @@ export async function renderHQ(ctx) {
 
   // Behind the password gate there is no email to read a name from; this
   // is a one-owner dashboard, so the owner's first name is the fallback.
-  const name = firstNameFromEmail(store.email) || 'Andy';
+  const name = firstNameFromEmail(store.email) || identity().owner;
   const home = await loadHome(store);
 
   const attention = attentionCard(store, home, ctx.navigate);
