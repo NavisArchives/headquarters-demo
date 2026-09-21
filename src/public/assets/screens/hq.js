@@ -8,7 +8,7 @@ import {
 } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { shortMoney, daysOverdue } from '../finance-lib.js';
-import { projectRowsSection, reachPills } from './projects.js';
+
 
 function heroSub(status) {
   const day = new Intl.DateTimeFormat('en', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
@@ -158,12 +158,19 @@ function activitySection(activity) {
   return section;
 }
 
-const STATUS_CHIP = { in_progress: 'In progress', blocked: 'Blocked', pending: 'Ready', proposed: 'Proposed' };
 const monthOf = (value) => String(value ?? '').slice(0, 7);
+const SHOT_KEY = 'hq.home.site';
+const OPEN = ['in_progress', 'blocked', 'pending'];
 
-/** A widget: a card with an eyebrow and a scrolling body. */
-function widget(title, span, { link, linkTo, navigate, tone } = {}) {
-  const w = el('section', `card widget w-${span}${tone ? ` ${tone}` : ''}`);
+function dotFor(kind) {
+  if (kind === 'up' || kind === 'running') return 'd-ok';
+  if (kind === 'down' || kind === 'failed') return 'd-bad';
+  return kind ? 'd-warn' : 'd-idle';
+}
+
+/** A card with an eyebrow (and an optional link in it) and a body. */
+function card(title, { link, linkTo, navigate, right, extraClass = '' } = {}) {
+  const c = el('section', `card tight box ${extraClass}`.trim());
   const eyebrow = el('p', 'eyebrow');
   eyebrow.appendChild(document.createTextNode(title));
   if (link) {
@@ -171,116 +178,287 @@ function widget(title, span, { link, linkTo, navigate, tone } = {}) {
     a.href = linkTo;
     a.addEventListener('click', (e) => { e.preventDefault(); navigate?.(linkTo); });
     eyebrow.appendChild(a);
+  } else if (right) {
+    eyebrow.appendChild(el('span', 'n', right));
   }
-  w.appendChild(eyebrow);
-  const body = el('div', 'wscroll');
-  w.appendChild(body);
-  return { w, body, eyebrow };
+  c.appendChild(eyebrow);
+  return c;
 }
 
-/** One business, one strong tile: the name opens the project, the pills
- *  reach its live site, admin and local server directly. */
-function businessTile(project, navigate) {
-  const tile = el('div', 'biz-tile');
-  const open = el('button', 'biz-open');
-  open.type = 'button';
-  open.appendChild(el('b', null, project.name));
-  open.appendChild(el('span', 'arr', '→'));
-  open.addEventListener('click', () => navigate(`/p/${project.slug}`));
-  tile.appendChild(open);
-  const kind = project.state?.kind;
-  const dot = kind === 'up' || kind === 'running' ? 'd-ok' : (kind === 'down' || kind === 'failed' ? 'd-bad' : (kind ? 'd-warn' : 'd-idle'));
-  const state = el('div', 'biz-state');
-  state.appendChild(el('i', `dot ${dot}`));
-  const label = [project.state?.label, ...(project.state?.extra ?? []).map((x) => x.label)].filter(Boolean).join(' · ') || 'Unknown';
-  state.appendChild(document.createTextNode(label));
-  tile.appendChild(state);
-  tile.appendChild(reachPills(project, navigate));
-  return tile;
+/* ---------- the big figures beside the greeting ---------- */
+function counts(home, attentionCount, navigate) {
+  const wrap = el('div', 'counts');
+  const add = (value, label, to, warn = false) => {
+    const b = el('button', `count${warn ? ' is-warn' : ''}`);
+    b.type = 'button';
+    b.appendChild(el('b', null, value));
+    b.appendChild(el('i', null, label));
+    b.addEventListener('click', () => navigate(to));
+    wrap.appendChild(b);
+  };
+  const open = home.missions.filter((m) => OPEN.includes(m.status)).length;
+  add(String(open), 'missions open', '/missions');
+  add(home.overviewOk ? String(home.overview?.leads?.total ?? 0) : '—', 'leads', '/leads');
+  add(home.financeOverview ? shortMoney(home.financeOverview.paid_this_year_cents || 0) : '—', 'paid this year', '/finance');
+  add(String(attentionCount), 'need attention', '/missions', attentionCount > 0);
+  return wrap;
 }
 
-function missionsWidget(missions, ok, navigate) {
+/* ---------- the site card: one business at a time, a real screenshot ---------- */
+function siteCard(store, navigate) {
+  const businesses = store.merged.filter((p) => p.kind === 'business');
+  const clients = store.merged.filter((p) => p.kind !== 'business');
+  const c = el('section', 'card tight sitecard');
+  let current = businesses[0];
+  try {
+    const saved = localStorage.getItem(SHOT_KEY);
+    current = businesses.find((p) => p.slug === saved) || current;
+  } catch { /* private window */ }
+
+  const frame = el('div', 'frame');
+  const bar = el('div', 'frame__bar');
+  const dots = el('span', 'frame__dots');
+  dots.append(el('i'), el('i'), el('i'));
+  bar.appendChild(dots);
+  const url = el('span', 'frame__url');
+  bar.appendChild(url);
+  const tabs = el('div', 'frame__tabs');
+  tabs.setAttribute('role', 'tablist');
+  bar.appendChild(tabs);
+  frame.appendChild(bar);
+  const shot = el('div', 'frame__shot');
+  frame.appendChild(shot);
+  c.appendChild(frame);
+
+  const row = el('div', 'site-row');
+  const text = el('div');
+  const h2 = el('h2');
+  const desc = el('p');
+  text.append(h2, desc);
+  row.appendChild(text);
+  const openBtn = el('button', 'btn primary', 'Open site');
+  openBtn.type = 'button';
+  row.appendChild(openBtn);
+  c.appendChild(row);
+
+  const facts = el('div', 'facts');
+  c.appendChild(facts);
+
+  const clientsRow = el('div', 'clients-row');
+  clientsRow.appendChild(el('span', 'lbl', 'Clients'));
+  for (const p of clients) {
+    const chip = el('button', 'client-chip');
+    chip.type = 'button';
+    chip.appendChild(el('i', dotFor(p.state?.kind)));
+    chip.appendChild(document.createTextNode(p.name));
+    chip.title = p.state?.label || p.name;
+    chip.addEventListener('click', () => navigate(`/p/${p.slug}`));
+    clientsRow.appendChild(chip);
+  }
+  c.appendChild(clientsRow);
+
+  function fact(dot, big, small, onClick) {
+    const f = el(onClick ? 'button' : 'div', `fact${onClick ? ' is-link' : ''}`);
+    if (onClick) { f.type = 'button'; f.addEventListener('click', onClick); }
+    f.appendChild(el('i', dot));
+    f.appendChild(el('b', null, big));
+    f.appendChild(el('span', null, small));
+    return f;
+  }
+
+  function paint() {
+    if (!current) return;
+    const live = current.links?.live?.url || '';
+    url.textContent = live.replace(/^https?:\/\//, '').replace(/\/$/, '') || current.name;
+    tabs.replaceChildren();
+    for (const p of businesses) {
+      const t = el('button', null, p.name);
+      t.type = 'button';
+      t.setAttribute('role', 'tab');
+      t.setAttribute('aria-selected', String(p === current));
+      t.addEventListener('click', () => { current = p; try { localStorage.setItem(SHOT_KEY, p.slug); } catch { /* */ } paint(); });
+      tabs.appendChild(t);
+    }
+    shot.replaceChildren();
+    shot.classList.remove('none');
+    if (live) {
+      const img = el('img');
+      img.alt = `${current.name} — the live site`;
+      img.src = `/assets/shots/${current.slug}.jpg`;
+      img.addEventListener('error', () => { shot.classList.add('none'); shot.replaceChildren(el('span', null, 'No screenshot yet — run npm run shots')); });
+      shot.appendChild(img);
+    } else {
+      shot.classList.add('none');
+      shot.appendChild(el('span', null, 'Not live yet'));
+    }
+    h2.textContent = current.name;
+    desc.textContent = current.description || '';
+    openBtn.onclick = () => { if (live) window.open(live, '_blank', 'noopener'); };
+    openBtn.disabled = !live;
+
+    facts.replaceChildren();
+    const state = current.state;
+    facts.appendChild(fact(dotFor(state?.kind), state?.label || 'Unknown', state?.detail || (store.status ? 'status checked' : 'not checked'), () => navigate(`/p/${current.slug}`)));
+    const admins = [current.links?.admin].flat().filter(Boolean);
+    if (admins.length) {
+      const a = admins[0];
+      facts.appendChild(fact('d-ok', admins.length > 1 ? `${admins.length} admins` : 'Admin', a.how || a.url, () => window.open(a.url, '_blank', 'noopener')));
+    } else {
+      facts.appendChild(fact('d-idle', 'No admin', 'content lives in the repo'));
+    }
+    const local = current.links?.local;
+    if (local?.url) facts.appendChild(fact('d-idle', 'Local', local.url.replace(/^https?:\/\//, ''), () => navigate(`/p/${current.slug}`)));
+    else facts.appendChild(fact('d-idle', 'Hosted', current.hosted ? String(current.hosted).split(' — ')[0] : 'no local server'));
+  }
+  paint();
+  return c;
+}
+
+/* ---------- the missions ring ---------- */
+function ringCard(missions, ok, navigate) {
+  const c = card('Missions', { link: 'All →', linkTo: '/missions', navigate });
   const thisMonth = monthOf(new Date().toISOString());
-  const doneThisMonth = missions.filter((m) => m.status === 'done' && monthOf(m.done_at) === thisMonth).length;
-  const active = missions.filter((m) => m.status === 'in_progress');
+  const done = missions.filter((m) => m.status === 'done' && monthOf(m.done_at) === thisMonth).length;
+  const active = missions.filter((m) => m.status === 'in_progress').length;
+  const blocked = missions.filter((m) => m.status === 'blocked').length;
+  const ready = missions.filter((m) => m.status === 'pending').length;
+  const proposed = missions.filter((m) => m.status === 'proposed').length;
+  const target = done + active + blocked + ready;
+  const pct = target ? Math.round((done / target) * 100) : 0;
+
+  const ring = el('div', 'ring');
+  const r = 45; const circ = 2 * Math.PI * r;
+  ring.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="ring__track" cx="50" cy="50" r="${r}"></circle><circle class="ring__fill" cx="50" cy="50" r="${r}" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${(circ * (1 - pct / 100)).toFixed(1)}"></circle></svg>`;
+  const centre = el('div', 'ring__centre');
+  centre.appendChild(el('b', null, ok ? `${pct}%` : '—'));
+  centre.appendChild(el('span', null, 'done'));
+  ring.appendChild(centre);
+  c.appendChild(ring);
+
+  const legend = el('div', 'ring__legend');
+  const line = (cls, n, label) => { const d = el('div'); d.append(el('i', cls), el('b', null, String(n)), document.createTextNode(label)); return d; };
+  legend.appendChild(line('l-in', active, 'in progress'));
+  legend.appendChild(line('l-blocked', blocked, 'blocked'));
+  legend.appendChild(line('l-ready', ready, 'ready to start'));
+  if (proposed) legend.appendChild(line('l-proposed', proposed, 'proposals to read'));
+  c.appendChild(legend);
+  c.title = `${done} of ${target} done this month`;
+  return c;
+}
+
+/* ---------- needs attention: rows with a badge, one button ---------- */
+function attentionCard(store, home, navigate) {
+  const { missions, overview } = home;
+  const items = [];
+  for (const f of home.failures) items.push({ t: `${f.source} could not be loaded`, s: f.message, badge: '!', cls: 'b-bad', to: '/admin' });
+  for (const p of store.merged.filter((p) => p.state?.kind === 'down' || p.state?.kind === 'failed')) items.push({ t: p.name, s: p.state?.label || 'Down', badge: '!', cls: 'b-bad', to: `/p/${p.slug}` });
   const blocked = missions.filter((m) => m.status === 'blocked');
-  const pending = missions.filter((m) => m.status === 'pending');
-  const proposed = missions.filter((m) => m.status === 'proposed');
-  const shown = [...active, ...blocked, ...pending];
-  const target = doneThisMonth + shown.length;
+  for (const m of blocked) items.push({ t: m.title, s: m.blocked_on ? `Blocked: ${m.blocked_on}` : 'Blocked', badge: relativeTime(m.updated_at), cls: 'b-idle', to: '/missions' });
+  const proposed = missions.filter((m) => m.status === 'proposed').length;
+  if (proposed) items.push({ t: 'Proposals from replies', s: 'Read from an email — accept or decline each one', badge: String(proposed), cls: '', to: '/missions' });
+  const today = new Date().toISOString().slice(0, 10);
+  for (const inv of home.overdue) items.push({ t: `${inv.number} · ${inv.subject || 'Invoice'}`, s: `${shortMoney(inv.due_cents)} overdue`, badge: `${daysOverdue(inv.due_on, today)}d`, cls: 'b-bad', to: '/finance' });
+  for (const lead of overview.followups ?? []) items.push({ t: lead.name, s: 'Lead follow-up due', badge: lead.follow_up, cls: '', to: '/leads' });
 
-  const { w, body } = widget('Missions', 5, { link: 'All missions →', linkTo: '/missions', navigate });
-  const head = el('div', 'mi-head');
-  const big = el('div', 'big', `${doneThisMonth} of ${target}`);
-  big.appendChild(el('small', null, proposed.length ? `done this month · ${proposed.length} proposal${proposed.length === 1 ? '' : 's'} waiting` : 'done this month'));
-  head.appendChild(big);
-  const bar = el('div', 'mi-bar');
-  const fill = el('i');
-  fill.style.width = `${target ? Math.round((doneThisMonth / target) * 100) : 0}%`;
-  bar.appendChild(fill);
-  head.appendChild(bar);
-  w.insertBefore(head, body);
-
-  if (!shown.length) {
-    body.appendChild(emptyState(ok ? 'No open missions' : 'Missions could not be loaded', ok ? 'Add one from the Missions tab, or accept a proposal when a reply comes in.' : 'Reload the page.'));
-    return w;
+  const c = card('Needs attention', { right: items.length ? `${items.length}` : 'clear' });
+  const body = el('div', 'scroll');
+  if (!items.length) {
+    body.appendChild(emptyState('Nothing needs you', 'Anything down, blocked or overdue shows up here.'));
+  } else {
+    const list = el('div', 'att-list');
+    for (const it of items) {
+      const row = el('button', 'att-row');
+      row.type = 'button';
+      row.appendChild(el('i', `dot ${it.cls === 'b-bad' ? 'd-bad' : 'd-warn'}`));
+      const t = el('span', 't', it.t);
+      t.appendChild(el('small', null, it.s));
+      row.appendChild(t);
+      row.appendChild(el('span', `badge ${it.cls}`, it.badge));
+      row.addEventListener('click', () => navigate(it.to));
+      list.appendChild(row);
+    }
+    body.appendChild(list);
   }
-  const list = el('div', 'ml');
-  for (const m of shown) {
-    const row = el('button', 'ml-row');
-    row.type = 'button';
-    row.appendChild(el('span', 't', m.title));
-    row.appendChild(el('span', `chip s-${m.status}`, STATUS_CHIP[m.status] || m.status));
-    row.title = m.status === 'blocked' && m.blocked_on ? `Blocked: ${m.blocked_on}` : m.title;
-    row.addEventListener('click', () => navigate('/missions'));
-    list.appendChild(row);
-  }
-  body.appendChild(list);
-  return w;
+  c.appendChild(body);
+  const cta = el('div', 'cta');
+  const btn = el('button', 'btn primary', 'Open missions');
+  btn.type = 'button';
+  btn.addEventListener('click', () => navigate('/missions'));
+  cta.appendChild(btn);
+  c.appendChild(cta);
+  return { card: c, count: items.length };
 }
 
-function fig(value, label) {
-  const f = el('div', 'fig');
-  f.appendChild(el('b', null, value));
-  f.appendChild(el('span', null, label));
-  return f;
+/* ---------- leads & money, a twelve-week strip, the latest activity ---------- */
+function weekStrip(missions) {
+  const wrap = el('div', 'weekstrip__wrap');
+  const strip = el('div', 'weekstrip');
+  const now = new Date();
+  const weekStart = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+  const start = weekStart(now); start.setDate(start.getDate() - 11 * 7);
+  const counts = new Array(12).fill(0);
+  for (const m of missions) {
+    if (m.status !== 'done' || !m.done_at) continue;
+    const idx = Math.floor((weekStart(new Date(m.done_at)) - start) / (7 * 864e5));
+    if (idx >= 0 && idx < 12) counts[idx] += 1;
+  }
+  const max = Math.max(1, ...counts);
+  counts.forEach((n, i) => {
+    const cell = el('span', `weekstrip__cell${n ? ` w${Math.min(3, Math.ceil((n / max) * 3))}` : ''}`);
+    const d = new Date(start); d.setDate(d.getDate() + i * 7);
+    cell.title = `${n} mission${n === 1 ? '' : 's'} done · week of ${d.toLocaleDateString('en', { day: 'numeric', month: 'short' })}`;
+    strip.appendChild(cell);
+  });
+  wrap.appendChild(strip);
+  const labels = el('div', 'weekstrip__labels');
+  labels.append(el('span', null, '12 weeks ago'), el('span', null, 'this week'));
+  wrap.appendChild(labels);
+  return wrap;
 }
 
-function leadsWidget(home, navigate) {
-  const { w, body } = widget('Leads', 3, { link: 'Pipeline →', linkTo: '/leads', navigate });
+function bandCard(home, navigate) {
+  const c = card('Leads & money', { link: 'Open leads →', linkTo: '/leads', navigate });
+  const band = el('div', 'band');
+  const left = el('div', 'band-left');
+  const stats = el('div', 'stats');
+  const stat = (value, label, to, cls = '') => {
+    const s = el('button', `stat ${cls}`.trim());
+    s.type = 'button';
+    s.appendChild(el('b', null, value));
+    s.appendChild(el('span', null, label));
+    s.addEventListener('click', () => navigate(to));
+    stats.appendChild(s);
+  };
   const leads = home.overview?.leads;
-  if (!home.overviewOk) { body.appendChild(el('p', 'hint', 'Lead figures could not be loaded.')); return w; }
-  const figs = el('div', 'figs');
-  figs.appendChild(fig(String(leads?.total ?? 0), 'in the pipeline'));
-  const row = el('div', 'fig-row');
-  row.appendChild(fig(String(leads?.conversations ?? 0), 'conversations'));
-  row.appendChild(fig(String(leads?.won ?? 0), 'accepted'));
-  figs.appendChild(row);
-  body.appendChild(figs);
-  return w;
-}
-
-function moneyWidget(home, navigate) {
-  const { w, body } = widget('Money', 3, { link: 'Finance →', linkTo: '/finance', navigate });
+  if (home.overviewOk) {
+    stat(String(leads?.total ?? 0), 'in the pipeline', '/leads');
+    stat(String(leads?.conversations ?? 0), 'conversations', '/leads', 's-live');
+    stat(String(leads?.won ?? 0), 'accepted', '/leads');
+  } else {
+    stat('—', 'leads not loaded', '/leads', 's-warn');
+  }
   const f = home.financeOverview;
-  if (!f) { body.appendChild(el('p', 'hint', 'Finance could not be loaded.')); return w; }
-  const figs = el('div', 'figs');
-  figs.appendChild(fig(shortMoney(f.paid_this_year_cents || 0), 'paid this year'));
-  const row = el('div', 'fig-row');
-  row.appendChild(fig(shortMoney(f.outstanding_cents || 0), 'outstanding'));
-  row.appendChild(fig(shortMoney(f.not_yet_requested_cents || 0), 'not yet invoiced'));
-  figs.appendChild(row);
-  body.appendChild(figs);
-  return w;
-}
+  if (f) {
+    stat(shortMoney(f.paid_this_year_cents || 0), 'paid this year', '/finance', 's-live');
+    if (f.outstanding_cents > 0) stat(shortMoney(f.outstanding_cents), 'outstanding', '/finance', 's-warn');
+    if (f.not_yet_requested_cents > 0) stat(shortMoney(f.not_yet_requested_cents), 'not yet invoiced', '/finance');
+  }
+  left.appendChild(stats);
+  left.appendChild(weekStrip(home.missions));
+  band.appendChild(left);
 
-/** Move every child but the eyebrow into a scrolling body. */
-function widgetise(section, span) {
-  section.classList.add('widget', `w-${span}`);
-  const body = el('div', 'wscroll');
-  while (section.children.length > 1) body.appendChild(section.children[1]);
-  section.appendChild(body);
-  return section;
+  const right = el('div', 'box');
+  right.appendChild(el('p', 'eyebrow', 'Recent activity'));
+  const scroll = el('div', 'scroll');
+  const activity = home.overview?.activity ?? [];
+  if (!activity.length) scroll.appendChild(el('p', 'hint', 'Mission updates and lead activity will appear here.'));
+  const rows = el('div', 'rows');
+  for (const item of activity.slice(0, 6)) rows.appendChild(attentionRow({ dot: 'd-idle', who: item.title, sub: item.kind, when: relativeTime(item.at) }));
+  scroll.appendChild(rows);
+  right.appendChild(scroll);
+  band.appendChild(right);
+  c.appendChild(band);
+  return c;
 }
 
 export async function renderHQ(ctx) {
@@ -290,41 +468,25 @@ export async function renderHQ(ctx) {
   // Behind the password gate there is no email to read a name from; this
   // is a one-owner dashboard, so the owner's first name is the fallback.
   const name = firstNameFromEmail(store.email) || 'Andy';
-  root.appendChild(hero('Welcome back,', name, heroSub(store.status)));
-
   const home = await loadHome(store);
-  const { missions, overview } = home;
 
-  // Upper row: the businesses as three strong tiles, the clients beside them.
-  const upper = el('div', 'home-grid upper');
-  const businesses = store.merged.filter((p) => p.kind === 'business');
-  const biz = el('div', 'biz w-9');
-  for (const project of businesses) biz.appendChild(businessTile(project, ctx.navigate));
-  upper.appendChild(biz);
+  const attention = attentionCard(store, home, ctx.navigate);
 
-  const others = store.merged.filter((p) => p.kind !== 'business');
-  const clients = projectRowsSection(others, ctx.navigate);
-  clients.querySelector('.eyebrow').textContent = 'Clients';
-  widgetise(clients, 3).classList.add('clients');
-  upper.appendChild(clients);
-  root.appendChild(upper);
+  const top = el('div', 'home-hero');
+  top.appendChild(hero('Welcome back,', name, heroSub(store.status)));
+  top.appendChild(counts(home, attention.count, ctx.navigate));
+  root.appendChild(top);
 
-  // Lower rows: missions, attention, leads and money, activity.
-  const lower = el('div', 'home-grid lower');
-  const mw = missionsWidget(missions, home.missionsOk, ctx.navigate);
-  mw.classList.add('w-missions');
-  lower.appendChild(mw);
-
-  const attention = attentionSection(store.merged, missions, ctx.navigate, overview.followups ?? [], home.overdue, home.failures);
-  widgetise(attention, 4).classList.add('w-attention');
-  lower.appendChild(attention);
-
-  const lw = leadsWidget(home, ctx.navigate); lw.classList.add('w-leads'); lower.appendChild(lw);
-  const activity = activitySection(overview.activity ?? []);
-  widgetise(activity, 4).classList.add('w-activity');
-  lower.appendChild(activity);
-  const yw = moneyWidget(home, ctx.navigate); yw.classList.add('w-money'); lower.appendChild(yw);
-  root.appendChild(lower);
+  const main = el('div', 'home-main');
+  main.appendChild(siteCard(store, ctx.navigate));
+  const right = el('div', 'home-right');
+  const rtop = el('div', 'home-right-top');
+  rtop.appendChild(ringCard(home.missions, home.missionsOk, ctx.navigate));
+  rtop.appendChild(attention.card);
+  right.appendChild(rtop);
+  right.appendChild(bandCard(home, ctx.navigate));
+  main.appendChild(right);
+  root.appendChild(main);
 
   // The no-scroll contract needs the real distance to the top of the page
   // and whatever is drawn under the dashboard, known once the header has

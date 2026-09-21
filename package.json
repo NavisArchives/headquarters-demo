@@ -14,7 +14,8 @@
     "test:print": "node scripts/print-pages.mjs",
     "check:overlap": "node scripts/overlap-check.mjs",
     "test:pdf": "node scripts/invoice-pdf.mjs",
-    "check:visual": "node scripts/visual-sweep.mjs"
+    "check:visual": "node scripts/visual-sweep.mjs",
+    "shots": "node scripts/site-shots.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
