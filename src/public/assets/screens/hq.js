@@ -7,6 +7,7 @@ import {
   el, hero, emptyState, attentionRow, missionRow,
 } from '../dom.js';
 import { apiFetch } from '../api.js';
+import { reachPills, ensureProjectStyles } from './projects.js';
 import { shortMoney, daysOverdue } from '../finance-lib.js';
 
 
@@ -206,7 +207,6 @@ function counts(home, attentionCount, navigate) {
 /* ---------- the site card: one business at a time, a real screenshot ---------- */
 function siteCard(store, navigate) {
   const businesses = store.merged.filter((p) => p.kind === 'business');
-  const clients = store.merged.filter((p) => p.kind !== 'business');
   const c = el('section', 'card tight sitecard');
   let current = businesses[0];
   try {
@@ -242,19 +242,6 @@ function siteCard(store, navigate) {
 
   const facts = el('div', 'facts');
   c.appendChild(facts);
-
-  const clientsRow = el('div', 'clients-row');
-  clientsRow.appendChild(el('span', 'lbl', 'Clients'));
-  for (const p of clients) {
-    const chip = el('button', 'client-chip');
-    chip.type = 'button';
-    chip.appendChild(el('i', dotFor(p.state?.kind)));
-    chip.appendChild(document.createTextNode(p.name));
-    chip.title = p.state?.label || p.name;
-    chip.addEventListener('click', () => navigate(`/p/${p.slug}`));
-    clientsRow.appendChild(chip);
-  }
-  c.appendChild(clientsRow);
 
   function fact(dot, big, small, onClick) {
     const f = el(onClick ? 'button' : 'div', `fact${onClick ? ' is-link' : ''}`);
@@ -310,6 +297,32 @@ function siteCard(store, navigate) {
     else facts.appendChild(fact('d-idle', 'Hosted', current.hosted ? String(current.hosted).split(' — ')[0] : 'no local server'));
   }
   paint();
+  return c;
+}
+
+/* ---------- clients: one row each, with the ways to reach them ---------- */
+function clientsCard(store, navigate) {
+  ensureProjectStyles();
+  const clients = store.merged.filter((p) => p.kind !== 'business');
+  const c = card('Clients', { right: `${clients.length}` });
+  const scroll = el('div', 'scroll');
+  const list = el('div', 'cl-list');
+  for (const p of clients) {
+    const row = el('div', 'cl-row');
+    const open = el('button', 'cl-open');
+    open.type = 'button';
+    open.appendChild(el('i', `dot ${dotFor(p.state?.kind)}`));
+    const text = el('span', 'cl-text');
+    text.appendChild(el('b', null, p.name));
+    text.appendChild(el('small', null, [p.kind === 'prospect' ? 'Potential client' : null, p.state?.label].filter(Boolean).join(' · ') || 'Client'));
+    open.appendChild(text);
+    open.addEventListener('click', () => navigate(`/p/${p.slug}`));
+    row.appendChild(open);
+    row.appendChild(reachPills(p, navigate));
+    list.appendChild(row);
+  }
+  scroll.appendChild(list);
+  c.appendChild(scroll);
   return c;
 }
 
@@ -478,7 +491,10 @@ export async function renderHQ(ctx) {
   root.appendChild(top);
 
   const main = el('div', 'home-main');
-  main.appendChild(siteCard(store, ctx.navigate));
+  const left = el('div', 'home-left');
+  left.appendChild(siteCard(store, ctx.navigate));
+  left.appendChild(clientsCard(store, ctx.navigate));
+  main.appendChild(left);
   const right = el('div', 'home-right');
   right.appendChild(ringCard(home.missions, home.missionsOk, ctx.navigate));
   right.appendChild(attention.card);
