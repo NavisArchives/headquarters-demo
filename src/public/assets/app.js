@@ -13,17 +13,46 @@ import { renderFinance, renderInvoicePage, invoiceFonts } from './screens/financ
 import { renderAdmin } from './screens/admin.js';
 
 /* ---- palette: Forest (default) or Marine, remembered per browser ---- */
-const THEME_COLOR = { forest: '#101613', marine: '#0B1626' };
+const THEMES = [['forest', '●', 'Forest', '#101613'], ['marine', '◆', 'Marine', '#0B1626']];
 function currentTheme() { return document.documentElement.dataset.theme === 'marine' ? 'marine' : 'forest'; }
 function applyTheme(name) {
   if (name === 'marine') document.documentElement.dataset.theme = 'marine';
   else delete document.documentElement.dataset.theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[name]);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEMES.find(([id]) => id === name)?.[3]);
   try { localStorage.setItem('hq-theme', name); } catch { /* private window */ }
-  const btn = document.getElementById('themebtn');
-  if (btn) btn.textContent = name === 'marine' ? 'Forest' : 'Marine'; // the button names the other one
 }
-document.getElementById('themebtn')?.addEventListener('click', () => applyTheme(currentTheme() === 'marine' ? 'forest' : 'marine'));
+
+/** The initials open a small menu: who is signed in, the palette, sign out. */
+function renderUserMenu() {
+  const avatar = document.getElementById('avatar');
+  const list = document.getElementById('usermenu-list');
+  if (!avatar || !list) return;
+  const paint = () => {
+    list.replaceChildren();
+    const who = el('div', 'menu__who');
+    who.appendChild(el('b', null, 'Headquarters'));
+    who.appendChild(el('small', null, store.email || 'local'));
+    list.appendChild(who);
+    const current = currentTheme();
+    for (const [id, glyph, label] of THEMES) {
+      const b = el('button', `menu__item${id === current ? ' is-on' : ''}`, `${glyph}  ${label}`);
+      b.type = 'button';
+      b.setAttribute('role', 'menuitemradio');
+      b.setAttribute('aria-checked', String(id === current));
+      b.addEventListener('click', () => { applyTheme(id); paint(); });
+      list.appendChild(b);
+    }
+    list.appendChild(el('hr', 'menu__rule'));
+    const out = el('a', 'menu__item', 'Sign out');
+    out.href = '/logout';
+    out.setAttribute('role', 'menuitem');
+    list.appendChild(out);
+  };
+  const toggle = (open) => { list.hidden = !open; avatar.setAttribute('aria-expanded', String(open)); };
+  avatar.addEventListener('click', (e) => { e.stopPropagation(); paint(); toggle(list.hidden); });
+  document.addEventListener('click', (e) => { if (!list.contains(e.target) && e.target !== avatar) toggle(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggle(false); });
+}
 applyTheme(currentTheme());
 
 const NAV = [
@@ -128,6 +157,7 @@ function renderHeader() {
   signout.href = store.email ? '/cdn-cgi/access/logout' : '/logout';
 
   document.getElementById('avatar').textContent = initials(store.email);
+  if (!renderUserMenu.done) { renderUserMenu(); renderUserMenu.done = true; }
 }
 
 function showSessionEndedBanner() {

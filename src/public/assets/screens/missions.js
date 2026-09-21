@@ -13,6 +13,7 @@
 // words attached.
 
 import { el } from '../dom.js';
+import { openMyInfo } from './myinfo.js';
 import { apiFetch, ApiError } from '../api.js';
 import { fetchReviews, scanReplies } from '../replies-ui.js';
 
@@ -496,6 +497,12 @@ export async function renderMissions(ctx = {}) {
     meter.appendChild(el('span', null, `${doneThisMonth} of ${target} done`));
     month.appendChild(meter);
     acts.appendChild(month);
+
+    const me = el('button', 'btn', 'My information');
+    me.type = 'button';
+    me.title = 'Everything a creator or partner form asks for, ready to copy';
+    me.addEventListener('click', () => { openMyInfo(); });
+    acts.appendChild(me);
 
     const add = el('button', 'btn primary', '+ New mission');
     add.type = 'button';

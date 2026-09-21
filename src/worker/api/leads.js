@@ -8,6 +8,7 @@ import { runImport } from '../import-leads.js';
 
 const COLLECTION = '/api/leads';
 const PROFILE_PATH = '/api/settings/profile';
+const MYINFO_PATH = '/api/settings/myinfo';
 
 // dataset and id are validated separately against this, the same kebab-case
 // rule the project registry uses — a uid that fails either half is 404, and
@@ -175,6 +176,17 @@ async function handleProfilePut(env, request) {
   return json({ profile: body });
 }
 
+async function handleMyInfoGet(env) {
+  const info = await getSetting(env.DB, 'myinfo');
+  return json({ myinfo: info ?? null });
+}
+
+async function handleMyInfoPut(env, request) {
+  const body = await readJsonObject(request);
+  await setSetting(env.DB, 'myinfo', body);
+  return json({ myinfo: body });
+}
+
 async function handleCompose(env, uid, url) {
   const lead = await getLead(env.DB, uid);
   if (!lead) return notFound();
@@ -243,6 +255,12 @@ export async function handleLeads(request, env, url) {
     if (pathname === PROFILE_PATH) {
       if (request.method === 'GET') return await handleProfileGet(env);
       if (request.method === 'PUT') return await handleProfilePut(env, request);
+      return json({ error: 'method not allowed' }, 405);
+    }
+
+    if (pathname === MYINFO_PATH) {
+      if (request.method === 'GET') return await handleMyInfoGet(env);
+      if (request.method === 'PUT') return await handleMyInfoPut(env, request);
       return json({ error: 'method not allowed' }, 405);
     }
 

@@ -301,6 +301,17 @@ describe('GET, PUT /api/settings/profile', () => {
   });
 });
 
+describe('GET, PUT /api/settings/myinfo', () => {
+  it('returns null when unset and saves what it is given', async () => {
+    const empty = fakeDb([{ match: SETTINGS_SELECT, first: null }]);
+    expect((await (await call('GET', '/api/settings/myinfo', undefined, { DB: empty })).json()).myinfo).toBeNull();
+    const db = fakeDb([{ match: SETTINGS_INSERT }]);
+    const res = await call('PUT', '/api/settings/myinfo', { person: { name: 'Andy' } }, { DB: db });
+    expect(res.status).toBe(200);
+    expect((await res.json()).myinfo).toEqual({ person: { name: 'Andy' } });
+  });
+});
+
 describe('GET /api/leads/<uid>/compose', () => {
   it('composes a template draft with the designed HTML and a fresh pixel token', async () => {
     const db = fakeDb([

@@ -13,7 +13,9 @@
   letter-spacing: -.04em; line-height: 1.02;
 }
 .ms-head .ms-sub { margin: 10px 0 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
-.ms-head-acts { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-left: auto; }
+/* The buttons sit on the meter's own line, not centred against eyebrow-plus-meter. */
+.ms-head-acts { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-left: auto; }
+.ms-head-acts .btn { min-height: 40px; }
 @media (max-width: 760px) { .ms-head-acts { margin-left: 0; flex: 1 1 100%; } }
 
 .ms-month { min-width: 0; }

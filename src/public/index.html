@@ -156,7 +156,29 @@
     background: var(--green-deep); color: var(--on-green);
     display: grid; place-items: center;
     font-size: 12.5px; font-weight: 600; letter-spacing: .02em;
+    border: 0; padding: 0; font-family: inherit; cursor: pointer;
   }
+  /* The initials open a small menu: the palette, then sign out — the same
+     menu the Marc Aubin editor has, so the two feel like one family. */
+  .menu { position: relative; }
+  .menu__list {
+    position: absolute; right: 0; top: calc(100% + 8px); z-index: 30;
+    min-width: 200px; padding: 6px; display: grid; gap: 2px;
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: var(--r-sm); box-shadow: var(--shadow);
+  }
+  .menu__list[hidden] { display: none; }
+  .menu__who { padding: 8px 10px 10px; display: grid; gap: 2px; }
+  .menu__who b { font-size: 13.5px; }
+  .menu__who small { font-family: var(--mono); font-size: var(--micro); color: var(--muted); overflow-wrap: anywhere; }
+  .menu__item {
+    font: inherit; font-size: 13.5px; text-align: left; color: var(--ink-2);
+    background: transparent; border: 0; border-radius: 8px; padding: 8px 10px; cursor: pointer;
+    text-decoration: none; display: block; width: 100%;
+  }
+  .menu__item:hover { background: var(--soft-2); color: var(--ink); }
+  .menu__item.is-on { color: var(--ink); font-weight: 500; }
+  .menu__rule { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0; }
 
   /* ---------- hero ---------- */
   .hero { display: flex; align-items: flex-start; gap: 28px; flex-wrap: wrap; padding-block: 26px 10px; }
@@ -831,9 +853,9 @@
      "Mac online" / "Sign out" / the avatar — three bands of chrome before
      any content. Two rows instead, laid out explicitly:
 
-       row 1   HEADQUARTERS                    Sign out   (HQ)
+       row 1   HEADQUARTERS                               (HQ)
                hq.example.com
-       row 2   [ Projects · Missions · … ]  Marine  Mac online
+       row 2   [ Projects · Missions · … ]     Mac online
 
      The pills keep scrolling inside themselves (min-width: 0 is what lets
      them: a grid item's default min-width: auto would otherwise refuse to
@@ -843,8 +865,8 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto auto;
       grid-template-areas:
-        "brand brand-end brand-avatar"
-        "nav   theme     mac"
+        "brand brand-avatar brand-avatar"
+        "nav   mac       mac"
         "mail  mail      mail";
       align-items: center;
       column-gap: 10px;
@@ -861,14 +883,12 @@
     /* One line, always: at 360 the domain is within a few pixels of the
        column, and a wrap would put "COM" on a line of its own. */
     .brand i { white-space: nowrap; font-size: var(--micro); }
-    #signout { grid-area: brand-end; }
-    .avatar { grid-area: brand-avatar; }
+    .menu { grid-area: brand-avatar; }
     nav.pills { grid-area: nav; margin-inline: 0; min-width: 0; }
     /* The status chip rides the right end of the pills row, spanning the two
        narrow columns so neither the avatar's nor Sign out's column has to be
        as wide as the chip — which is what squeezed the domain into two lines. */
     #macbtn { grid-area: mac; justify-self: end; }
-    #themebtn { grid-area: theme; justify-self: end; }
     /* Only present behind Access; given its own line so a long address can
        never widen the two rows above it. */
     .email-chip {
@@ -882,12 +902,12 @@
      of the full width — let the chip give up its padding before the row does. */
   @media (max-width: 400px) {
     .topbar-inner { column-gap: 8px; }
-    #signout { padding-inline: 11px; }
   }
 
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 <link rel="stylesheet" href="/assets/working.css">
+<link rel="stylesheet" href="/assets/myinfo.css">
 </head>
 <body>
 
@@ -895,11 +915,12 @@
   <div class="wrap topbar-inner">
     <div class="brand"><b>HEADQUARTERS</b><i>hq.example.com</i></div>
     <nav class="pills" id="nav" aria-label="Sections"></nav>
-    <button type="button" class="chip-btn" id="themebtn" aria-label="Switch palette" title="Switch between Forest and Marine">Marine</button>
     <span class="chip-btn" id="macbtn"><i class="dot d-ok"></i>Mac online</span>
     <span class="email-chip" id="email-chip" hidden></span>
-    <a class="chip-btn" id="signout" href="/logout">Sign out</a>
-    <div class="avatar" id="avatar">HQ</div>
+    <div class="menu" id="usermenu">
+      <button type="button" class="avatar" id="avatar" aria-haspopup="menu" aria-expanded="false" title="Palette and sign out">HQ</button>
+      <div class="menu__list" id="usermenu-list" role="menu" hidden></div>
+    </div>
   </div>
 </header>
 
