@@ -197,10 +197,9 @@ function counts(home, attentionCount, navigate) {
     wrap.appendChild(b);
   };
   const open = home.missions.filter((m) => OPEN.includes(m.status)).length;
+  add(String(attentionCount), 'need attention', '/missions', attentionCount > 0);
   add(String(open), 'missions open', '/missions');
   add(home.overviewOk ? String(home.overview?.leads?.total ?? 0) : '—', 'leads', '/leads');
-  add(home.financeOverview ? shortMoney(home.financeOverview.paid_this_year_cents || 0) : '—', 'paid this year', '/finance');
-  add(String(attentionCount), 'need attention', '/missions', attentionCount > 0);
   return wrap;
 }
 
@@ -394,75 +393,71 @@ function attentionCard(store, home, navigate) {
   return { card: c, count: items.length };
 }
 
-/* ---------- leads & money, a twelve-week strip, the latest activity ---------- */
-function weekStrip(missions) {
-  const wrap = el('div', 'weekstrip__wrap');
-  const strip = el('div', 'weekstrip');
-  const now = new Date();
-  const weekStart = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
-  const start = weekStart(now); start.setDate(start.getDate() - 11 * 7);
-  const counts = new Array(12).fill(0);
-  for (const m of missions) {
-    if (m.status !== 'done' || !m.done_at) continue;
-    const idx = Math.floor((weekStart(new Date(m.done_at)) - start) / (7 * 864e5));
-    if (idx >= 0 && idx < 12) counts[idx] += 1;
-  }
-  const max = Math.max(1, ...counts);
-  counts.forEach((n, i) => {
-    const cell = el('span', `weekstrip__cell${n ? ` w${Math.min(3, Math.ceil((n / max) * 3))}` : ''}`);
-    const d = new Date(start); d.setDate(d.getDate() + i * 7);
-    cell.title = `${n} mission${n === 1 ? '' : 's'} done · week of ${d.toLocaleDateString('en', { day: 'numeric', month: 'short' })}`;
-    strip.appendChild(cell);
-  });
-  wrap.appendChild(strip);
-  const labels = el('div', 'weekstrip__labels');
-  labels.append(el('span', null, '12 weeks ago'), el('span', null, 'this week'));
-  wrap.appendChild(labels);
-  return wrap;
+/* ---------- money: the three figures and the last six months ---------- */
+function statButton(value, label, to, navigate, cls = '') {
+  const b = el('button', `stat ${cls}`.trim());
+  b.type = 'button';
+  b.appendChild(el('b', null, value));
+  b.appendChild(el('span', null, label));
+  b.addEventListener('click', () => navigate(to));
+  return b;
 }
 
-function bandCard(home, navigate) {
-  const c = card('Leads & money', { link: 'Open leads →', linkTo: '/leads', navigate });
-  const band = el('div', 'band');
-  const left = el('div', 'band-left');
-  const stats = el('div', 'stats');
-  const stat = (value, label, to, cls = '') => {
-    const s = el('button', `stat ${cls}`.trim());
-    s.type = 'button';
-    s.appendChild(el('b', null, value));
-    s.appendChild(el('span', null, label));
-    s.addEventListener('click', () => navigate(to));
-    stats.appendChild(s);
-  };
-  const leads = home.overview?.leads;
-  if (home.overviewOk) {
-    stat(String(leads?.total ?? 0), 'in the pipeline', '/leads');
-    stat(String(leads?.conversations ?? 0), 'conversations', '/leads', 's-live');
-    stat(String(leads?.won ?? 0), 'accepted', '/leads');
-  } else {
-    stat('—', 'leads not loaded', '/leads', 's-warn');
-  }
+function moneyCard(home, navigate) {
+  const c = card('Money', { link: 'Finance →', linkTo: '/finance', navigate });
   const f = home.financeOverview;
-  if (f) {
-    stat(shortMoney(f.paid_this_year_cents || 0), 'paid this year', '/finance', 's-live');
-    if (f.outstanding_cents > 0) stat(shortMoney(f.outstanding_cents), 'outstanding', '/finance', 's-warn');
-    if (f.not_yet_requested_cents > 0) stat(shortMoney(f.not_yet_requested_cents), 'not yet invoiced', '/finance');
-  }
-  left.appendChild(stats);
-  left.appendChild(weekStrip(home.missions));
-  band.appendChild(left);
+  if (!f) { c.appendChild(el('p', 'hint', 'Finance could not be loaded.')); return c; }
+  const stats = el('div', 'stats');
+  stats.appendChild(statButton(shortMoney(f.paid_this_year_cents || 0), 'paid this year', '/finance', navigate, 's-live'));
+  stats.appendChild(statButton(shortMoney(f.outstanding_cents || 0), 'outstanding', '/finance', navigate, f.outstanding_cents > 0 ? 's-warn' : ''));
+  if (f.not_yet_requested_cents > 0) stats.appendChild(statButton(shortMoney(f.not_yet_requested_cents), 'not yet invoiced', '/finance', navigate, 'wide'));
+  c.appendChild(stats);
 
-  const right = el('div', 'box');
-  right.appendChild(el('p', 'eyebrow', 'Recent activity'));
+  // Six months of what came in, the current month last.
+  const now = new Date();
+  const months = [];
+  for (let i = 5; i >= 0; i -= 1) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+  const byMonth = new Map((f.by_month || []).map((m) => [m.month, m.cents]));
+  const max = Math.max(1, ...months.map((m) => byMonth.get(m) || 0));
+  const wrap = el('div', 'bars__wrap');
+  const bars = el('div', 'bars');
+  months.forEach((m, i) => {
+    const cents = byMonth.get(m) || 0;
+    const bar = el('i', i === months.length - 1 ? 'is-now' : '');
+    bar.style.height = `${Math.max(6, Math.round((cents / max) * 100))}%`;
+    bar.title = `${shortMoney(cents)} · ${new Date(`${m}-01T00:00:00`).toLocaleDateString('en', { month: 'short', year: 'numeric' })}`;
+    bars.appendChild(bar);
+  });
+  wrap.appendChild(bars);
+  const labels = el('div', 'bars__labels');
+  labels.append(el('span', null, new Date(`${months[0]}-01T00:00:00`).toLocaleDateString('en', { month: 'short' })), el('span', null, 'this month'));
+  wrap.appendChild(labels);
+  c.appendChild(wrap);
+  return c;
+}
+
+/* ---------- leads: the pipeline figures and what happened last ---------- */
+function leadsCard(home, navigate) {
+  const c = card('Leads', { link: 'Pipeline →', linkTo: '/leads', navigate });
+  const leads = home.overview?.leads;
+  const stats = el('div', 'stats');
+  if (home.overviewOk) {
+    stats.appendChild(statButton(String(leads?.total ?? 0), 'in the pipeline', '/leads', navigate));
+    stats.appendChild(statButton(String(leads?.conversations ?? 0), 'conversations', '/leads', navigate, 's-live'));
+    stats.appendChild(statButton(String(leads?.won ?? 0), 'accepted', '/leads', navigate, 'wide'));
+  } else {
+    stats.appendChild(statButton('—', 'leads not loaded', '/leads', navigate, 'wide s-warn'));
+  }
+  c.appendChild(stats);
   const scroll = el('div', 'scroll');
   const activity = home.overview?.activity ?? [];
-  if (!activity.length) scroll.appendChild(el('p', 'hint', 'Mission updates and lead activity will appear here.'));
   const rows = el('div', 'rows');
-  for (const item of activity.slice(0, 6)) rows.appendChild(attentionRow({ dot: 'd-idle', who: item.title, sub: item.kind, when: relativeTime(item.at) }));
-  scroll.appendChild(rows);
-  right.appendChild(scroll);
-  band.appendChild(right);
-  c.appendChild(band);
+  for (const item of activity.slice(0, 5)) rows.appendChild(attentionRow({ dot: 'd-idle', who: item.title, sub: item.kind, when: relativeTime(item.at) }));
+  if (activity.length) scroll.appendChild(rows);
+  c.appendChild(scroll);
   return c;
 }
 
@@ -485,11 +480,10 @@ export async function renderHQ(ctx) {
   const main = el('div', 'home-main');
   main.appendChild(siteCard(store, ctx.navigate));
   const right = el('div', 'home-right');
-  const rtop = el('div', 'home-right-top');
-  rtop.appendChild(ringCard(home.missions, home.missionsOk, ctx.navigate));
-  rtop.appendChild(attention.card);
-  right.appendChild(rtop);
-  right.appendChild(bandCard(home, ctx.navigate));
+  right.appendChild(ringCard(home.missions, home.missionsOk, ctx.navigate));
+  right.appendChild(attention.card);
+  right.appendChild(moneyCard(home, ctx.navigate));
+  right.appendChild(leadsCard(home, ctx.navigate));
   main.appendChild(right);
   root.appendChild(main);
 
