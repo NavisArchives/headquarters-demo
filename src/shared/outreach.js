@@ -9,23 +9,60 @@
    — that data now arrives as parameters (`profile`, `draft`) instead. The module
    is pure: no DOM, no globals, no storage. */
 
+/* Two brands, never mixed. Website leads (dataset business "Web design") are
+   written as Realis Studio; every UGC / influencer lead as andyssarchives.
+   The brand decides studio, address, portfolio, socials and the email's hero
+   image; the person's profile only ever supplies name and phone. Nothing in
+   a Realis email mentions Andy's personal story. */
+export const BRANDS = {
+  realis: {
+    key: "realis",
+    studio: "Realis Studio",
+    email: "hello@realisstudio.com",
+    portfolio: "https://realisstudio.com",
+    social: "",
+    hero: "https://realisstudio.com/og.png"
+  },
+  archive: {
+    key: "archive",
+    studio: "andyssarchives",
+    email: "contact@andyssarchives.com",
+    portfolio: "https://andyssarchives.com",
+    social: "@fieldnote.studio",
+    hero: ""
+  }
+};
+var BRAND_KEYS = ["studio", "email", "portfolio", "social", "hero"];
+
+export function brandFor(row) {
+  return row && row.business === "Web design" ? BRANDS.realis : BRANDS.archive;
+}
+
 export const DEFAULT_PROFILE = {
   name: "Andy",
-  studio: "Andy’s Archive",
-  email: "owner@example.com",
+  studio: BRANDS.archive.studio,
+  email: BRANDS.archive.email,
   phone: "+32 400 00 00 00",
-  portfolio: "https://andyssarchives.com",
-  social: "@fieldnote.studio",
+  portfolio: BRANDS.archive.portfolio,
+  social: BRANDS.archive.social,
   hero: ""
 };
 
 // Merge a partial profile onto the defaults the same way the old app's
 // localStorage-backed `profile()` did: an empty or missing value falls back.
-function resolveProfile(p) {
+// Then the brand overrides its own fields — a saved profile cannot put the
+// andyssarchives address under a Realis Studio email.
+function resolveProfile(p, brand) {
   p = p || {};
   var o = {};
   for (var k in DEFAULT_PROFILE) o[k] = p[k] != null && p[k] !== "" ? p[k] : DEFAULT_PROFILE[k];
+  if (brand) BRAND_KEYS.forEach(function (k) { o[k] = brand[k]; });
   return o;
+}
+
+/** The profile a lead's email is signed with: the person plus the lead's brand. */
+export function profileFor(row, profile) {
+  return resolveProfile(profile, brandFor(row));
 }
 
 /* ---------- which language, which angle ---------- */
@@ -130,12 +167,14 @@ var CLOSE_AGENCY = {
   NL: "Ik word graag opgenomen in jullie creator-bestand. Hoe ziet jullie onboarding eruit, en met welke tarieven werken jullie doorgaans?\n\n" + SIGN.NL
 };
 
-/* Web-design prospects are cold B2B, not brands you've worked with:
-   no travel story, and the ask is a visual take rather than a rate card. */
+/* Web-design prospects are cold B2B, written as Realis Studio: no personal
+   story, no travel, nothing about Andy beyond the first name. The studio is
+   specialised in websites and social media for architects and plastic
+   surgeons, and the ask is a visual take rather than a rate card. */
 var INTRO_WEB = {
-  EN: "{{greeting}},\n\nI'm Andy, a web designer and developer in Brussels. I came across your website and wanted to flag one thing.\n",
-  FR: "{{greeting}},\n\nJe m'appelle Andy, web designer et développeur à Bruxelles. Je suis tombé sur votre site et je voulais relever un point.\n",
-  NL: "{{greeting}},\n\nIk ben Andy, webdesigner en developer uit Brussel. Ik kwam jullie website tegen en wilde één ding aanstippen.\n"
+  EN: "{{greeting}},\n\nI'm Andy from Realis Studio, a Brussels studio specialised in websites and social media for architects and plastic surgeons. I came across your website and wanted to flag one thing.\n",
+  FR: "{{greeting}},\n\nJe suis Andy, de Realis Studio, un studio bruxellois spécialisé dans les sites web et les réseaux sociaux des architectes et des chirurgiens plasticiens. Je suis tombé sur votre site et je voulais relever un point.\n",
+  NL: "{{greeting}},\n\nIk ben Andy van Realis Studio, een Brussels studio gespecialiseerd in websites en social media voor architecten en plastisch chirurgen. Ik kwam jullie website tegen en wilde één ding aanstippen.\n"
 };
 var CLOSE_WEB = {
   EN: "Could I send you a short visual take — what your homepage would look like rebuilt? No obligation; if it isn't for you, you've lost nothing.\n\n" + SIGN.EN,
@@ -166,9 +205,9 @@ var WHY = {
     NL: "Ik ben filmmaker en UGC-creator met een kleine studio, andyssarchives, tussen Berlijn en Brussel. Ik lever native in het Nederlands, Frans en Engels — in de praktijk: dezelfde campagne in twee of drie taalversies vanuit één draaidag, zonder tweede casting. Achtergrond: langlopend ambassadeurschap voor Brand One, Brand Two, Brand Three en Brand Four, betaalde campagnes voor Brand Five en Brand Six, en een achtergrond in filmproductie — ik schrijf, film, belicht en monteer zelf. Daarnaast bouw ik software, waardoor ik snel ben op tech- en app-briefings waar andere creators vanaf blijven."
   },
   webdesign: {
-    EN: "I design and build complete website rebuilds for established Belgian businesses: new structure, new design, fast on mobile, ready to be found. Recently an architecture practice and a plastic surgeon in Brussels.",
-    FR: "Je conçois et réalise des refontes complètes pour des entreprises belges établies : nouvelle structure, nouveau design, rapide sur mobile, prêt à être trouvé. Récemment un bureau d'architectes et un chirurgien plasticien à Bruxelles.",
-    NL: "Ik ontwerp en bouw volledige websiteherbouwen voor gevestigde Belgische bedrijven: nieuwe structuur, nieuw ontwerp, snel op mobiel, klaar om gevonden te worden. Recent onder meer een architectenbureau en een plastisch chirurg in Brussel."
+    EN: "We design and build complete rebuilds: new structure, new design, fast on mobile, ready to be found. We can also run the social media that sends people to it. Recent work includes an architecture practice and a plastic surgeon in Brussels: {{portfolio}}",
+    FR: "Nous concevons et réalisons des refontes complètes, avec une nouvelle structure, un nouveau design, rapide sur mobile, prêt à être trouvé. Nous pouvons aussi gérer les réseaux sociaux qui y amènent du monde. Récemment : un bureau d'architectes et un chirurgien plasticien à Bruxelles : {{portfolio}}",
+    NL: "We ontwerpen en bouwen volledige herbouwen: nieuwe structuur, nieuw ontwerp, snel op mobiel, klaar om gevonden te worden. We kunnen ook de social media doen die mensen naar de site brengt. Recent onder meer een architectenbureau en een plastisch chirurg in Brussel: {{portfolio}}"
   }
 };
 
@@ -177,7 +216,7 @@ var SUBJECT = {
   tech:      { EN: "UGC creator who can actually demo the product — {{brand}}", FR: "Créateur UGC capable de vraiment démontrer le produit — {{brand}}", NL: "UGC-creator die het product echt kan demonstreren — {{brand}}" },
   food:      { EN: "Back in Europe — UGC and food video for {{brand}}", FR: "De retour en Europe — UGC et vidéo food pour {{brand}}", NL: "Terug in Europa — UGC en foodvideo voor {{brand}}" },
   agency:    { EN: "Creator application — EN/FR/NL, Berlin & Brussels", FR: "Candidature créateur — FR/NL/EN, Berlin & Bruxelles", NL: "Aanmelding als creator — NL/FR/EN, Berlijn & Brussel" },
-  webdesign: { EN: "Your website — a quick note from a Brussels web designer", FR: "Votre site — une remarque rapide d'un web designer bruxellois", NL: "Jullie website — korte opmerking van een webdesigner uit Brussel" }
+  webdesign: { EN: "Your website — a quick note from Realis Studio", FR: "Votre site — une remarque rapide de Realis Studio", NL: "Jullie website — korte opmerking van Realis Studio" }
 };
 
 /* ---------- the soft introduction (default email) ----------
@@ -247,9 +286,9 @@ T.brand = T.beauty; PITCH.brand = PITCH.beauty;
 
 /* --- DM versions (Instagram / LinkedIn) --- */
 var DM = {
-  EN: "{{greeting}}, I'm Andy, a filmmaker and UGC creator (andyssarchives). I spent the last two years travelling through Europe and I'm back in Europe, picking up brand work again. I shoot, direct and edit myself and deliver natively in Dutch, French and English, so one shoot covers several markets. Previously long-term ambassador for Brand One, Brand Two, Brand Three and Brand Four. Are you working with UGC creators at the moment? Portfolio: {{portfolio}}",
-  FR: "{{greeting}}, je suis Andy, vidéaste et créateur UGC (andyssarchives). J'ai passé deux ans à voyager à travers l’Europe, je suis de retour en Europe et je reprends le travail avec les marques. Je filme, dirige et monte moi-même, et je livre en néerlandais, français et anglais : un seul tournage couvre plusieurs marchés. Ancien ambassadeur longue durée pour Brand One, Brand Two, Brand Three et Brand Four. Travaillez-vous avec des créateurs UGC en ce moment ? Portfolio : {{portfolio}}",
-  NL: "{{greeting}}, ik ben Andy, filmmaker en UGC-creator (andyssarchives). Ik heb twee jaar door Europa gereisd, ben terug in Europa en pak het merkenwerk weer op. Ik film, regisseer en monteer zelf en lever native in het Nederlands, Frans en Engels, dus één draaidag dekt meerdere markten. Eerder langlopend ambassadeur voor Brand One, Brand Two, Brand Three en Brand Four. Werken jullie momenteel met UGC-creators? Portfolio: {{portfolio}}"
+  EN: "{{greeting}}, I'm Andy from Realis Studio, a Brussels studio that designs and builds websites and runs social media for architects and plastic surgeons. I came across your site and have one concrete suggestion. Could I send you a short visual take on your homepage? Work: {{portfolio}}",
+  FR: "{{greeting}}, je suis Andy, de Realis Studio, un studio bruxellois qui conçoit des sites web et gère les réseaux sociaux d'architectes et de chirurgiens plasticiens. Je suis tombé sur votre site et j'ai une suggestion concrète. Puis-je vous envoyer une courte proposition visuelle pour votre page d'accueil ? Réalisations : {{portfolio}}",
+  NL: "{{greeting}}, ik ben Andy van Realis Studio, een Brussels studio dat websites ontwerpt en bouwt en social media doet voor architecten en plastisch chirurgen. Ik kwam jullie site tegen en heb één concrete suggestie. Mag ik een korte visuele voorzet voor jullie homepage sturen? Werk: {{portfolio}}"
 };
 
 /* --- follow-up (language only, no segment) --- */
@@ -259,6 +298,13 @@ var FOLLOWUP = {
   NL: { subject: "Re: {{subjectRef}}", body: "Hallo {{name}},\n\nIk breng dit even terug naar boven voor het geval het ondergesneeuwd raakte — geen druk.\n\nAls UGC nu niet aan de orde is, laat het weten en ik stop met je inbox vullen. Zo ja, dan stuur ik deze week een korte proefvideo voor {{brand}}.\n\n" + SIGN.NL }
 };
 
+
+/* the same nudge for a website prospect: no UGC, no sample video */
+var FOLLOWUP_WEB = {
+  EN: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nJust floating this back up in case it got buried — no pressure either way.\n\nIf a new website isn't on the agenda right now, tell me and I'll stop taking up your inbox. If it is, I can send the visual take on {{brand}}'s homepage this week.\n\n" + SIGN.EN },
+  FR: { subject: "Re: {{subjectRef}}", body: "Bonjour {{name}},\n\nJe me permets de remonter ce message au cas où il serait passé inaperçu — sans insistance.\n\nSi un nouveau site n'est pas d'actualité pour le moment, dites-le-moi et je n'encombrerai plus votre boîte. Si ça l'est, je peux vous envoyer la proposition visuelle pour la page d'accueil de {{brand}} cette semaine.\n\n" + SIGN.FR },
+  NL: { subject: "Re: {{subjectRef}}", body: "Hallo {{name}},\n\nIk breng dit even terug naar boven voor het geval het ondergesneeuwd raakte — geen druk.\n\nAls een nieuwe website nu niet aan de orde is, laat het weten en ik stop met je inbox vullen. Zo ja, dan stuur ik deze week de visuele voorzet voor de homepage van {{brand}}.\n\n" + SIGN.NL }
+};
 
 /* ---------- assembly ---------- */
 
@@ -342,7 +388,8 @@ function noPlaceholders(body) {
 }
 function dmDraft(row, lang, extra, profile) { var set = row.business === "Web design" ? DM : SOFT_DM; return fill(set[lang] || set.EN, row, lang, extra, profile); }
 function followUp(row, lang, extra, profile) {
-  var f = FOLLOWUP[lang] || FOLLOWUP.EN;
+  var set = row.business === "Web design" ? FOLLOWUP_WEB : FOLLOWUP;
+  var f = set[lang] || set.EN;
   return { subject: fill(f.subject, row, lang, extra, profile), body: fill(f.body, row, lang, extra, profile) };
 }
 
@@ -356,7 +403,7 @@ export function compose(row, opts) {
   opts = opts || {};
   var lang = opts.lang || langsFor(row)[0];
   var mode = opts.mode || "email";
-  var profile = resolveProfile(opts.profile);
+  var profile = resolveProfile(opts.profile, brandFor(row));
   var saved = opts.draft;
 
   if (saved && (saved.body || saved.subject)) {
@@ -382,3 +429,4 @@ export function compose(row, opts) {
 // which only ever exposed PITCH and SOFT — the rest were closure-private; kept
 // private here too, except where a future caller plainly needs the shape.
 export { PITCH, SOFT };
+export { resolveProfile };

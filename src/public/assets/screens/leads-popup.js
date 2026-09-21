@@ -352,7 +352,9 @@ export function openLeadPopup(leads, startIndex, host) {
         subject: subject.value,
         body: body.value,
         html: designed ? (composed.designedHtml || '') : '',
-        account: host.profile().email || '',
+        // The brand's address (from the compose API) is the draft's From; the
+        // person's profile address is only a fallback for an old response.
+        account: composed.from || host.profile().email || '',
       };
     }
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
+import * as outreachModule from '../src/shared/outreach.js';
 import { langsFor, segmentFor, SEGMENT_LABEL, DEFAULT_PROFILE, compose } from '../src/shared/outreach.js';
 
 function row(overrides) {
@@ -182,7 +183,8 @@ describe('compose', () => {
 
   it('accepts a partial profile and fills the rest from DEFAULT_PROFILE', () => {
     const result = compose(webRow, { lang: 'EN', mode: 'email', profile: { name: 'Someone Else' } });
-    expect(result.body).toContain(DEFAULT_PROFILE.portfolio);
+    expect(result.body).toContain(DEFAULT_PROFILE.phone);
+    expect(result.body).toContain('Someone Else');
   });
 
   it('defaults to the first language langsFor would pick when none is given', () => {
@@ -217,5 +219,52 @@ describe('French typographic non-breaking spaces', () => {
     }
 
     expect(portCount).toBe(expectedCount);
+  });
+});
+
+describe('two brands, never mixed', () => {
+  const { BRANDS, brandFor, profileFor } = outreachModule;
+  const web = row({ business: 'Web design', name: 'Studio X', country: 'Belgium', languages: ['FR', 'NL', 'EN'] });
+  const ugc = row({ business: 'UGC', name: 'Glow Co', category: 'Beauty Brand', country: 'Belgium', languages: ['NL', 'EN'] });
+
+  it('routes website leads to Realis Studio and everything else to andyssarchives', () => {
+    expect(brandFor(web)).toBe(BRANDS.realis);
+    expect(brandFor(ugc)).toBe(BRANDS.archive);
+    expect(BRANDS.realis.email).toBe('hello@realisstudio.com');
+    expect(BRANDS.archive.email).toBe('contact@andyssarchives.com');
+  });
+
+  it('a saved profile cannot override the brand identity, only the person', () => {
+    const p = profileFor(web, { name: 'Andy', phone: '+32 1', studio: 'Wrong', email: 'wrong@x', portfolio: 'https://wrong' });
+    expect(p.studio).toBe('Realis Studio');
+    expect(p.email).toBe('hello@realisstudio.com');
+    expect(p.portfolio).toBe('https://realisstudio.com');
+    expect(p.phone).toBe('+32 1');
+  });
+
+  for (const lang of ['EN', 'FR', 'NL']) {
+    for (const mode of ['email', 'dm', 'followup']) {
+      it(`Realis ${mode} in ${lang} carries the studio and nothing personal`, () => {
+        const out = compose(web, { lang, mode });
+        const text = `${out.subject}\n${out.body}`;
+        expect(text).toContain('Realis Studio');
+        expect(text).not.toMatch(/andyssarchives|Belgium|Belgique|België|travel|voyag|reis|UGC/i);
+        if (mode !== 'dm') expect(out.body).toContain('hello@realisstudio.com');
+        expect(text).not.toContain('Huizenga');
+      });
+    }
+  }
+
+  it('Realis email says what the studio is for', () => {
+    const en = compose(web, { lang: 'EN' }).body;
+    expect(en).toMatch(/architects and plastic surgeons/);
+    expect(en).toMatch(/websites and social media/);
+  });
+
+  it('UGC email stays andyssarchives, signed with the contact@ address', () => {
+    const out = compose(ugc, { lang: 'EN' });
+    expect(out.body).toContain('andyssarchives');
+    expect(out.body).toContain('https://andyssarchives.com');
+    expect(out.body).not.toContain('Realis');
   });
 });

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
 import {
-  compose, DEFAULT_PROFILE,
+  compose, DEFAULT_PROFILE, profileFor,
   langsFor as workerLangsFor, segmentFor as workerSegmentFor,
   SEGMENT_LABEL as WORKER_SEGMENT_LABEL,
 } from '../src/shared/outreach.js';
@@ -522,7 +522,8 @@ describe('signaturePreview mirrors the sign-off the worker writes', () => {
       country: 'Belgium', languages: ['NL'], openingLine: 'Your site is slow.',
     };
     const { body } = compose(row, { lang: 'NL', mode: 'email', profile: DEFAULT_PROFILE });
-    expect(body.endsWith(signaturePreview(DEFAULT_PROFILE))).toBe(true);
+    // A website lead is signed as Realis Studio, whatever the saved profile says.
+    expect(body.endsWith(signaturePreview(profileFor(row, DEFAULT_PROFILE)))).toBe(true);
   });
 
   it('drops the lines the profile has not filled in', () => {

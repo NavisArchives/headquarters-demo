@@ -2,7 +2,7 @@ import {
   listLeads, getLead, patchLeadState, getDraft, saveDraft, clearDraft,
   getSetting, setSetting, nowIso, ValidationError,
 } from '../db.js';
-import { DEFAULT_PROFILE, compose } from '../../shared/outreach.js';
+import { DEFAULT_PROFILE, compose, profileFor } from '../../shared/outreach.js';
 import { buildDesignedEmail } from '../../shared/email-template.js';
 import { runImport } from '../import-leads.js';
 
@@ -198,10 +198,14 @@ async function handleCompose(env, uid, url) {
     await env.OPENS.put(`token:${token}`, JSON.stringify({ uid, sentAt: nowIso() }));
   }
   const pixelUrl = `${url.origin}/px/${token}.gif`;
-  const designedHtml = buildDesignedEmail({ body: composed.body, profile, pixelUrl });
+  // The brand signs the email: Realis Studio for a website lead, andyssarchives
+  // for UGC. Its address becomes the draft's From, whatever Gmail is connected.
+  const signedAs = profileFor(row, profile);
+  const designedHtml = buildDesignedEmail({ body: composed.body, profile: signedAs, pixelUrl });
 
   return json({
     subject: composed.subject, body: composed.body, toName: composed.toName ?? '', designedHtml,
+    from: signedAs.email, brand: signedAs.studio,
   });
 }
 
