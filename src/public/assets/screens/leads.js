@@ -173,19 +173,19 @@ export async function renderLeads() {
 
   const actions = el('div', 'leads-head');
 
-  const syncNote = el('span', 'saved-note');
   const syncBtn = el('button', 'chip-btn', 'Sync mailbox');
   syncBtn.type = 'button';
   syncBtn.title = gmailInfo.connected
     ? 'Read your Sent and Inbox and move the leads it recognises'
     : 'Reading your mailbox needs HQ running on the Mac';
   syncBtn.addEventListener('click', async () => {
+    if (!gmailInfo.connected) { toast('Reading your mailbox needs HQ running on the Mac, with Gmail connected'); return; }
     syncBtn.disabled = true;
-    syncNote.textContent = 'Reading your mailbox…';
+    toast('Reading your mailbox…');
     try {
       const result = await syncMailbox();
-      syncNote.textContent = `${result.applied} moved · ${result.skipped} already right`
-        + (result.unmatched ? ` · ${result.unmatched} unmatched` : '');
+      toast(`${result.applied} moved · ${result.skipped} already right`
+        + (result.unmatched ? ` · ${result.unmatched} unmatched` : ''));
       if (result.applied) {
         const again = await apiFetch('/api/leads');
         leads.splice(0, leads.length, ...(again?.leads ?? []).map(normalizeLead));
@@ -193,42 +193,32 @@ export async function renderLeads() {
         toast(`Gmail: ${result.applied} lead${result.applied === 1 ? '' : 's'} updated from your mailbox`);
       }
     } catch (error) {
-      syncNote.textContent = errorText(error);
+      toast(errorText(error));
     } finally {
       syncBtn.disabled = false;
     }
   });
   actions.appendChild(syncBtn);
-  actions.appendChild(syncNote);
 
   // Reading replies needs the Mac (for the mailbox) and something that can
   // read (an API key, or Claude Code on that same Mac). Whatever is missing
   // is a state the button wears, in the Worker's own words — never an error,
   // and never "needs an API key" when a key is not what is missing.
-  const scanNote = el('span', 'saved-note');
   const scanBtn = el('button', 'chip-btn', 'Scan replies');
   scanBtn.type = 'button';
-  if (!gmailInfo.connected) {
-    scanBtn.disabled = true;
-    scanBtn.title = 'needs the Mac';
-    scanNote.textContent = 'needs the Mac';
-  } else if (!canReadReplies) {
-    scanBtn.disabled = true;
-    scanBtn.title = readNote;
-    scanNote.textContent = readNote;
-  } else {
-    scanBtn.title = 'Read the replies that came in and propose what to do about them';
-  }
+  scanBtn.title = 'Read the replies that came in and propose what to do about them';
   scanBtn.addEventListener('click', async () => {
+    // Whatever is missing is said when the button is pressed, never beside it.
+    if (!gmailInfo.connected) { toast('Scanning replies needs HQ running on the Mac, with Gmail connected'); return; }
+    if (!canReadReplies) { toast(readNote); return; }
     scanBtn.disabled = true;
-    scanNote.textContent = 'Reading your replies…';
+    toast('Reading your replies…');
     const result = await scanReplies();
-    scanNote.textContent = result.note;
+    toast(result.note);
     scanBtn.disabled = false;
     if (result.ok) await reloadReviews();
   });
   actions.appendChild(scanBtn);
-  actions.appendChild(scanNote);
 
   const profileBtn = el('button', 'chip-btn', 'Your details');
   profileBtn.type = 'button';

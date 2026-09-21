@@ -1,4 +1,5 @@
 import { apiFetch } from '../api.js';
+import { toast } from '../leads-ui.js';
 import { input, button, send, notice } from '../forms.js';
 // Projects — the registry, grouped, with real status pills; and the project
 // detail screen at /p/<slug>.
@@ -575,9 +576,8 @@ function serviceRow(project, service, { live, bridge, onRefresh, api }) {
       return;
     }
     if (!bridge) {
-      word.textContent = 'Unknown — needs the Mac';
-      const btn = actionButton('needs the Mac', null);
-      setDisabled(btn, true);
+      word.textContent = 'Unknown';
+      const btn = actionButton('Start', () => toast('Starting a local server needs HQ running on the Mac'));
       actions.appendChild(btn);
       return;
     }

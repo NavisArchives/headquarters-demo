@@ -83,11 +83,12 @@ describe('a manual service', () => {
 });
 
 describe('without the Mac', () => {
-  it('every button reads "needs the Mac" and is disabled', () => {
+  it('offers Start and says nothing beside it — the reason arrives when it is pressed', () => {
     const { word, actions } = render({ bridge: false });
-    expect(word.textContent).toBe('Unknown — needs the Mac');
-    expect(actions.children.map((c) => c.textContent)).toEqual(['needs the Mac']);
-    for (const btn of actions.find('button')) expect(btn.disabled).toBe(true);
+    expect(word.textContent).toBe('Unknown');
+    expect(actions.children.map((c) => c.textContent)).toEqual(['Start']);
+    for (const btn of actions.find('button')) expect(Boolean(btn.disabled)).toBe(false);
+    expect(html(actions)).not.toMatch(/needs the Mac/);
   });
 
   it('leaves the copy chip as the way through', () => {

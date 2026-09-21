@@ -625,6 +625,48 @@
     border-radius: 26px; box-shadow: var(--shadow); padding: 26px;
   }
   .modal.narrow { width: min(620px, 100%); }
+
+  /* ---------- the lead pop-up: floating circles, one pane at a time, no scroll ---------- */
+  .lead-modal {
+    position: relative; overflow: visible; display: flex; flex-direction: column;
+    height: min(86vh, 860px); max-height: none; padding: 24px 28px 22px;
+    width: min(1040px, calc(100% - 72px)); margin-left: 36px;
+  }
+  .lead-modal > .modal-head { flex: none; margin-bottom: 14px; }
+  .rail {
+    position: absolute; left: -66px; top: 50%; transform: translateY(-50%);
+    display: grid; gap: 10px; z-index: 2;
+  }
+  .rail__btn {
+    width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--line);
+    background: var(--card); color: var(--ink-2); box-shadow: var(--shadow);
+    display: grid; place-items: center; cursor: pointer; font: inherit; position: relative;
+  }
+  .rail__btn:hover { border-color: var(--green); color: var(--ink); }
+  .rail__btn.is-on { background: var(--green); border-color: var(--green); color: var(--on-green); }
+  .rail__glyph { font-size: 18px; line-height: 1; font-family: var(--sans); font-weight: 600; }
+  .rail__lbl {
+    position: absolute; right: calc(100% + 10px); top: 50%; transform: translateY(-50%);
+    font-family: var(--mono); font-size: var(--micro); letter-spacing: .08em; text-transform: uppercase;
+    color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 999px;
+    padding: 4px 9px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s;
+  }
+  .rail__btn:hover .rail__lbl, .rail__btn:focus-visible .rail__lbl { opacity: 1; }
+  .pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .pane > .sec { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-bottom: 0; }
+  .pane-email .bodybox { flex: 1 1 auto; min-height: 120px; resize: none; }
+  .pane-email .sendrow { flex: none; }
+  .pane-email .sec + .sec { flex: none; max-height: 34%; overflow: auto; margin-top: 14px; }
+  .pane-grid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+  .pane-grid > * { min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
+  .pane-notes .sec textarea, .pane-notes .notesbox { flex: 1 1 auto; min-height: 160px; resize: none; }
+  @media (max-width: 900px) {
+    .lead-modal { width: 100%; margin-left: 0; height: auto; max-height: min(88vh, 900px); overflow: auto; display: block; }
+    .rail { position: sticky; top: 0; left: auto; transform: none; display: flex; gap: 8px; margin-bottom: 12px; justify-content: center; }
+    .rail__btn { width: 44px; height: 44px; box-shadow: none; }
+    .rail__lbl { display: none; }
+    .pane-grid { grid-template-columns: minmax(0, 1fr); }
+  }
   @media (max-width: 620px) {
     /* Full screen on a phone, with ‹ › ✕ on their own sticky row at the top:
        the close button stays in reach however far down the draft you are. */

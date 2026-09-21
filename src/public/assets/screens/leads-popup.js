@@ -100,7 +100,7 @@ export function openLeadPopup(leads, startIndex, host) {
 
   // `toName` is the greeting name as typed, kept here so a re-render (a
   // stage change, a star) never throws away what is in the TO field.
-  const ui = { mode: 'email', lang: null, toName: null };
+  const ui = { mode: 'email', lang: null, toName: null, tab: 'email' };
 
   /* ---------------- the wire ---------------- */
 
@@ -257,20 +257,8 @@ export function openLeadPopup(leads, startIndex, host) {
     modeRow.appendChild(el('span', 'segname', SEGMENT_LABEL[segment] || segment));
     wrap.appendChild(modeRow);
 
-    const profile = host.profile();
-    if (!profile.portfolio || !profile.email) {
-      const warn = el('p', 'warnline');
-      warn.appendChild(document.createTextNode('Add your portfolio link and email in '));
-      const link = el('button', null, 'Your details');
-      link.type = 'button';
-      link.addEventListener('click', () => host.openProfile());
-      warn.appendChild(link);
-      warn.appendChild(document.createTextNode(' — they drop straight into every draft.'));
-      wrap.appendChild(warn);
-    }
-
     if (loadError) {
-      wrap.appendChild(el('p', 'warnline', `The draft could not be composed: ${loadError}`));
+      toast(`The draft could not be composed: ${loadError}`);
       return wrap;
     }
     if (!composed) {
@@ -291,8 +279,9 @@ export function openLeadPopup(leads, startIndex, host) {
     body.setAttribute('aria-label', 'Message');
     wrap.appendChild(body);
 
-    const savedNote = el('span', 'saved-note');
-    const help = el('p', 'sendhelp');
+    // Nothing is said beside the buttons: autosave is silent, and anything
+    // worth telling arrives as a toast.
+    const savedNote = { set textContent(v) { /* silent */ } };
 
     /* ---- the draft is saved per language, as the API stores it ---- */
     const designed = lead.business === 'UGC' && ui.mode === 'email';
@@ -318,7 +307,7 @@ export function openLeadPopup(leads, startIndex, host) {
         htmlFresh = true;
         paintActions();
       } catch (error) {
-        savedNote.textContent = errorText(error);
+        toast(`Draft not saved: ${errorText(error)}`);
       }
     }, DRAFT_DEBOUNCE_MS);
 
@@ -380,14 +369,15 @@ export function openLeadPopup(leads, startIndex, host) {
       const copied = html ? copyRichHtml(html) : copyText(body.value, 'Email');
       const win = openTab(gmailComposeUrl(lead.email, subject.value, body.value));
       if (!win) {
-        help.textContent = 'Your browser blocked the Gmail window. Allow pop-ups for this page, then press Open in Gmail again.';
+        toast('Your browser blocked the Gmail window. Allow pop-ups for this page, then press Open in Gmail again.');
         return;
       }
       if (html) {
-        help.textContent = copied
-          ? `Opened with the plain text. For the designed version press ${PASTE_KEYS} to replace it, then Send.`
-          : 'Opened with the plain text. For the design, use Preview, select it all, copy, and paste over it.';
-        toast(copied ? 'Design copied — paste it in Gmail' : 'Opened in Gmail');
+        toast(copied
+          ? `Opened with the plain text — press ${PASTE_KEYS} in Gmail to paste the designed version, then Send`
+          : 'Opened with the plain text. For the design, use Preview, select it all, copy, and paste over it.');
+      } else {
+        toast(`Opened in Gmail — press ${PASTE_KEYS} in the message, then Send`);
       }
     }
 
@@ -406,18 +396,15 @@ export function openLeadPopup(leads, startIndex, host) {
         tab.document.body.textContent = 'Creating your draft in Gmail…';
       }
       openGmail.disabled = true;
-      help.textContent = 'Creating the draft…';
       try {
         const result = await writeGmailDraft();
         if (tab && !tab.closed && result?.url) tab.location.replace(result.url);
         else if (result?.url) openTab(result.url);
-        help.textContent = `Draft saved in ${result?.email || gmail.email || 'Gmail'} and opened.`
-          + ` Check it and press Send.${noAddressNote()}`;
-        toast('Opened in Gmail');
+        toast(`Draft saved in ${result?.email || gmail.email || 'Gmail'} and opened — check it and press Send.${noAddressNote()}`);
         render();
       } catch (error) {
         if (tab && !tab.closed) tab.close();
-        help.textContent = `${errorText(error)} Copy the message and paste it into Gmail instead.`;
+        toast(`${errorText(error)} Copy the message and paste it into Gmail instead.`);
       } finally {
         openGmail.disabled = false;
         paintActions();
@@ -430,24 +417,12 @@ export function openLeadPopup(leads, startIndex, host) {
     const draftOnly = smallButton('Draft only', async () => {
       if (draftOnly.disabled) return;
       draftOnly.disabled = true;
-      help.textContent = 'Creating the draft…';
       try {
         const result = await writeGmailDraft();
-        clear(help);
-        help.appendChild(document.createTextNode(
-          `Draft saved in ${result?.email || gmail.email || 'Gmail'}, waiting in your drafts.${noAddressNote()} `,
-        ));
-        if (result?.url) {
-          const link = el('a', null, 'Open it');
-          link.href = result.url;
-          link.target = '_blank';
-          link.rel = 'noreferrer';
-          help.appendChild(link);
-        }
-        toast('Draft created in Gmail');
+        toast(`Draft saved in ${result?.email || gmail.email || 'Gmail'}, waiting in your drafts.${noAddressNote()}`);
         render();
       } catch (error) {
-        help.textContent = errorText(error);
+        toast(errorText(error));
       } finally {
         draftOnly.disabled = false;
         paintActions();
@@ -484,7 +459,14 @@ export function openLeadPopup(leads, startIndex, host) {
       reload({ composeOnly: true });
     }, 'btn link'));
 
-    actions.appendChild(savedNote);
+    // Not connected but configured: one button offers the consent, once.
+    if (!gmail.connected && gmail.configured) {
+      actions.appendChild(smallButton('Connect Gmail', async () => {
+        const url = await authorizeUrl();
+        if (url) openTab(url);
+        else toast('Gmail could not hand over a consent link');
+      }, 'btn quiet'));
+    }
     wrap.appendChild(actions);
 
     /* ---- what the buttons can do right now ---- */
@@ -510,49 +492,16 @@ export function openLeadPopup(leads, startIndex, host) {
           ? 'This lead has no published email address'
           : (saving ? 'Saving your draft…' : 'Copies the message and opens a Gmail compose window');
         draftOnly.disabled = true;
-        draftOnly.textContent = gmail.configured ? 'Draft only' : 'Draft only — needs the Mac';
+        draftOnly.textContent = 'Draft only';
         draftOnly.title = gmail.configured
           ? 'Connect Gmail once to create drafts from here'
-          : 'needs the Mac — coming with the local agent';
+          : 'Needs HQ running on the Mac';
       }
 
       preview.disabled = !composed.designedHtml || saving;
       preview.title = saving ? 'Saving your draft…' : 'Open the designed email in a new tab';
     }
 
-    /* ---- the one line that explains the pasting ---- */
-    clear(help);
-    if (gmail.connected) {
-      help.appendChild(document.createTextNode(
-        `Connected as ${gmail.email || 'your Gmail account'}. Open in Gmail writes the finished `
-        + `${designed ? 'designed email' : 'message'} into your drafts and opens it there — nothing to paste. `
-        + 'Draft only leaves it waiting in Gmail instead.',
-      ));
-    } else {
-      help.appendChild(document.createTextNode(
-        `Copies the ${designed ? 'designed email' : 'message'} and opens a Gmail compose window — `
-        + `click in the message area, press ${PASTE_KEYS}, then Send. To skip the pasting, `,
-      ));
-      const connect = el('button', 'btn link', 'connect Gmail once');
-      connect.type = 'button';
-      connect.style.cssText = 'padding:0;font:inherit';
-      connect.addEventListener('click', async () => {
-        if (gmail.configured) {
-          const url = await authorizeUrl();
-          if (url) openTab(url);
-          else toast('Gmail could not hand over a consent link');
-          return;
-        }
-        // Nothing to consent to from here: the bridge runs on the Mac. The
-        // address it would use is the one in Your details, so send them there.
-        host.openProfile();
-      });
-      help.appendChild(connect);
-      help.appendChild(document.createTextNode(
-        gmail.unreachable ? ' — that needs HQ running on the Mac.' : '.',
-      ));
-    }
-    wrap.appendChild(help);
 
     paintActions();
     return wrap;
@@ -812,30 +761,63 @@ export function openLeadPopup(leads, startIndex, host) {
    * it — that is what made Reset appear to do nothing. Every other repaint
    * (a stage change, a star, a follow-up) keeps what has been typed.
    */
+  /* The panes behind the floating circles on the left of the pop-up. Each
+     one is a small screen of its own; nothing scrolls except a pane's body
+     when it has to. */
+  const TABS = [
+    { id: 'email', glyph: '\u2709', label: 'Email' },
+    { id: 'status', glyph: '\u25CF', label: 'Status' },
+    { id: 'info', glyph: 'i', label: 'Info' },
+    { id: 'notes', glyph: '\u270E', label: 'Notes' },
+  ];
+
+  function renderRail() {
+    const rail = el('nav', 'rail');
+    rail.setAttribute('aria-label', 'Lead sections');
+    for (const t of TABS) {
+      const b = el('button', `rail__btn${ui.tab === t.id ? ' is-on' : ''}`);
+      b.type = 'button';
+      b.title = t.label;
+      b.setAttribute('aria-label', t.label);
+      b.setAttribute('aria-pressed', String(ui.tab === t.id));
+      b.appendChild(el('span', 'rail__glyph', t.glyph));
+      b.appendChild(el('span', 'rail__lbl', t.label));
+      b.addEventListener('click', () => { ui.tab = t.id; render(); });
+      rail.appendChild(b);
+    }
+    return rail;
+  }
+
   function render({ fromServer = false } = {}) {
     if (!fromServer) snapshot();
     clear(modal);
+    modal.appendChild(renderRail());
     modal.appendChild(renderHead());
 
-    const grid = el('div', 'modal-grid');
-    const left = el('div');
-    left.appendChild(renderComposer());
-    const review = renderReview();
-    if (review) left.appendChild(review);
-    const angle = renderAngle();
-    if (angle) left.appendChild(angle);
-    const why = renderWhy();
-    if (why) left.appendChild(why);
-    grid.appendChild(left);
-
-    const right = el('div');
-    right.appendChild(renderStatus());
-    right.appendChild(renderDetails());
-    right.appendChild(renderNotes());
-    right.appendChild(renderTimeline());
-    grid.appendChild(right);
-
-    modal.appendChild(grid);
+    const pane = el('div', `pane pane-${ui.tab}`);
+    if (ui.tab === 'email') {
+      pane.appendChild(renderComposer());
+      const review = renderReview();
+      if (review) pane.appendChild(review);
+    } else if (ui.tab === 'status') {
+      const grid = el('div', 'pane-grid');
+      grid.appendChild(renderStatus());
+      grid.appendChild(renderTimeline());
+      pane.appendChild(grid);
+    } else if (ui.tab === 'info') {
+      const grid = el('div', 'pane-grid');
+      grid.appendChild(renderDetails());
+      const side = el('div');
+      const why = renderWhy();
+      if (why) side.appendChild(why);
+      const angle = renderAngle();
+      if (angle) side.appendChild(angle);
+      grid.appendChild(side);
+      pane.appendChild(grid);
+    } else {
+      pane.appendChild(renderNotes());
+    }
+    modal.appendChild(pane);
     modal.scrollTop = 0;
   }
 
