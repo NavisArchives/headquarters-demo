@@ -458,13 +458,15 @@ export function reachBlock(project, navigate, projects = []) {
     return card;
   }
 
-  const reach = el('div', 'rx-reach');
+  const reach = el('div', 'rx-reach rx-strip');
   reach.appendChild(reachRow('Live', liveValue(project)));
   reach.appendChild(reachRow('Admin', adminValue(project, navigate)));
   const local = localValue(project);
   reach.appendChild(reachRow('Local', local));
-  reach.appendChild(reachRow('Tools', toolsValue(project, navigate)));
   card.appendChild(reach);
+  const tools = el('div', 'rx-reach rx-toolsrow');
+  tools.appendChild(reachRow('Tools', toolsValue(project, navigate)));
+  card.appendChild(tools);
   // A start or a stop below changes what this row may promise, so the card
   // hands back the one way to repaint it without rebuilding the page.
   card.refreshLocal = (fresh) => local.replaceChildren(...[...localValue(fresh).children]);
@@ -705,47 +707,37 @@ export async function renderProjectDetail(ctx, slug) {
   const money = finance && moneyBlock(finance, navigate);
   if (money) page.appendChild(money);
 
+  const [{ meta }, { missions }] = await Promise.all([
+    apiFetch(`/api/projects/${slug}/meta`), apiFetch(`/api/missions?slug=${encodeURIComponent(slug)}`),
+  ]);
+
   const grid = el('div', 'grid g-2 rx-columns');
   const left = el('div', 'grid');
 
+  // Status: one row of facts, not a list of labelled lines.
   const statusCard = el('section', 'card');
   statusCard.appendChild(el('p', 'eyebrow', 'Status'));
-  statusCard.appendChild(fieldBlock('State', tag(tagFor(project.state))));
-  for (const extra of project.state?.extra ?? []) {
-    statusCard.appendChild(fieldBlock(extra.name || extra.id, tag(tagFor(extra))));
-  }
-  if (project.state?.detail) {
-    statusCard.appendChild(fieldBlock('Detail', el('p', 'value', project.state.detail)));
-  }
-  if (store.status?.checkedAt) {
-    statusCard.appendChild(fieldBlock('Checked', el('p', 'value', relativeTime(store.status.checkedAt))));
-  }
-  if (project.state?.deployed) {
-    statusCard.appendChild(fieldBlock('Deployed', el('p', 'value', relativeTime(project.state.deployed))));
+  const facts = el('div', 'rx-facts');
+  const fact = (k, node) => { const f = el('div', 'rx-fact'); f.appendChild(el('span', 'rx-k', k)); f.appendChild(node); return f; };
+  facts.appendChild(fact('State', tag(tagFor(project.state))));
+  for (const extra of project.state?.extra ?? []) facts.appendChild(fact(extra.name || extra.id, tag(tagFor(extra))));
+  if (store.status?.checkedAt) facts.appendChild(fact('Checked', el('p', 'value', relativeTime(store.status.checkedAt))));
+  if (project.state?.deployed) facts.appendChild(fact('Deployed', el('p', 'value', relativeTime(project.state.deployed))));
+  statusCard.appendChild(facts);
+  if (project.state?.detail) statusCard.appendChild(el('p', 'rx-sub', project.state.detail));
+  const others = ['reference', 'repo'].filter((key) => project.links?.[key]?.url);
+  for (const key of others) {
+    const entry = project.links[key];
+    const line = el('p', 'rx-sub');
+    line.appendChild(el('b', null, key === 'repo' ? 'Repository: ' : 'Reference: '));
+    line.appendChild(extLink(entry.url, entry.label ? `${entry.label} — ${entry.url}` : entry.url));
+    statusCard.appendChild(line);
   }
   left.appendChild(statusCard);
 
-  const others = ['reference', 'repo'].filter((key) => project.links?.[key]?.url);
-  if (others.length) {
-    const linksCard = el('section', 'card');
-    linksCard.appendChild(el('p', 'eyebrow', 'Other links'));
-    for (const key of others) {
-      const entry = project.links[key];
-      const value = el('div', 'rx-v');
-      value.appendChild(lineWith(extLink(entry.url, entry.url), el('span', 'rx-out', 'New tab')));
-      if (entry.label) value.appendChild(el('p', 'rx-sub', entry.label));
-      linksCard.appendChild(fieldBlock(key === 'repo' ? 'Repository' : 'Reference', value));
-    }
-    left.appendChild(linksCard);
-  }
-
-  grid.appendChild(left);
-
-  const right = el('div', 'grid');
-
   if (project.local) {
     const { services, bridge } = await loadServices();
-    right.appendChild(servicesBlock(project, {
+    left.appendChild(servicesBlock(project, {
       services,
       bridge,
       // The status the screen already has is the one the Local pill reads, so
@@ -757,54 +749,60 @@ export async function renderProjectDetail(ctx, slug) {
       },
     }));
   }
+  grid.appendChild(left);
 
-  // Registry notes (projects.json, the sanctioned Recall exception) are dated
-  // and read-only: only a deploy changes them. They are kept visibly apart
-  // from the editable D1 notes below, which are "Your notes" (final review H3).
-  if (project.notes?.length) {
-    const notesCard = el('section', 'card soft');
-    notesCard.appendChild(el('p', 'eyebrow', 'Notes from the project'));
-    notesCard.appendChild(el('p', 'hint', 'From the repository — read-only, changed by a deploy.'));
-    const list = el('div', 'rx-notes');
-    for (const note of project.notes) {
-      const row = el('div', 'rx-note');
-      const when = el('time', null, note.date);
-      when.dateTime = note.date;
-      row.appendChild(when);
-      row.appendChild(el('span', null, note.text));
-      list.appendChild(row);
-    }
-    notesCard.appendChild(list);
-    right.appendChild(notesCard);
-  }
+  const right = el('div', 'grid');
 
-  if (project.note && project.stage !== 'not_started') {
-    const noteCard = el('section', 'card soft');
-    noteCard.appendChild(el('p', 'eyebrow', 'Note'));
-    noteCard.appendChild(el('p', null, project.note));
-    right.appendChild(noteCard);
-  }
-
-  const [{ meta }, { missions }] = await Promise.all([
-    apiFetch(`/api/projects/${slug}/meta`), apiFetch(`/api/missions?slug=${encodeURIComponent(slug)}`),
-  ]);
+  // Your notes and the project's missions: the two things you act on.
   const notesCard = el('section', 'card');
-  notesCard.append(
-    el('h3', null, 'Your notes'),
-    el('p', 'hint', 'Only this box is yours to edit; it is saved to HQ, not to the repository.'),
-  );
-  const notes = input('Your notes', meta.notes, 'textarea');
+  notesCard.appendChild(el('p', 'eyebrow', 'Your notes'));
+  const notes = input('', meta.notes, 'textarea');
   notesCard.append(notes.wrap, button('Save notes', async () => {
     await send(`/api/projects/${slug}/meta`, 'PUT', { notes: notes.control.value, pinned: meta.pinned });
-    notice(notesCard, 'Saved');
-  }, 'btn primary'));
+    toast('Notes saved');
+  }, 'btn primary small'));
   right.append(notesCard);
+
   const missionCard = el('section', 'card');
-  missionCard.append(el('h3', null, 'Project missions'));
-  for (const mission of missions) missionCard.append(el('p', null, `${mission.title} · ${mission.status.replaceAll('_', ' ')}`));
+  const eyebrow = el('p', 'eyebrow');
+  eyebrow.appendChild(document.createTextNode('Missions'));
+  const manage = el('a', null, missions.length ? `${missions.length} →` : 'Missions →');
+  manage.href = '/missions';
+  manage.addEventListener('click', (e) => { e.preventDefault(); navigate('/missions'); });
+  eyebrow.appendChild(manage);
+  missionCard.appendChild(eyebrow);
   if (!missions.length) missionCard.append(el('p', 'hint', 'No missions linked to this project yet.'));
-  missionCard.append(button('Manage missions', () => navigate('/missions')));
+  const mlist = el('div', 'rx-missions');
+  for (const mission of missions) {
+    const row = el('div', 'rx-mission');
+    row.appendChild(el('span', null, mission.title));
+    row.appendChild(el('i', `rx-mstatus s-${mission.status}`, mission.status.replaceAll('_', ' ')));
+    mlist.appendChild(row);
+  }
+  missionCard.append(mlist);
   right.append(missionCard);
+
+  // What the repository says about the project, read-only: dated notes and
+  // the registry note, together in one quiet card.
+  if (project.notes?.length || (project.note && project.stage !== 'not_started')) {
+    const repoCard = el('section', 'card soft');
+    repoCard.appendChild(el('p', 'eyebrow', 'From the project · read-only'));
+    if (project.note && project.stage !== 'not_started') repoCard.appendChild(el('p', 'rx-sub', project.note));
+    if (project.notes?.length) {
+      const list = el('div', 'rx-notes');
+      for (const note of project.notes) {
+        const row = el('div', 'rx-note');
+        const when = el('time', null, note.date);
+        when.dateTime = note.date;
+        row.appendChild(when);
+        row.appendChild(el('span', null, note.text));
+        list.appendChild(row);
+      }
+      repoCard.appendChild(list);
+    }
+    right.appendChild(repoCard);
+  }
+
   grid.appendChild(right);
   page.appendChild(grid);
 

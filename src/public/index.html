@@ -116,10 +116,14 @@
     backdrop-filter: blur(12px);
   }
   .topbar-inner {
-    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
-    padding-block: 16px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 18px;
+    padding-block: 14px;
   }
-  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .topbar-inner > nav.pills { justify-self: center; }
+  /* The right-hand group: the status chip and the initials, together at the end. */
+  .topbar-inner > .topbar-end { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 12px; }
+  .topbar-inner > .email-chip { grid-column: 1 / -1; }
+  .brand { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
   .brand b { font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
   .brand i {
     font-family: var(--mono); font-size: var(--micro); font-style: normal;
@@ -472,12 +476,20 @@
 
   .leads-toolbar { display: grid; gap: 10px; padding: 14px; }
   .searchrow { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
-  .sortsel {
-    min-width: 0; min-height: 38px; padding: 8px 11px; font: inherit; font-size: 13px;
-    color: var(--ink-2); background: var(--soft-2);
-    border: 1px solid transparent; border-radius: 10px;
+  /* Every <select> in HQ: one look. No native chrome, the chevron drawn in
+     the palette's muted colour, the same radius and height as the inputs. */
+  select {
+    appearance: none; -webkit-appearance: none;
+    min-width: 0; min-height: 38px; padding: 8px 34px 8px 12px; font: inherit; font-size: 13px;
+    color: var(--ink-2); background-color: var(--soft-2);
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path d='M1 1l5 5 5-5' fill='none' stroke='%238A9C90' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+    background-repeat: no-repeat; background-position: right 12px center;
+    border: 1px solid transparent; border-radius: 10px; cursor: pointer;
   }
-  .sortsel:focus-visible { outline: none; border-color: var(--green); background: var(--card); }
+  select:hover { color: var(--ink); }
+  select:focus-visible { outline: none; border-color: var(--green); background-color: var(--card); }
+  select option { background: var(--card); color: var(--ink); }
+  .sortsel { }
   @media (max-width: 620px) {
     .searchrow > kbd { display: none; }
     .search { flex: 1 1 100%; }
@@ -496,12 +508,7 @@
   }
   .picker { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; align-items: start; }
   @media (max-width: 860px) { .picker { grid-template-columns: repeat(2, 1fr); } }
-  .picker select {
-    width: 100%; min-height: 34px; padding: 6px 9px; font: inherit; font-size: 12.5px;
-    color: var(--ink-2); background: var(--soft-2);
-    border: 1px solid transparent; border-radius: 8px; appearance: none;
-  }
-  .picker select:focus-visible { outline: none; border-color: var(--green); background: var(--card); }
+  .picker select { width: 100%; min-height: 34px; padding-block: 6px; font-size: 12.5px; border-radius: 8px; }
 
   /* a multi-select dropdown that looks like the select beside it */
   .dd { position: relative; }
@@ -921,30 +928,23 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto auto;
       grid-template-areas:
-        "brand brand-avatar brand-avatar"
-        "nav   mac       mac"
+        "brand brand-end brand-end"
+        "nav   nav       nav"
         "mail  mail      mail";
       align-items: center;
       column-gap: 10px;
       row-gap: 10px;
     }
     /* The domain goes under the wordmark, not beside it. */
-    .brand {
-      grid-area: brand;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 1px;
-      min-width: 0;
-    }
+    .brand { grid-area: brand; min-width: 0; }
     /* One line, always: at 360 the domain is within a few pixels of the
        column, and a wrap would put "COM" on a line of its own. */
     .brand i { white-space: nowrap; font-size: var(--micro); }
-    .umenu { grid-area: brand-avatar; }
-    nav.pills { grid-area: nav; margin-inline: 0; min-width: 0; }
+    .topbar-end { grid-area: brand-end; justify-self: end; }
+    nav.pills { grid-area: nav; margin-inline: 0; min-width: 0; justify-self: stretch; }
     /* The status chip rides the right end of the pills row, spanning the two
        narrow columns so neither the avatar's nor Sign out's column has to be
        as wide as the chip — which is what squeezed the domain into two lines. */
-    #macbtn { grid-area: mac; justify-self: end; }
     /* Only present behind Access; given its own line so a long address can
        never widen the two rows above it. */
     .email-chip {
@@ -972,12 +972,14 @@
   <div class="wrap topbar-inner">
     <div class="brand"><b>HEADQUARTERS</b><i>hq.example.com</i></div>
     <nav class="pills" id="nav" aria-label="Sections"></nav>
-    <span class="chip-btn" id="macbtn"><i class="dot d-ok"></i>Mac online</span>
-    <span class="email-chip" id="email-chip" hidden></span>
-    <div class="umenu" id="usermenu">
-      <button type="button" class="avatar" id="avatar" aria-haspopup="menu" aria-expanded="false" title="Palette and sign out">HQ</button>
-      <div class="umenu__list" id="usermenu-list" role="menu" hidden></div>
+    <div class="topbar-end">
+      <span class="chip-btn" id="macbtn"><i class="dot d-ok"></i>Mac online</span>
+      <div class="umenu" id="usermenu">
+        <button type="button" class="avatar" id="avatar" aria-haspopup="menu" aria-expanded="false" title="Palette and sign out">HQ</button>
+        <div class="umenu__list" id="usermenu-list" role="menu" hidden></div>
+      </div>
     </div>
+    <span class="email-chip" id="email-chip" hidden></span>
   </div>
 </header>
 

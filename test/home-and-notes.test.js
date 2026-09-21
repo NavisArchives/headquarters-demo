@@ -98,8 +98,7 @@ describe('the project page keeps registry notes apart from the owner’s notes',
       { store: { merged: [RECALL] }, navigate: () => {} }, 'recall',
     ));
 
-    expect(out).toContain('Notes from the project');
-    expect(out).toContain('From the repository — read-only, changed by a deploy.');
+    expect(out).toContain('From the project · read-only');
     expect(out).toContain('Session note from the project');
 
     expect(out).toContain('Your notes');
