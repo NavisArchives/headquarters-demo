@@ -250,11 +250,13 @@ async function renderRoute() {
     main.appendChild(renderScreenError(error));
   }
 
-  const footer = el('footer', 'nb');
-  footer.textContent = store.projectsError
-    ? 'Some data could not load — showing what HQ has. Reload to try again.'
-    : 'Private headquarters · changes are saved to this environment’s database.';
-  main.appendChild(footer);
+  // The footer only speaks when the registry failed to load; otherwise the
+  // page ends with its content.
+  if (store.projectsError) {
+    const footer = el('footer', 'nb');
+    footer.textContent = 'Some data could not load — showing what HQ has. Reload to try again.';
+    main.appendChild(footer);
+  }
   window.scrollTo(0, 0);
 }
 

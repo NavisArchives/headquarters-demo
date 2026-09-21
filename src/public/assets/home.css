@@ -38,7 +38,8 @@
 
 /* ---- the site card ---- */
 .sitecard { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
-.frame { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--soft-2); display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.frame { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--soft-2); display: flex; flex-direction: column; min-height: 0; flex: none; }
+.sitecard { overflow: auto; scrollbar-width: thin; }
 .frame__bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--soft); border-bottom: 1px solid var(--line-soft); }
 .frame__dots { display: flex; gap: 5px; }
 .frame__dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
@@ -46,8 +47,8 @@
 .frame__tabs { margin-left: auto; display: flex; gap: 2px; padding: 2px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; }
 .frame__tabs button { font: inherit; font-size: 12.5px; color: var(--ink-2); background: transparent; border: 0; border-radius: 999px; padding: 4px 10px; cursor: pointer; min-height: 26px; }
 .frame__tabs button[aria-selected="true"] { background: var(--green); color: var(--on-green); }
-.frame__shot { flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--ground); position: relative; }
-.frame__shot img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center; }
+.frame__shot { flex: none; aspect-ratio: 16 / 10; min-height: 0; overflow: hidden; background: var(--ground); position: relative; }
+.frame__shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .frame__shot.none { display: grid; place-items: center; color: var(--muted); font-size: 13px; }
 .site-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .site-row h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
@@ -121,7 +122,6 @@
 @media (max-width: 1100px) {
   .home-main, .home-right { grid-template-columns: minmax(0, 1fr); }
   .home-right { grid-template-rows: none; }
-  .frame__shot { aspect-ratio: 16 / 10; }
   .counts { gap: 18px; }
   .count { align-items: flex-start; }
 }
