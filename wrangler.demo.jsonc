@@ -1,0 +1,20 @@
+{
+  // A throwaway HQ for portfolio screenshots: the same Worker, a purely local
+  // database and KV under .wrangler/demo, seeded by scripts/seed-demo.mjs.
+  // Never deployed. `wrangler dev --local --config wrangler.demo.jsonc
+  // --persist-to .wrangler/demo --port 8790`.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hq-demo",
+  "main": "src/worker/index.js",
+  "compatibility_date": "2025-07-18",
+  "workers_dev": false,
+  "assets": { "directory": "./src/public", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none" },
+  "kv_namespaces": [
+    { "binding": "STATUS", "id": "REPLACE_ME" },
+    { "binding": "OPENS", "id": "REPLACE_ME" }
+  ],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "hq", "database_id": "REPLACE_ME" }
+  ],
+  "vars": { "ACCESS_TEAM": "", "ACCESS_AUD": "", "CF_ACCOUNT_ID": "REPLACE_ME", "LEADS_SUMMARY_URL": "" }
+}
