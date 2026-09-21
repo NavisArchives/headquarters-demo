@@ -227,9 +227,14 @@ describe('two brands, never mixed', () => {
   const web = row({ business: 'Web design', name: 'Studio X', country: 'Belgium', languages: ['FR', 'NL', 'EN'] });
   const ugc = row({ business: 'UGC', name: 'Glow Co', category: 'Beauty Brand', country: 'Belgium', languages: ['NL', 'EN'] });
 
-  it('routes website leads to Realis Studio and everything else to andyssarchives', () => {
+  it('routes website leads to Realis Studio and UGC to andyssarchives', () => {
     expect(brandFor(web)).toBe(BRANDS.realis);
     expect(brandFor(ugc)).toBe(BRANDS.archive);
+    // The plastic-surgeon and architect lists are website prospects too.
+    expect(brandFor(row({ business: 'Plastic surgeons', name: 'Dr X' }))).toBe(BRANDS.realis);
+    expect(segmentFor(row({ business: 'Plastic surgeons', name: 'Dr X', category: 'Clinics' }))).toBe('webdesign');
+    expect(compose(row({ business: 'Plastic surgeons', name: 'Dr X', country: 'Luxembourg', languages: ['FR'] }), { lang: 'FR' }).body).toContain('Realis Studio');
+    expect(compose(row({ business: 'Plastic surgeons', name: 'Dr X', country: 'Luxembourg', languages: ['FR'] }), { lang: 'FR' }).body).not.toMatch(/UGC/);
     expect(BRANDS.realis.email).toBe('hello@realisstudio.com');
     expect(BRANDS.archive.email).toBe('contact@andyssarchives.com');
   });

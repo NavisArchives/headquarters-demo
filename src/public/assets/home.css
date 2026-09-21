@@ -60,7 +60,7 @@
 .frame__tabs { margin-left: auto; display: flex; gap: 2px; padding: 2px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; }
 .frame__tabs button { font: inherit; font-size: 12.5px; color: var(--ink-2); background: transparent; border: 0; border-radius: 999px; padding: 4px 10px; cursor: pointer; min-height: 26px; }
 .frame__tabs button[aria-selected="true"] { background: var(--green); color: var(--on-green); }
-.frame__shot { flex: 1 1 auto; min-height: 160px; overflow: hidden; background: var(--ground); position: relative; }
+.frame__shot { flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--ground); position: relative; }
 .frame__shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .frame__shot.none { display: grid; place-items: center; color: var(--muted); font-size: 13px; }
 .site-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }

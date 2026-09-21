@@ -34,8 +34,14 @@ export const BRANDS = {
 };
 var BRAND_KEYS = ["studio", "email", "portfolio", "social", "hero"];
 
+/* UGC lists carry business "UGC"; every other list (Web design, Plastic
+   surgeons, Architects, …) is a website prospect and belongs to Realis. */
+export function isWebLead(row) {
+  var b = String((row && row.business) || "").trim().toLowerCase();
+  return b !== "" && b !== "ugc";
+}
 export function brandFor(row) {
-  return row && row.business === "Web design" ? BRANDS.realis : BRANDS.archive;
+  return isWebLead(row) ? BRANDS.realis : BRANDS.archive;
 }
 
 export const DEFAULT_PROFILE = {
@@ -81,7 +87,7 @@ export function langsFor(row) {
 }
 
 export function segmentFor(row) {
-  if (row.business === "Web design") return "webdesign";
+  if (isWebLead(row)) return "webdesign";
   var c = (row.category || "").toLowerCase();
   if (c.indexOf("agency") !== -1 || c.indexOf("platform") !== -1) return "agency";
   if (c.indexOf("community") !== -1 || c.indexOf("source") !== -1) return "source";
@@ -386,9 +392,9 @@ function noPlaceholders(body) {
     .filter(function (para) { return !/^\s*\[[^\]]{10,}\]\s*$/.test(para); })
     .join("\n\n");
 }
-function dmDraft(row, lang, extra, profile) { var set = row.business === "Web design" ? DM : SOFT_DM; return fill(set[lang] || set.EN, row, lang, extra, profile); }
+function dmDraft(row, lang, extra, profile) { var set = isWebLead(row) ? DM : SOFT_DM; return fill(set[lang] || set.EN, row, lang, extra, profile); }
 function followUp(row, lang, extra, profile) {
-  var set = row.business === "Web design" ? FOLLOWUP_WEB : FOLLOWUP;
+  var set = isWebLead(row) ? FOLLOWUP_WEB : FOLLOWUP;
   var f = set[lang] || set.EN;
   return { subject: fill(f.subject, row, lang, extra, profile), body: fill(f.body, row, lang, extra, profile) };
 }
