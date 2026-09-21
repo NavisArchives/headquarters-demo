@@ -833,7 +833,7 @@
 
        row 1   HEADQUARTERS                    Sign out   (HQ)
                hq.example.com
-       row 2   [ Projects · Missions · … ]     Mac online
+       row 2   [ Projects · Missions · … ]  Marine  Mac online
 
      The pills keep scrolling inside themselves (min-width: 0 is what lets
      them: a grid item's default min-width: auto would otherwise refuse to
@@ -844,7 +844,7 @@
       grid-template-columns: minmax(0, 1fr) auto auto;
       grid-template-areas:
         "brand brand-end brand-avatar"
-        "nav   mac       mac"
+        "nav   theme     mac"
         "mail  mail      mail";
       align-items: center;
       column-gap: 10px;
@@ -868,6 +868,7 @@
        narrow columns so neither the avatar's nor Sign out's column has to be
        as wide as the chip — which is what squeezed the domain into two lines. */
     #macbtn { grid-area: mac; justify-self: end; }
+    #themebtn { grid-area: theme; justify-self: end; }
     /* Only present behind Access; given its own line so a long address can
        never widen the two rows above it. */
     .email-chip {
