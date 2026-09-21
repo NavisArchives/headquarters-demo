@@ -630,41 +630,53 @@
   .lead-modal {
     position: relative; overflow: visible; display: flex; flex-direction: column;
     height: min(86vh, 860px); max-height: none; padding: 24px 28px 22px;
-    width: min(1040px, calc(100% - 72px)); margin-left: 36px;
+    width: min(1040px, calc(100% - 200px)); margin-left: 100px;
   }
   .lead-modal > .modal-head { flex: none; margin-bottom: 14px; }
   .rail {
-    position: absolute; left: -66px; top: 50%; transform: translateY(-50%);
-    display: grid; gap: 10px; z-index: 2;
+    position: absolute; right: calc(100% + 14px); top: 22px;
+    display: grid; gap: 10px; z-index: 2; justify-items: end;
   }
+  /* one round button per pane, its name written beside it, always */
   .rail__btn {
+    display: flex; align-items: center; gap: 10px; flex-direction: row-reverse;
+    background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: var(--ink-2);
+  }
+  .rail__glyph {
     width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--line);
     background: var(--card); color: var(--ink-2); box-shadow: var(--shadow);
-    display: grid; place-items: center; cursor: pointer; font: inherit; position: relative;
+    display: grid; place-items: center; font-size: 18px; line-height: 1; font-family: var(--sans); font-weight: 600;
   }
-  .rail__btn:hover { border-color: var(--green); color: var(--ink); }
-  .rail__btn.is-on { background: var(--green); border-color: var(--green); color: var(--on-green); }
-  .rail__glyph { font-size: 18px; line-height: 1; font-family: var(--sans); font-weight: 600; }
+  .rail__btn:hover .rail__glyph { border-color: var(--green); color: var(--ink); }
+  .rail__btn.is-on .rail__glyph { background: var(--green); border-color: var(--green); color: var(--on-green); }
+  .rail__btn.is-on .rail__lbl { color: var(--ink); }
   .rail__lbl {
-    position: absolute; right: calc(100% + 10px); top: 50%; transform: translateY(-50%);
     font-family: var(--mono); font-size: var(--micro); letter-spacing: .08em; text-transform: uppercase;
-    color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 999px;
-    padding: 4px 9px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s;
+    color: var(--muted); white-space: nowrap;
   }
-  .rail__btn:hover .rail__lbl, .rail__btn:focus-visible .rail__lbl { opacity: 1; }
   .pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   .pane > .sec { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-bottom: 0; }
   .pane-email .bodybox { flex: 1 1 auto; min-height: 120px; resize: none; }
   .pane-email .sendrow { flex: none; }
   .pane-email .sec + .sec { flex: none; max-height: 34%; overflow: auto; margin-top: 14px; }
   .pane-grid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+  .overview { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+  .glance { display: flex; flex-wrap: wrap; gap: 6px; }
+  .gchip { font-size: 12.5px; padding: 5px 10px; border-radius: 999px; background: var(--soft); color: var(--ink-2); border: 1px solid transparent; }
+  .gchip.g-brand { background: var(--green-soft); color: var(--green); }
+  .gchip.g-warn { background: var(--amber-soft); color: var(--amber); }
+  .nextstep { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--r-sm); background: var(--soft-2); border: 1px solid var(--line-soft); }
+  .nextstep__k { font-family: var(--mono); font-size: var(--micro); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); flex: none; }
+  .nextstep__v { font-size: 14px; color: var(--ink); flex: 1 1 auto; min-width: 0; }
+  .nextstep .btn { flex: none; }
   .pane-grid > * { min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
   .pane-notes .sec textarea, .pane-notes .notesbox { flex: 1 1 auto; min-height: 160px; resize: none; }
   @media (max-width: 900px) {
     .lead-modal { width: 100%; margin-left: 0; height: auto; max-height: min(88vh, 900px); overflow: auto; display: block; }
-    .rail { position: sticky; top: 0; left: auto; transform: none; display: flex; gap: 8px; margin-bottom: 12px; justify-content: center; }
-    .rail__btn { width: 44px; height: 44px; box-shadow: none; }
-    .rail__lbl { display: none; }
+    .rail { position: sticky; top: 0; right: auto; display: flex; gap: 14px; margin-bottom: 12px; justify-content: center; }
+    .rail__btn { flex-direction: row; gap: 6px; }
+    .rail__glyph { width: 40px; height: 40px; box-shadow: none; }
+    .nextstep { flex-wrap: wrap; }
     .pane-grid { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 620px) {

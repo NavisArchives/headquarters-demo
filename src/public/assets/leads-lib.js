@@ -518,8 +518,16 @@ export function langsFor(lead) {
   return out.length ? out : ['EN'];
 }
 
+/** UGC lists carry business "UGC"; every other list is a website prospect
+ *  (Web design, Plastic surgeons, Architects, …) and belongs to Realis. Mirrors
+ *  src/shared/outreach.js, which the worker composes with. */
+export function isWebLead(lead) {
+  const b = String(lead?.business || '').trim().toLowerCase();
+  return b !== '' && b !== 'ugc';
+}
+
 export function segmentFor(lead) {
-  if (lead.business === 'Web design') return 'webdesign';
+  if (isWebLead(lead)) return 'webdesign';
   const category = (lead.category || '').toLowerCase();
   if (category.includes('agency') || category.includes('platform')) return 'agency';
   if (category.includes('community') || category.includes('source')) return 'source';

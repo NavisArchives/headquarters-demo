@@ -18,8 +18,7 @@ import { reviewCard, ensureRepliesCss } from '../replies-ui.js';
 import {
   STAGES, STAGE_BY, MODES, SEGMENT_LABEL, VERIFIED, CONTACT_LABEL,
   normalizeLead, langsFor, segmentFor, stageStamp, relTime, formatDay, dueReason,
-  openInfo, tierClass, applyGreetingName, gmailComposeUrl, contactHref, isUrl, shortUrl,
-} from '../leads-lib.js';
+  openInfo, tierClass, applyGreetingName, gmailComposeUrl, contactHref, isUrl, shortUrl, isWebLead } from '../leads-lib.js';
 
 const DRAFT_DEBOUNCE_MS = 600;
 const NOTES_DEBOUNCE_MS = 400;
@@ -100,7 +99,7 @@ export function openLeadPopup(leads, startIndex, host) {
 
   // `toName` is the greeting name as typed, kept here so a re-render (a
   // stage change, a star) never throws away what is in the TO field.
-  const ui = { mode: 'email', lang: null, toName: null, tab: 'email' };
+  const ui = { mode: 'email', lang: null, toName: null, tab: 'overview' };
 
   /* ---------------- the wire ---------------- */
 
@@ -765,11 +764,77 @@ export function openLeadPopup(leads, startIndex, host) {
      one is a small screen of its own; nothing scrolls except a pane's body
      when it has to. */
   const TABS = [
+    { id: 'overview', glyph: 'i', label: 'Overview' },
     { id: 'email', glyph: '\u2709', label: 'Email' },
-    { id: 'status', glyph: '\u25CF', label: 'Status' },
-    { id: 'info', glyph: 'i', label: 'Info' },
     { id: 'notes', glyph: '\u270E', label: 'Notes' },
   ];
+
+  /* ---------- the overview: who they are, where they stand, what to do ---------- */
+  function glance() {
+    const web = isWebLead(lead);
+    const chips = [];
+    chips.push({ t: web ? 'Realis Studio' : 'andyssarchives', cls: 'g-brand', title: web ? 'A website prospect — written as Realis Studio' : 'A UGC lead — written as andyssarchives' });
+    if (web) chips.push({ t: lead.domain ? `Has a site · ${lead.domain}` : 'No website', cls: lead.domain ? '' : 'g-warn' });
+    else chips.push({ t: [lead.category, lead.subcategory].filter(Boolean).join(' · ') || 'Brand', cls: '' });
+    if (lead.languages.length) chips.push({ t: lead.languages.join(' / '), cls: '' });
+    const route = CONTACT_LABEL[lead.contactType] || lead.contactType;
+    chips.push({ t: lead.email ? `Email · ${lead.email}` : (route ? `Reach by ${route}` : 'No contact'), cls: lead.email ? '' : 'g-warn' });
+    if (lead.city || lead.country) chips.push({ t: [lead.city, lead.country].filter(Boolean).join(', '), cls: '' });
+    return chips;
+  }
+
+  function nextStep() {
+    const lang = langsFor(lead)[0];
+    const web = isWebLead(lead);
+    const what = web ? `the Realis note in ${lang}` : `the andyssarchives intro in ${lang}`;
+    switch (lead.stage) {
+      case 'new': return `Read who they are below, then send ${what}.`;
+      case 'looked': return `You have looked at them — decide: send ${what}, or pass.`;
+      case 'shortlist': return `Shortlisted — send ${what}.`;
+      case 'sent': return lead.followUp ? `Sent — wait for a reply; follow up on ${lead.followUp}.` : 'Sent — wait for a reply, or set a follow-up date.';
+      case 'replied': return 'They answered — read the reply and respond.';
+      case 'talks': return 'In talks — keep the conversation moving.';
+      case 'won': return 'Accepted — this one is a client now.';
+      case 'passed': return 'Passed — nothing to do unless they come back.';
+      default: return '';
+    }
+  }
+
+  function renderOverview() {
+    const pane = el('div', 'overview');
+    const top = el('div', 'glance');
+    for (const c of glance()) {
+      const chip = el('span', `gchip ${c.cls}`.trim(), c.t);
+      if (c.title) chip.title = c.title;
+      top.appendChild(chip);
+    }
+    pane.appendChild(top);
+    const step = nextStep();
+    if (step) {
+      const next = el('div', 'nextstep');
+      next.appendChild(el('span', 'nextstep__k', 'Next'));
+      next.appendChild(el('span', 'nextstep__v', step));
+      const go = el('button', 'btn primary small', 'Write the email');
+      go.type = 'button';
+      go.addEventListener('click', () => { ui.tab = 'email'; render(); });
+      if (!['won', 'passed'].includes(lead.stage)) next.appendChild(go);
+      pane.appendChild(next);
+    }
+    const grid = el('div', 'pane-grid');
+    const left = el('div');
+    left.appendChild(renderDetails());
+    grid.appendChild(left);
+    const right = el('div');
+    right.appendChild(renderStatus());
+    const why = renderWhy();
+    if (why) right.appendChild(why);
+    const angle = renderAngle();
+    if (angle) right.appendChild(angle);
+    right.appendChild(renderTimeline());
+    grid.appendChild(right);
+    pane.appendChild(grid);
+    return pane;
+  }
 
   function renderRail() {
     const rail = el('nav', 'rail');
@@ -799,21 +864,8 @@ export function openLeadPopup(leads, startIndex, host) {
       pane.appendChild(renderComposer());
       const review = renderReview();
       if (review) pane.appendChild(review);
-    } else if (ui.tab === 'status') {
-      const grid = el('div', 'pane-grid');
-      grid.appendChild(renderStatus());
-      grid.appendChild(renderTimeline());
-      pane.appendChild(grid);
-    } else if (ui.tab === 'info') {
-      const grid = el('div', 'pane-grid');
-      grid.appendChild(renderDetails());
-      const side = el('div');
-      const why = renderWhy();
-      if (why) side.appendChild(why);
-      const angle = renderAngle();
-      if (angle) side.appendChild(angle);
-      grid.appendChild(side);
-      pane.appendChild(grid);
+    } else if (ui.tab === 'overview') {
+      pane.appendChild(renderOverview());
     } else {
       pane.appendChild(renderNotes());
     }
