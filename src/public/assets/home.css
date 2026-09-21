@@ -1,0 +1,76 @@
+/* Home — one screen, no page scroll on a desktop. The hero and four stat
+   tiles on top; beneath them one row of three columns that takes the rest
+   of the viewport: projects, missions, and attention over activity. A panel
+   that has more than fits scrolls inside itself, never the page. Below
+   1100px it becomes the ordinary stacked page. */
+.home { display: grid; gap: var(--gap); }
+.home-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.home-top .hero { padding-block: 22px 0; flex: 1 1 320px; }
+.home-top .hero h1 { font-size: clamp(30px, 3.6vw, 44px); }
+.home-stats { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 10px; flex: 0 1 720px; }
+.hs-tile {
+  display: grid; gap: 4px; align-content: start; min-width: 0;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--card); text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+}
+.hs-tile:hover { border-color: var(--green); }
+.hs-tile .hs-k { font-family: var(--mono); font-size: var(--micro); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.hs-tile .hs-v { font-size: 22px; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.hs-tile .hs-v small { display: block; font-size: 12.5px; color: var(--ink-2); letter-spacing: 0; margin-top: 2px; }
+.hs-tile .hs-s { font-size: 12.5px; color: var(--ink-2); line-height: 1.35; overflow-wrap: anywhere; }
+.hs-meter { position: relative; height: 4px; border-radius: 999px; background: var(--line-soft); overflow: hidden; margin-top: 4px; }
+.hs-meter i { position: absolute; inset: 0 auto 0 0; background: var(--green); border-radius: 999px; }
+
+.home-main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); align-items: stretch; }
+.home-main > * { min-width: 0; }
+.home-col { display: grid; gap: var(--gap); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; }
+.home-panel { display: flex; flex-direction: column; min-height: 0; }
+.home-panel > .eyebrow { flex: none; }
+.home-panel .home-scroll { min-height: 0; overflow: auto; scrollbar-width: thin; margin-inline: -6px; padding-inline: 6px; }
+.home-panel .eyebrow .n { font-family: var(--mono); font-size: var(--micro); color: var(--muted); letter-spacing: 0; text-transform: none; }
+.home-panel .eyebrow a { color: var(--green); text-decoration: none; letter-spacing: 0; text-transform: none; font-family: var(--sans); font-size: 12.5px; }
+.home-panel .eyebrow a:hover { text-decoration: underline; }
+
+/* projects: tighter rows than the Projects tab, group titles kept; the
+   reach pills wrap under the name instead of squeezing it */
+.home-projects .rx-prow { grid-template-columns: auto minmax(0, 1fr); row-gap: 6px; }
+.home-projects .rx-pname { min-width: 0; }
+.home-projects .rx-pills { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; }
+.home-projects .rx-group { margin-top: 10px; }
+.home-projects .rx-group:first-of-type { margin-top: 0; }
+.home-projects .rx-gtitle { margin: 0 0 4px; }
+.home-projects .rx-prow { padding: 7px 6px; }
+.home-projects .rx-pname small { font-size: 12px; }
+.home-projects .rx-pill { padding: 4px 9px; font-size: 10.5px; }
+
+/* missions and rows inside the panels breathe a little less */
+.home-panel .mission { padding: 8px 6px; }
+.home-panel .mission .body { font-size: 13.5px; }
+.home-panel .row { padding: 8px 8px; }
+.home-panel .row .who { font-size: 13.5px; }
+.home-panel .empty-state { padding: 18px 8px; }
+.home-panel .empty-state h3 { font-size: 15px; }
+
+/* the no-scroll contract, only where the screen is wide and tall enough */
+@media (min-width: 1100px) and (min-height: 700px) {
+  /* --home-top is measured once the screen is mounted: the distance from the
+     top of the viewport to the top of this element, header included. */
+  .home { height: calc(100vh - var(--home-top, 88px) - var(--home-below, 60px)); grid-template-rows: auto minmax(0, 1fr); }
+  .home-main { min-height: 0; }
+  .home-main > .card, .home-main > .panel { min-height: 0; }
+}
+@media (max-width: 1100px) {
+  .home-main { grid-template-columns: minmax(0, 1fr); }
+  .home-col { grid-template-rows: none; }
+  .home-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); flex-basis: 100%; }
+}
+@media (max-width: 620px) {
+  .home-top .hero { padding-block: 14px 0; }
+  .hs-tile .hs-v { font-size: 19px; }
+}
+
+/* the footer line keeps its place under the dashboard, without the page-end
+   spacing a scrolling page needs */
+@media (min-width: 1100px) and (min-height: 700px) {
+  .home + footer.nb { margin-top: 10px; padding-top: 8px; padding-bottom: 12px; }
+}
