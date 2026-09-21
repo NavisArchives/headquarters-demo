@@ -57,12 +57,12 @@ function renderUserMenu() {
 applyTheme(currentTheme());
 
 const NAV = [
-  { path: '/', label: 'Headquarters', match: (r) => r.name === 'hq' },
-  { path: '/projects', label: 'Projects', match: (r) => r.name === 'projects' || r.name === 'project-detail' },
-  { path: '/missions', label: 'Missions', match: (r) => r.name === 'missions' },
-  { path: '/leads', label: 'Leads', match: (r) => r.name === 'leads' },
-  { path: '/finance', label: 'Finance', match: (r) => r.name === 'finance' || r.name === 'invoice' },
-  { path: '/admin', label: 'Admin', match: (r) => r.name === 'admin' },
+  { path: '/', label: 'Headquarters', short: 'Home', match: (r) => r.name === 'hq' },
+  { path: '/projects', label: 'Projects', short: 'Projects', match: (r) => r.name === 'projects' || r.name === 'project-detail' },
+  { path: '/missions', label: 'Missions', short: 'Missions', match: (r) => r.name === 'missions' },
+  { path: '/leads', label: 'Leads', short: 'Leads', match: (r) => r.name === 'leads' },
+  { path: '/finance', label: 'Finance', short: 'Finance', match: (r) => r.name === 'finance' || r.name === 'invoice' },
+  { path: '/admin', label: 'Admin', short: 'Admin', match: (r) => r.name === 'admin' },
 ];
 
 /** Shared, mutable app state. Screens read it via `ctx.store`. */
@@ -122,7 +122,11 @@ function renderNav(route) {
   const nav = document.getElementById('nav');
   clear(nav);
   for (const item of NAV) {
-    const button = el('button', null, item.label);
+    // Two spellings: the full word on a desktop, the short one in the
+    // phone's bottom bar. CSS shows one of them.
+    const button = el('button');
+    button.appendChild(el('span', 'l', item.label));
+    button.appendChild(el('span', 's', item.short));
     button.type = 'button';
     button.setAttribute('aria-current', String(Boolean(item.match(route))));
     button.addEventListener('click', () => navigate(item.path));
