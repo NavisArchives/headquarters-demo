@@ -23,8 +23,12 @@
     { "binding": "OPENS", "id": "REPLACE_ME" }
   ],
 
+  // One database. `remote: true` makes `wrangler dev` on the Mac use the live
+  // D1 instead of a local copy, so what Andy does at localhost (scan replies,
+  // accept missions, issue invoices) is the same data hq.example.com
+  // shows. Tests never read this: they run on a fake DB or their own Miniflare.
   "d1_databases": [
-    { "binding": "DB", "database_name": "hq", "database_id": "REPLACE_ME" }
+    { "binding": "DB", "database_name": "hq", "database_id": "REPLACE_ME", "remote": true }
   ],
 
   "vars": {
