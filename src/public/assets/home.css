@@ -1,76 +1,113 @@
-/* Home — one screen, no page scroll on a desktop. The hero and four stat
-   tiles on top; beneath them one row of three columns that takes the rest
-   of the viewport: projects, missions, and attention over activity. A panel
-   that has more than fits scrolls inside itself, never the page. Below
-   1100px it becomes the ordinary stacked page. */
+/* Home — one screen, no page scroll on a desktop, built from widgets.
+
+     hero
+     [ Realis Studio ] [ andyssarchives ] [ Recall ]     [ clients ]
+     [ missions                 ] [ needs attention ] [ leads ][ money ]
+                                                        [ activity     ]
+
+   A widget that has more than fits scrolls inside itself, never the page.
+   Below 1100px it becomes the ordinary stacked page. */
 .home { display: grid; gap: var(--gap); }
-.home-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
-.home-top .hero { padding-block: 22px 0; flex: 1 1 320px; }
-.home-top .hero h1 { font-size: clamp(30px, 3.6vw, 44px); }
-.home-stats { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 10px; flex: 0 1 720px; }
-.hs-tile {
-  display: grid; gap: 4px; align-content: start; min-width: 0;
-  padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm);
-  background: var(--card); text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+.home .hero { padding-block: 18px 0; }
+.home .hero h1 { font-size: clamp(30px, 3.4vw, 42px); }
+
+.home-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); min-height: 0; }
+.home-grid > * { min-width: 0; min-height: 0; }
+.w-3 { grid-column: span 3; } .w-4 { grid-column: span 4; } .w-5 { grid-column: span 5; }
+.w-6 { grid-column: span 6; } .w-8 { grid-column: span 8; } .w-9 { grid-column: span 9; }
+
+.widget { display: flex; flex-direction: column; min-height: 0; }
+.widget > .eyebrow { flex: none; margin-bottom: 10px; }
+.widget .eyebrow a, .widget .eyebrow .n { font-family: var(--sans); font-size: 12.5px; letter-spacing: 0; text-transform: none; }
+.widget .eyebrow a { color: var(--green); text-decoration: none; }
+.widget .eyebrow a:hover { text-decoration: underline; }
+.widget .wscroll { min-height: 0; overflow: auto; scrollbar-width: thin; margin-inline: -6px; padding-inline: 6px; }
+
+/* ---- the three businesses: one strong tile each ---- */
+.biz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); }
+.biz-tile {
+  display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  padding: 18px 18px 16px; border-radius: var(--r); border: 1px solid var(--line);
+  background: linear-gradient(160deg, var(--soft) 0%, var(--card) 70%);
 }
-.hs-tile:hover { border-color: var(--green); }
-.hs-tile .hs-k { font-family: var(--mono); font-size: var(--micro); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.hs-tile .hs-v { font-size: 22px; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.hs-tile .hs-v small { display: block; font-size: 12.5px; color: var(--ink-2); letter-spacing: 0; margin-top: 2px; }
-.hs-tile .hs-s { font-size: 12.5px; color: var(--ink-2); line-height: 1.35; overflow-wrap: anywhere; }
-.hs-meter { position: relative; height: 4px; border-radius: 999px; background: var(--line-soft); overflow: hidden; margin-top: 4px; }
-.hs-meter i { position: absolute; inset: 0 auto 0 0; background: var(--green); border-radius: 999px; }
+.biz-tile:hover { border-color: var(--green); }
+.biz-open {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left;
+  font: inherit; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer;
+}
+.biz-open b { font-family: var(--sans); font-size: 20px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; text-transform: none; }
+.biz-open .arr { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--green); color: var(--on-green); font-size: 16px; }
+.biz-open:hover .arr { background: var(--green-deep); }
+.biz-state { display: flex; align-items: center; gap: 8px; font-family: var(--sans); font-size: 13px; color: var(--ink-2); text-transform: none; letter-spacing: 0; }
+.biz-tile .rx-pills { justify-content: flex-start; flex-wrap: wrap; margin-top: auto; }
 
-.home-main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); align-items: stretch; }
-.home-main > * { min-width: 0; }
-.home-col { display: grid; gap: var(--gap); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; }
-.home-panel { display: flex; flex-direction: column; min-height: 0; }
-.home-panel > .eyebrow { flex: none; }
-.home-panel .home-scroll { min-height: 0; overflow: auto; scrollbar-width: thin; margin-inline: -6px; padding-inline: 6px; }
-.home-panel .eyebrow .n { font-family: var(--mono); font-size: var(--micro); color: var(--muted); letter-spacing: 0; text-transform: none; }
-.home-panel .eyebrow a { color: var(--green); text-decoration: none; letter-spacing: 0; text-transform: none; font-family: var(--sans); font-size: 12.5px; }
-.home-panel .eyebrow a:hover { text-decoration: underline; }
+/* ---- clients: one line each, the kind said by the sub-line, no group titles ---- */
+.clients .rx-gtitle { display: none; }
+.clients .rx-group { margin: 0; }
+.clients .rx-prow { padding: 3px 4px; min-height: 0; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 3px; }
+.clients .rx-pname { min-width: 0; }
+.clients .rx-pname button { font-size: 14px; min-height: 0; padding: 0; line-height: 1.25; }
+.clients .rx-pname small { display: none; }
+.clients .rx-pills { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; gap: 4px; }
+.clients .rx-pill { min-height: 22px; padding: 0 7px; }
+.clients .wscroll { margin-top: -4px; }
 
-/* projects: tighter rows than the Projects tab, group titles kept; the
-   reach pills wrap under the name instead of squeezing it */
-.home-projects .rx-prow { grid-template-columns: auto minmax(0, 1fr); row-gap: 6px; }
-.home-projects .rx-pname { min-width: 0; }
-.home-projects .rx-pills { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; }
-.home-projects .rx-group { margin-top: 10px; }
-.home-projects .rx-group:first-of-type { margin-top: 0; }
-.home-projects .rx-gtitle { margin: 0 0 4px; }
-.home-projects .rx-prow { padding: 7px 6px; }
-.home-projects .rx-pname small { font-size: 12px; }
-.home-projects .rx-pill { padding: 4px 9px; font-size: 10.5px; }
+/* ---- missions: status chips, no tick boxes ---- */
+.mi-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; margin-bottom: 10px; }
+.mi-head .big { font-size: 26px; letter-spacing: -.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+.mi-head .big small { display: block; font-size: 12.5px; color: var(--muted); letter-spacing: 0; margin-top: 4px; }
+.mi-bar { position: relative; height: 6px; border-radius: 999px; background: var(--line-soft); overflow: hidden; }
+.mi-bar i { position: absolute; inset: 0 auto 0 0; background: var(--green); }
+.ml { display: grid; gap: 4px; }
+.ml-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center;
+  padding: 9px 10px; border-radius: var(--r-sm); background: var(--soft-2); border: 1px solid transparent;
+  font: inherit; color: var(--ink); text-align: left; cursor: pointer;
+}
+.ml-row:hover { border-color: var(--line); }
+.ml-row .t { font-size: 13.5px; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ml-row .chip { font-family: var(--mono); font-size: var(--micro); letter-spacing: .06em; text-transform: uppercase; padding: 4px 8px; border-radius: 999px; white-space: nowrap; }
+.chip.s-in_progress { background: var(--green-soft); color: var(--green); }
+.chip.s-blocked { background: var(--red-soft); color: var(--red); }
+.chip.s-pending { background: var(--soft); color: var(--ink-2); }
+.chip.s-proposed { background: var(--amber-soft); color: var(--amber); }
 
-/* missions and rows inside the panels breathe a little less */
-.home-panel .mission { padding: 8px 6px; }
-.home-panel .mission .body { font-size: 13.5px; }
-.home-panel .row { padding: 8px 8px; }
-.home-panel .row .who { font-size: 13.5px; }
-.home-panel .empty-state { padding: 18px 8px; }
-.home-panel .empty-state h3 { font-size: 15px; }
+/* ---- leads and money: figures ---- */
+.figs { display: grid; gap: 10px; }
+.fig { display: grid; gap: 2px; }
+.fig b { font-size: 24px; font-weight: 500; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.fig span { font-size: 12.5px; color: var(--ink-2); }
+.fig-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+
+/* rows inside the widgets breathe a little less */
+.widget .row { padding: 8px 8px; }
+.widget .row .who { font-size: 13.5px; }
+.widget .empty-state { padding: 16px 8px; }
+.widget .empty-state h3 { font-size: 15px; }
 
 /* the no-scroll contract, only where the screen is wide and tall enough */
 @media (min-width: 1100px) and (min-height: 700px) {
-  /* --home-top is measured once the screen is mounted: the distance from the
-     top of the viewport to the top of this element, header included. */
-  .home { height: calc(100vh - var(--home-top, 88px) - var(--home-below, 60px)); grid-template-rows: auto minmax(0, 1fr); }
-  .home-main { min-height: 0; }
-  .home-main > .card, .home-main > .panel { min-height: 0; }
+  .home { height: calc(100vh - var(--home-top, 88px) - var(--home-below, 60px)); grid-template-rows: auto 224px minmax(0, 1fr); }
+  .home-grid.upper { grid-template-rows: 224px; }
+  .home-grid.lower {
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "m m m m m a a a a l l l"
+      "m m m m m v v v v y y y";
+  }
+  .home-grid.lower .w-missions { grid-area: m; }
+  .home-grid.lower .w-attention { grid-area: a; }
+  .home-grid.lower .w-leads { grid-area: l; }
+  .home-grid.lower .w-activity { grid-area: v; }
+  .home-grid.lower .w-money { grid-area: y; }
+  .biz-tile { padding: 14px 16px 14px; }
+  .home + footer.nb { margin-top: 10px; padding-top: 8px; padding-bottom: 12px; }
 }
 @media (max-width: 1100px) {
-  .home-main { grid-template-columns: minmax(0, 1fr); }
-  .home-col { grid-template-rows: none; }
-  .home-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); flex-basis: 100%; }
+  .home-grid > * { grid-column: 1 / -1; }
+  .biz { grid-template-columns: minmax(0, 1fr); }
+  .home-grid.lower { grid-template-rows: none; }
 }
 @media (max-width: 620px) {
-  .home-top .hero { padding-block: 14px 0; }
-  .hs-tile .hs-v { font-size: 19px; }
-}
-
-/* the footer line keeps its place under the dashboard, without the page-end
-   spacing a scrolling page needs */
-@media (min-width: 1100px) and (min-height: 700px) {
-  .home + footer.nb { margin-top: 10px; padding-top: 8px; padding-bottom: 12px; }
+  .fig-row { grid-template-columns: minmax(0, 1fr); }
 }

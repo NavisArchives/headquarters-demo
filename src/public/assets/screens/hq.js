@@ -8,7 +8,7 @@ import {
 } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { shortMoney, daysOverdue } from '../finance-lib.js';
-import { projectRowsSection } from './projects.js';
+import { projectRowsSection, reachPills } from './projects.js';
 
 function heroSub(status) {
   const day = new Intl.DateTimeFormat('en', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
@@ -158,102 +158,129 @@ function activitySection(activity) {
   return section;
 }
 
-function missionsPanel(missions, ok = true, navigate) {
-  const panel = el('section', 'panel home-panel');
+const STATUS_CHIP = { in_progress: 'In progress', blocked: 'Blocked', pending: 'Ready', proposed: 'Proposed' };
+const monthOf = (value) => String(value ?? '').slice(0, 7);
+
+/** A widget: a card with an eyebrow and a scrolling body. */
+function widget(title, span, { link, linkTo, navigate, tone } = {}) {
+  const w = el('section', `card widget w-${span}${tone ? ` ${tone}` : ''}`);
   const eyebrow = el('p', 'eyebrow');
-  eyebrow.appendChild(document.createTextNode('Missions'));
-
-  // The same three statuses the Missions screen calls "open", in the same
-  // order the cards are read in: what is running, what is stalled, what is
-  // waiting to be started.
-  const active = missions.filter((m) => m.status === 'in_progress');
-  const blocked = missions.filter((m) => m.status === 'blocked');
-  const pending = missions.filter((m) => m.status === 'pending');
-  const shown = [...active, ...blocked, ...pending];
-  const link = el('a', null, `${shown.length} open →`);
-  link.href = '/missions';
-  link.addEventListener('click', (e) => { e.preventDefault(); navigate?.('/missions'); });
-  eyebrow.appendChild(link);
-  panel.appendChild(eyebrow);
-
-  const scroll = el('div', 'home-scroll');
-  if (!shown.length) {
-    const empty = el('div');
-    empty.style.cssText = 'padding:22px 4px;font-size:13.5px;line-height:1.55;opacity:.75';
-    empty.textContent = ok
-      ? 'No missions yet. Add one from the Missions tab, or accept a proposal when a reply comes in.'
-      : 'Missions could not be loaded, so this panel is empty for the wrong reason. Reload the page.';
-    scroll.appendChild(empty);
-  } else {
-    for (const mission of shown) scroll.appendChild(missionRow(mission));
+  eyebrow.appendChild(document.createTextNode(title));
+  if (link) {
+    const a = el('a', null, link);
+    a.href = linkTo;
+    a.addEventListener('click', (e) => { e.preventDefault(); navigate?.(linkTo); });
+    eyebrow.appendChild(a);
   }
-  panel.appendChild(scroll);
-  return panel;
+  w.appendChild(eyebrow);
+  const body = el('div', 'wscroll');
+  w.appendChild(body);
+  return { w, body, eyebrow };
 }
 
-/** One of the four tiles beside the hero: a label, a figure, a line under it. */
-function statTile({ label, value, small, sub, meter, onClick }) {
-  const tile = el('button', 'hs-tile');
-  tile.type = 'button';
-  tile.appendChild(el('span', 'hs-k', label));
-  const v = el('span', 'hs-v', value);
-  if (small) v.appendChild(el('small', null, small));
-  tile.appendChild(v);
-  if (meter != null) {
-    const m = el('span', 'hs-meter');
-    const i = el('i');
-    i.style.width = `${Math.round(Math.max(0, Math.min(1, meter)) * 100)}%`;
-    m.appendChild(i);
-    tile.appendChild(m);
-  }
-  if (sub) tile.appendChild(el('span', 'hs-s', sub));
-  if (onClick) tile.addEventListener('click', onClick);
+/** One business, one strong tile: the name opens the project, the pills
+ *  reach its live site, admin and local server directly. */
+function businessTile(project, navigate) {
+  const tile = el('div', 'biz-tile');
+  const open = el('button', 'biz-open');
+  open.type = 'button';
+  open.appendChild(el('b', null, project.name));
+  open.appendChild(el('span', 'arr', '→'));
+  open.addEventListener('click', () => navigate(`/p/${project.slug}`));
+  tile.appendChild(open);
+  const kind = project.state?.kind;
+  const dot = kind === 'up' || kind === 'running' ? 'd-ok' : (kind === 'down' || kind === 'failed' ? 'd-bad' : (kind ? 'd-warn' : 'd-idle'));
+  const state = el('div', 'biz-state');
+  state.appendChild(el('i', `dot ${dot}`));
+  const label = [project.state?.label, ...(project.state?.extra ?? []).map((x) => x.label)].filter(Boolean).join(' · ') || 'Unknown';
+  state.appendChild(document.createTextNode(label));
+  tile.appendChild(state);
+  tile.appendChild(reachPills(project, navigate));
   return tile;
 }
 
-const monthOf = (value) => String(value ?? '').slice(0, 7);
-
-function statsRow(store, home, navigate) {
-  const { missions, overview, financeOverview } = home;
-  const wrap = el('div', 'home-stats');
-
-  const live = store.merged.filter((p) => p.state?.kind === 'up' || p.state?.kind === 'running').length;
-  const down = store.merged.filter((p) => p.state?.kind === 'down' || p.state?.kind === 'failed').length;
-  wrap.appendChild(statTile({
-    label: 'Projects', value: String(store.merged.length), small: `${live} live`,
-    sub: down ? `${down} down` : (store.status ? 'everything answering' : 'status not checked'),
-    onClick: () => navigate('/projects'),
-  }));
-
+function missionsWidget(missions, ok, navigate) {
   const thisMonth = monthOf(new Date().toISOString());
   const doneThisMonth = missions.filter((m) => m.status === 'done' && monthOf(m.done_at) === thisMonth).length;
-  const open = missions.filter((m) => ['in_progress', 'blocked', 'pending'].includes(m.status)).length;
-  const proposed = missions.filter((m) => m.status === 'proposed').length;
-  const target = doneThisMonth + open;
-  wrap.appendChild(statTile({
-    label: 'Missions', value: `${doneThisMonth} of ${target}`, small: 'done this month',
-    meter: target ? doneThisMonth / target : 0,
-    sub: proposed ? `${proposed} proposal${proposed === 1 ? '' : 's'} waiting` : `${open} open`,
-    onClick: () => navigate('/missions'),
-  }));
+  const active = missions.filter((m) => m.status === 'in_progress');
+  const blocked = missions.filter((m) => m.status === 'blocked');
+  const pending = missions.filter((m) => m.status === 'pending');
+  const proposed = missions.filter((m) => m.status === 'proposed');
+  const shown = [...active, ...blocked, ...pending];
+  const target = doneThisMonth + shown.length;
 
-  const leads = overview?.leads;
-  wrap.appendChild(statTile({
-    label: 'Leads', value: home.overviewOk ? String(leads?.total ?? 0) : '—', small: home.overviewOk ? 'in the pipeline' : '',
-    sub: home.overviewOk ? `${leads?.conversations ?? 0} conversations · ${leads?.won ?? 0} accepted` : 'could not be loaded',
-    onClick: () => navigate('/leads'),
-  }));
+  const { w, body } = widget('Missions', 5, { link: 'All missions →', linkTo: '/missions', navigate });
+  const head = el('div', 'mi-head');
+  const big = el('div', 'big', `${doneThisMonth} of ${target}`);
+  big.appendChild(el('small', null, proposed.length ? `done this month · ${proposed.length} proposal${proposed.length === 1 ? '' : 's'} waiting` : 'done this month'));
+  head.appendChild(big);
+  const bar = el('div', 'mi-bar');
+  const fill = el('i');
+  fill.style.width = `${target ? Math.round((doneThisMonth / target) * 100) : 0}%`;
+  bar.appendChild(fill);
+  head.appendChild(bar);
+  w.insertBefore(head, body);
 
-  const f = financeOverview;
-  const owed = f?.outstanding_cents > 0;
-  wrap.appendChild(statTile({
-    label: 'Money',
-    value: f ? shortMoney(owed ? f.outstanding_cents : (f.paid_this_year_cents || 0)) : '—',
-    small: f ? (owed ? 'outstanding' : 'paid this year') : '',
-    sub: f ? (f.not_yet_requested_cents > 0 ? `${shortMoney(f.not_yet_requested_cents)} not yet invoiced` : (owed ? `${shortMoney(f.paid_this_year_cents || 0)} paid this year` : 'nothing waiting')) : 'could not be loaded',
-    onClick: () => navigate('/finance'),
-  }));
-  return wrap;
+  if (!shown.length) {
+    body.appendChild(emptyState(ok ? 'No open missions' : 'Missions could not be loaded', ok ? 'Add one from the Missions tab, or accept a proposal when a reply comes in.' : 'Reload the page.'));
+    return w;
+  }
+  const list = el('div', 'ml');
+  for (const m of shown) {
+    const row = el('button', 'ml-row');
+    row.type = 'button';
+    row.appendChild(el('span', 't', m.title));
+    row.appendChild(el('span', `chip s-${m.status}`, STATUS_CHIP[m.status] || m.status));
+    row.title = m.status === 'blocked' && m.blocked_on ? `Blocked: ${m.blocked_on}` : m.title;
+    row.addEventListener('click', () => navigate('/missions'));
+    list.appendChild(row);
+  }
+  body.appendChild(list);
+  return w;
+}
+
+function fig(value, label) {
+  const f = el('div', 'fig');
+  f.appendChild(el('b', null, value));
+  f.appendChild(el('span', null, label));
+  return f;
+}
+
+function leadsWidget(home, navigate) {
+  const { w, body } = widget('Leads', 3, { link: 'Pipeline →', linkTo: '/leads', navigate });
+  const leads = home.overview?.leads;
+  if (!home.overviewOk) { body.appendChild(el('p', 'hint', 'Lead figures could not be loaded.')); return w; }
+  const figs = el('div', 'figs');
+  figs.appendChild(fig(String(leads?.total ?? 0), 'in the pipeline'));
+  const row = el('div', 'fig-row');
+  row.appendChild(fig(String(leads?.conversations ?? 0), 'conversations'));
+  row.appendChild(fig(String(leads?.won ?? 0), 'accepted'));
+  figs.appendChild(row);
+  body.appendChild(figs);
+  return w;
+}
+
+function moneyWidget(home, navigate) {
+  const { w, body } = widget('Money', 3, { link: 'Finance →', linkTo: '/finance', navigate });
+  const f = home.financeOverview;
+  if (!f) { body.appendChild(el('p', 'hint', 'Finance could not be loaded.')); return w; }
+  const figs = el('div', 'figs');
+  figs.appendChild(fig(shortMoney(f.paid_this_year_cents || 0), 'paid this year'));
+  const row = el('div', 'fig-row');
+  row.appendChild(fig(shortMoney(f.outstanding_cents || 0), 'outstanding'));
+  row.appendChild(fig(shortMoney(f.not_yet_requested_cents || 0), 'not yet invoiced'));
+  figs.appendChild(row);
+  body.appendChild(figs);
+  return w;
+}
+
+/** Move every child but the eyebrow into a scrolling body. */
+function widgetise(section, span) {
+  section.classList.add('widget', `w-${span}`);
+  const body = el('div', 'wscroll');
+  while (section.children.length > 1) body.appendChild(section.children[1]);
+  section.appendChild(body);
+  return section;
 }
 
 export async function renderHQ(ctx) {
@@ -263,54 +290,49 @@ export async function renderHQ(ctx) {
   // Behind the password gate there is no email to read a name from; this
   // is a one-owner dashboard, so the owner's first name is the fallback.
   const name = firstNameFromEmail(store.email) || 'Andy';
+  root.appendChild(hero('Welcome back,', name, heroSub(store.status)));
+
   const home = await loadHome(store);
   const { missions, overview } = home;
 
-  const top = el('div', 'home-top');
-  top.appendChild(hero('Welcome back,', name, heroSub(store.status)));
-  top.appendChild(statsRow(store, home, ctx.navigate));
-  root.appendChild(top);
+  // Upper row: the businesses as three strong tiles, the clients beside them.
+  const upper = el('div', 'home-grid upper');
+  const businesses = store.merged.filter((p) => p.kind === 'business');
+  const biz = el('div', 'biz w-9');
+  for (const project of businesses) biz.appendChild(businessTile(project, ctx.navigate));
+  upper.appendChild(biz);
 
-  const main = el('div', 'home-main');
+  const others = store.merged.filter((p) => p.kind !== 'business');
+  const clients = projectRowsSection(others, ctx.navigate);
+  clients.querySelector('.eyebrow').textContent = 'Clients';
+  widgetise(clients, 3).classList.add('clients');
+  upper.appendChild(clients);
+  root.appendChild(upper);
 
-  // The same project picture as the Projects tab: one click from home
-  // reaches any live site, admin or local server.
-  const projects = projectRowsSection(store.merged, ctx.navigate);
-  projects.classList.add('home-panel', 'home-projects');
-  const pbody = el('div', 'home-scroll');
-  while (projects.children.length > 1) pbody.appendChild(projects.children[1]);
-  projects.appendChild(pbody);
-  main.appendChild(projects);
+  // Lower rows: missions, attention, leads and money, activity.
+  const lower = el('div', 'home-grid lower');
+  const mw = missionsWidget(missions, home.missionsOk, ctx.navigate);
+  mw.classList.add('w-missions');
+  lower.appendChild(mw);
 
-  main.appendChild(missionsPanel(missions, home.missionsOk, ctx.navigate));
-
-  const col = el('div', 'home-col');
   const attention = attentionSection(store.merged, missions, ctx.navigate, overview.followups ?? [], home.overdue, home.failures);
-  attention.classList.add('home-panel');
-  const abody = el('div', 'home-scroll');
-  while (attention.children.length > 1) abody.appendChild(attention.children[1]);
-  attention.appendChild(abody);
-  col.appendChild(attention);
+  widgetise(attention, 4).classList.add('w-attention');
+  lower.appendChild(attention);
 
+  const lw = leadsWidget(home, ctx.navigate); lw.classList.add('w-leads'); lower.appendChild(lw);
   const activity = activitySection(overview.activity ?? []);
-  activity.classList.add('home-panel');
-  const vbody = el('div', 'home-scroll');
-  while (activity.children.length > 1) vbody.appendChild(activity.children[1]);
-  activity.appendChild(vbody);
-  col.appendChild(activity);
-  main.appendChild(col);
+  widgetise(activity, 4).classList.add('w-activity');
+  lower.appendChild(activity);
+  const yw = moneyWidget(home, ctx.navigate); yw.classList.add('w-money'); lower.appendChild(yw);
+  root.appendChild(lower);
 
-  root.appendChild(main);
-
-  // The no-scroll contract needs the real distance to the top of the page,
-  // which is only known once the header has laid out. Measured after mount
-  // and again on resize; the CSS falls back to a sane number until then.
+  // The no-scroll contract needs the real distance to the top of the page
+  // and whatever is drawn under the dashboard, known once the header has
+  // laid out. Measured after mount and on resize; CSS has a fallback.
   const measure = () => {
     if (!root.isConnected) { window.removeEventListener('resize', measure); return; }
     const rect = root.getBoundingClientRect();
     const top = Math.round(rect.top + window.scrollY);
-    // Whatever the page draws under the dashboard (the footer line and its
-    // spacing) is measured too, so the contract holds to the last pixel.
     const below = Math.max(0, Math.round(document.documentElement.scrollHeight - (top + rect.height)));
     root.style.setProperty('--home-top', `${top}px`);
     root.style.setProperty('--home-below', `${below}px`);
