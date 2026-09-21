@@ -370,8 +370,13 @@ function attentionCard(store, home, navigate) {
       const row = el('button', 'att-row');
       row.type = 'button';
       row.appendChild(el('i', `dot ${it.cls === 'b-bad' ? 'd-bad' : 'd-warn'}`));
-      const t = el('span', 't', it.t);
-      t.appendChild(el('small', null, it.s));
+      const t = el('span', 't');
+      const title = el('b', null, it.t);
+      title.title = it.t;
+      t.appendChild(title);
+      const sub = el('small', null, it.s);
+      sub.title = it.s;
+      t.appendChild(sub);
       row.appendChild(t);
       row.appendChild(el('span', `badge ${it.cls}`, it.badge));
       row.addEventListener('click', () => navigate(it.to));

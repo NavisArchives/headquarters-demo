@@ -87,8 +87,9 @@
 .att-list { display: grid; gap: 6px; }
 .att-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--soft-2); border: 1px solid transparent; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
 .att-row:hover { border-color: var(--line); }
-.att-row .t { font-size: 13.5px; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.att-row small { display: block; font-size: var(--micro); color: var(--muted); margin-top: 2px; }
+.att-row .t { min-width: 0; display: grid; gap: 2px; }
+.att-row .t b { font-weight: 400; font-size: 13.5px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att-row .t small { font-size: var(--micro); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .att-row .badge { font-family: var(--mono); font-size: var(--micro); min-width: 26px; height: 26px; padding: 0 8px; border-radius: 999px; display: grid; place-items: center; background: var(--amber-soft); color: var(--amber); }
 .att-row .badge.b-bad { background: var(--red-soft); color: var(--red); }
 .att-row .badge.b-idle { background: var(--soft); color: var(--muted); }
