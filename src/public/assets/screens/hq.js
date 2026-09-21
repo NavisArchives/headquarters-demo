@@ -162,9 +162,13 @@ function missionsPanel(missions, ok = true) {
   const panel = el('section', 'panel');
   panel.appendChild(el('p', 'eyebrow', 'Missions'));
 
+  // The same three statuses the Missions screen calls "open", in the same
+  // order the cards are read in: what is running, what is stalled, what is
+  // waiting to be started.
   const active = missions.filter((m) => m.status === 'in_progress');
+  const blocked = missions.filter((m) => m.status === 'blocked');
   const pending = missions.filter((m) => m.status === 'pending');
-  const shown = [...active, ...pending];
+  const shown = [...active, ...blocked, ...pending];
 
   if (!shown.length) {
     const empty = el('div');

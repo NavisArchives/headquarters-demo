@@ -73,7 +73,21 @@ export function attentionRow({ dot, who, sub, when, onClick }) {
 
 const TICK_CLASS = { done: 'done', in_progress: 'doing', blocked: 'blocked' };
 
-/** A read-only mission row, as used on the Headquarters panel. */
+/** One word for each status, shared by the Missions cards and the home panel
+ *  so the two screens call the same thing by the same name. */
+export const MISSION_STATUS_LABEL = Object.freeze({
+  proposed: 'proposed by a reply',
+  pending: 'ready to start',
+  in_progress: 'in progress',
+  blocked: 'blocked',
+  done: 'done',
+});
+
+/**
+ * A read-only mission row, as used on the Headquarters panel: the same
+ * language as a mission card on /missions, in one compact line — the status,
+ * then the project or the due date, or what blocks it.
+ */
 export function missionRow(mission) {
   const row = el('div', `mission${mission.status === 'done' ? ' is-done' : ''}`);
   const tickClass = TICK_CLASS[mission.status];
@@ -82,10 +96,11 @@ export function missionRow(mission) {
 
   const body = el('div', 'body');
   body.appendChild(document.createTextNode(mission.title));
-  const subtitle = mission.status === 'blocked' && mission.blocked_on
-    ? `Blocked: ${mission.blocked_on}`
-    : (mission.detail || '');
-  if (subtitle) body.appendChild(el('small', null, subtitle));
+  const parts = [MISSION_STATUS_LABEL[mission.status] || mission.status];
+  if (mission.status === 'blocked' && mission.blocked_on) parts.push(mission.blocked_on);
+  else if (mission.slug) parts.push(mission.slug);
+  else if (mission.due) parts.push(`due ${String(mission.due).slice(0, 10)}`);
+  body.appendChild(el('small', null, parts.join(' · ')));
   row.appendChild(body);
 
   return row;

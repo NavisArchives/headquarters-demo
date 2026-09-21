@@ -1,384 +1,646 @@
-// Missions — every mission, grouped by status, with inline create/advance/
-// block/reopen/delete. No modal: every interaction happens in place.
+// Missions — not a to-do list. Every mission is its own card, in one of
+// three columns: what is in hand, what a reply proposed, what is finished.
+//
+// The card carries everything about the mission on its face — what it is, one
+// line of what it means, the project or lead it belongs to, the kind of task,
+// its due date, what blocks it — and one big button that does the obvious
+// next thing. Nothing opens a modal: the editor unfolds inside the card it
+// belongs to, and Escape closes it.
+//
+// Capabilities kept from the list this replaces: create, title/detail/
+// project/due, pending -> in_progress -> done, blocked with a required
+// reason, delete, and a proposal's Accept / Decline with the reply's own
+// words attached.
 
-import { el, hero, emptyState } from '../dom.js';
+import { el } from '../dom.js';
 import { apiFetch, ApiError } from '../api.js';
-import { reviewCard, fetchReviews, scanReplies, ensureRepliesCss } from '../replies-ui.js';
+import { fetchReviews, scanReplies } from '../replies-ui.js';
 
-const STATUS_GROUPS = [
-  { key: 'in_progress', title: 'In progress' },
-  { key: 'pending', title: 'Pending' },
-  { key: 'blocked', title: 'Blocked' },
-  { key: 'done', title: 'Done' },
+/** Load missions.css once, the way replies.css is loaded: index.html stays
+ *  the layout agents' file. */
+export function ensureMissionsCss() {
+  if (typeof document === 'undefined' || document.getElementById('missions-css')) return;
+  const link = document.createElement('link');
+  link.id = 'missions-css';
+  link.rel = 'stylesheet';
+  link.href = '/assets/missions.css';
+  document.head.appendChild(link);
+}
+
+/** The three columns, and which statuses live in which. `blocked` is an open
+ *  mission that has stalled, so it sits with the work in hand rather than
+ *  in a column of its own — the BLOCKED pill is what singles it out. */
+export const COLUMN_OF = Object.freeze({
+  pending: 'open',
+  in_progress: 'open',
+  blocked: 'open',
+  proposed: 'proposed',
+  done: 'done',
+});
+
+const OPEN_STATUSES = ['pending', 'in_progress', 'blocked'];
+const DONE_CAP = 12;
+
+/** The kinds of work a mission can be, in the owner's words. */
+const KIND_FOR_ASK = Object.freeze({
+  answer_question: 'answer',
+  send_portfolio: 'send',
+  send_rate: 'send',
+  provide_details: 'send',
+  sign_up: 'sign up',
+  book_call: 'call',
+  follow_up_later: 'follow-up',
+});
+
+const KIND_FROM_TITLE = [
+  [/^answer\b/i, 'answer'],
+  [/^(send|invoice|write|draft)\b/i, 'send'],
+  [/\bsign up\b/i, 'sign up'],
+  [/^(call|book a call|ring)\b/i, 'call'],
+  [/\bfollow up\b/i, 'follow-up'],
 ];
 
-const NEXT_STATUS = { pending: 'in_progress', in_progress: 'done', done: 'pending' };
-const TICK_CLASS = { done: 'done', in_progress: 'doing', blocked: 'blocked' };
+/**
+ * What kind of task this is. A reply-born mission knows it from the ask the
+ * model read; anything the owner typed is read off its own first word, and
+ * "custom" is an honest answer, not a failure.
+ */
+export function taskKind(mission, review = null) {
+  const ask = review?.asks?.[0];
+  if (ask && KIND_FOR_ASK[ask.kind]) return KIND_FOR_ASK[ask.kind];
+  const title = String(mission?.title ?? '');
+  for (const [pattern, kind] of KIND_FROM_TITLE) if (pattern.test(title)) return kind;
+  return 'custom';
+}
 
 function errorMessage(error) {
   return error instanceof ApiError ? error.message : 'something went wrong';
 }
 
-function newMissionForm(refresh, close) {
-  const wrap = el('div', 'inline-form');
-  const input = el('input', 'text-input');
-  input.type = 'text';
-  input.placeholder = 'Mission title…';
-  input.setAttribute('aria-label', 'New mission title');
+const DAY = { day: 'numeric', month: 'long' };
+function prettyDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value).slice(0, 10);
+  return new Intl.DateTimeFormat('en-GB', DAY).format(date);
+}
 
-  const errLine = el('p', 'err-line');
-  errLine.hidden = true;
+/** The month a mission was finished in, as YYYY-MM. */
+const monthOf = (value) => String(value ?? '').slice(0, 7);
 
-  async function submit() {
-    const title = input.value.trim();
-    if (!title) {
-      errLine.textContent = 'title is required';
-      errLine.hidden = false;
-      return;
-    }
-    input.disabled = true;
-    try {
-      await apiFetch('/api/missions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title }),
-      });
-      close();
-      await refresh();
-    } catch (error) {
-      input.disabled = false;
-      errLine.textContent = errorMessage(error);
-      errLine.hidden = false;
-    }
-  }
+/** The first URL a mission carries in its own detail. A link read out of an
+ *  email is shown and opened only when the owner asks for it. */
+export function linkIn(text) {
+  return /(https?:\/\/[^\s<>"']+)/.exec(String(text ?? ''))?.[1] ?? null;
+}
 
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { close(); return; }
-    if (e.key === 'Enter') { e.preventDefault(); submit(); }
-  });
+/* ------------------------------------------------------------ editor --- */
 
-  wrap.appendChild(input);
-  wrap.appendChild(errLine);
-  queueMicrotask(() => input.focus());
+function field(label, control) {
+  const wrap = el('label', 'ms-field');
+  wrap.appendChild(el('span', null, label));
+  wrap.appendChild(control);
   return wrap;
 }
 
-function blockForm(mission, refresh, closeMenu) {
-  const wrap = el('div', 'inline-form');
-  wrap.style.flexDirection = 'column';
-  wrap.style.alignItems = 'stretch';
+function input(value, placeholder, type = 'text') {
+  const node = el('input', 'ms-input');
+  node.type = type;
+  node.value = value ?? '';
+  if (placeholder) node.placeholder = placeholder;
+  node.setAttribute('aria-label', placeholder || 'field');
+  return node;
+}
 
-  const input = el('input', 'text-input');
-  input.type = 'text';
-  input.placeholder = 'What blocks it?';
-  input.value = mission.blocked_on || '';
-  input.setAttribute('aria-label', 'What blocks this mission');
+function select(options, value) {
+  const node = el('select', 'ms-input');
+  for (const [optionValue, label] of options) {
+    const option = el('option', null, label);
+    option.value = optionValue;
+    if (optionValue === value) option.setAttribute('selected', 'selected');
+    node.appendChild(option);
+  }
+  node.value = value ?? '';
+  return node;
+}
 
-  const errLine = el('p', 'err-line');
-  errLine.hidden = true;
+const STATUS_OPTIONS = [
+  ['pending', 'Ready to start'],
+  ['in_progress', 'In progress'],
+  ['blocked', 'Blocked'],
+  ['done', 'Done'],
+];
 
-  const buttonsRow = el('div', 'inline-form');
-  const saveBtn = el('button', 'btn primary small', 'Block');
-  saveBtn.type = 'button';
-  const cancelBtn = el('button', 'btn quiet small', 'Cancel');
-  cancelBtn.type = 'button';
-  cancelBtn.addEventListener('click', closeMenu);
-  buttonsRow.appendChild(saveBtn);
-  buttonsRow.appendChild(cancelBtn);
+/**
+ * The one editor, used both for "Change" on an existing mission and for a new
+ * mission at the top of the first column. Nothing here is a dialog: it is the
+ * card, in edit mode.
+ */
+function missionEditor({ mission, projects, onDone, onCancel }) {
+  const isNew = !mission;
+  const wrap = el('div', 'ms-edit');
+
+  const title = input(mission?.title, 'Mission title');
+  const detail = input(mission?.detail, 'One line of what it means');
+  const project = select(
+    [['', 'No project'], ...projects.map((p) => [p.slug, p.name || p.slug])],
+    mission?.slug ?? '',
+  );
+  const due = input(mission?.due ? String(mission.due).slice(0, 10) : '', 'Due date', 'date');
+  const status = select(STATUS_OPTIONS, mission?.status && mission.status !== 'proposed' ? mission.status : 'pending');
+  const blocked = input(mission?.blocked_on, 'What blocks it?');
+
+  const blockedField = field('Blocked because', blocked);
+  blockedField.hidden = !(mission?.status === 'blocked');
+  status.addEventListener('change', () => { blockedField.hidden = status.value !== 'blocked'; });
+
+  wrap.appendChild(field('Title', title));
+  wrap.appendChild(field('Description', detail));
+  wrap.appendChild(field('Project', project));
+  wrap.appendChild(field('Due', due));
+  if (!isNew) {
+    wrap.appendChild(field('Status', status));
+    wrap.appendChild(blockedField);
+  }
+
+  const err = el('p', 'ms-err');
+  err.hidden = true;
+
+  const acts = el('div', 'ms-edit-acts');
+  const save = el('button', 'btn primary', isNew ? 'Create mission' : 'Save');
+  save.type = 'button';
+  const cancel = el('button', 'btn quiet', 'Cancel');
+  cancel.type = 'button';
+  cancel.addEventListener('click', onCancel);
+  acts.appendChild(save);
+  acts.appendChild(cancel);
+
+  const fail = (message) => { err.textContent = message; err.hidden = false; };
 
   async function submit() {
-    const reason = input.value.trim();
-    if (!reason) {
-      errLine.textContent = 'a blocked mission must say what blocks it';
-      errLine.hidden = false;
-      return;
+    const name = String(title.value ?? '').trim();
+    if (!name) { fail('title is required'); return; }
+
+    const body = {
+      title: name,
+      detail: String(detail.value ?? '').trim(),
+      slug: project.value ? project.value : null,
+      due: due.value ? due.value : null,
+    };
+
+    if (!isNew) {
+      const next = status.value;
+      if (next !== mission.status) {
+        // The same rule the database enforces, said before the request so the
+        // owner reads it where they typed it.
+        if (next === 'blocked' && !String(blocked.value ?? '').trim()) {
+          fail('a blocked mission must say what blocks it');
+          return;
+        }
+        body.status = next;
+        if (next === 'blocked') body.blocked_on = String(blocked.value).trim();
+      } else if (next === 'blocked') {
+        const reason = String(blocked.value ?? '').trim();
+        if (!reason) { fail('a blocked mission must say what blocks it'); return; }
+        body.status = 'blocked';
+        body.blocked_on = reason;
+      }
     }
-    saveBtn.disabled = true;
+
+    save.disabled = true;
+    err.hidden = true;
+    try {
+      await apiFetch(isNew ? '/api/missions' : `/api/missions/${mission.id}`, {
+        method: isNew ? 'POST' : 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      await onDone();
+    } catch (error) {
+      save.disabled = false;
+      fail(errorMessage(error));
+    }
+  }
+
+  save.addEventListener('click', submit);
+
+  // Escape closes the editor, wherever the cursor is inside it.
+  const keys = (event) => {
+    if (event.key === 'Escape') { onCancel(); return; }
+    if (event.key === 'Enter' && event.target !== detail) {
+      if (event.preventDefault) event.preventDefault();
+      submit();
+    }
+  };
+  for (const node of [title, detail, project, due, status, blocked]) node.addEventListener('keydown', keys);
+  wrap.addEventListener('keydown', keys);
+
+  wrap.appendChild(err);
+  wrap.appendChild(acts);
+  if (title.focus) queueMicrotask(() => title.focus());
+  return wrap;
+}
+
+/* -------------------------------------------------------------- card --- */
+
+const WHO_LINE = Object.freeze({
+  pending: 'Andy · ready to start',
+  in_progress: 'Andy · in progress',
+  blocked: 'Andy · blocked',
+  proposed: 'Andy · proposed by a reply',
+});
+
+/**
+ * One mission, whole. `view` is the mission plus the reply it came out of,
+ * when it came out of one.
+ */
+function missionCard(view, api) {
+  const { mission, review, projects } = view;
+  const { status } = mission;
+  const done = status === 'done';
+  const proposed = status === 'proposed';
+
+  const card = el('article', `ms-card${status === 'in_progress' ? ' is-doing' : ''}`
+    + `${status === 'blocked' ? ' is-blocked' : ''}${done ? ' is-done' : ''}`);
+
+  const err = el('p', 'ms-err');
+  err.hidden = true;
+  const fail = (error) => { err.textContent = errorMessage(error); err.hidden = false; };
+
+  const editHost = el('div');
+  let editing = false;
+  const closeEditor = () => {
+    editing = false;
+    card.className = card.className.replace(' is-editing', '');
+    editHost.replaceChildren();
+  };
+  api.registerEditor(closeEditor);
+
+  const openEditor = () => {
+    if (editing) { closeEditor(); return; }
+    api.closeEditors();
+    editing = true;
+    card.className += ' is-editing';
+    editHost.appendChild(missionEditor({
+      mission, projects, onDone: api.refresh, onCancel: closeEditor,
+    }));
+  };
+
+  const title = el('h3', 'ms-title', mission.title);
+  if (done) {
+    const head = el('div', 'ms-head-done');
+    const check = el('span', 'ms-check', '✓');
+    check.setAttribute('aria-hidden', 'true');
+    head.appendChild(check);
+    head.appendChild(title);
+    card.appendChild(head);
+  } else {
+    card.appendChild(title);
+  }
+
+  const description = mission.detail || review?.summary || '';
+  if (description) card.appendChild(el('p', 'ms-desc', description.split('\n')[0]));
+
+  /* ---- chips ---- */
+  const chips = el('div', 'ms-chips');
+  if (mission.slug) {
+    const project = projects.find((p) => p.slug === mission.slug);
+    const chip = el('a', 'ms-chip', `PROJECT · ${project?.name || mission.slug}`);
+    chip.href = `/p/${mission.slug}`;
+    chip.addEventListener('click', (event) => {
+      if (!api.navigate) return;
+      if (event?.preventDefault) event.preventDefault();
+      api.navigate(`/p/${mission.slug}`);
+    });
+    chips.appendChild(chip);
+  } else if (review) {
+    chips.appendChild(el('span', 'ms-chip', `LEAD · ${review.lead_name || review.from_email || 'Someone'}`));
+  }
+  chips.appendChild(el('span', 'ms-chip', `TASK · ${taskKind(mission, review)}`));
+  if (mission.due) chips.appendChild(el('span', 'ms-chip', `DUE · ${prettyDate(mission.due)}`));
+  if (done && (mission.done_at || mission.updated_at)) {
+    chips.appendChild(el('span', 'ms-chip', `COMPLETED · ${prettyDate(mission.done_at || mission.updated_at)}`));
+  }
+  if (status === 'blocked' && mission.blocked_on) {
+    chips.appendChild(el('span', 'ms-chip ms-warn', `BLOCKED · ${mission.blocked_on}`));
+  }
+  card.appendChild(chips);
+
+  /* ---- who, and the way into the editor ---- */
+  const who = el('div', 'ms-who');
+  const avatar = el('span', 'ms-av', 'A');
+  avatar.setAttribute('aria-hidden', 'true');
+  who.appendChild(avatar);
+  who.appendChild(el(
+    'span',
+    'ms-whotext',
+    done ? `Andy · completed ${prettyDate(mission.done_at || mission.updated_at)}` : (WHO_LINE[status] || 'Andy'),
+  ));
+  const change = el('button', 'ms-change', 'Change');
+  change.type = 'button';
+  change.setAttribute('aria-label', `Change "${mission.title}"`);
+  change.addEventListener('click', openEditor);
+  who.appendChild(change);
+  card.appendChild(who);
+
+  /* ---- their own words, folded away ---- */
+  if (review?.body_excerpt) {
+    const details = el('details');
+    details.appendChild(el('summary', null, 'What they wrote'));
+    details.appendChild(el('p', null, review.body_excerpt));
+    card.appendChild(details);
+  }
+
+  card.appendChild(editHost);
+
+  /* ---- the actions ---- */
+  const acts = el('div', 'ms-acts');
+
+  const patch = async (button, body) => {
+    button.disabled = true;
+    err.hidden = true;
     try {
       await apiFetch(`/api/missions/${mission.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'blocked', blocked_on: reason }),
+        body: JSON.stringify(body),
       });
-      closeMenu();
-      await refresh();
+      await api.refresh();
     } catch (error) {
-      saveBtn.disabled = false;
-      errLine.textContent = errorMessage(error);
-      errLine.hidden = false;
+      button.disabled = false;
+      fail(error);
     }
+  };
+
+  if (proposed) {
+    const accept = el('button', 'btn primary ms-go', 'Accept');
+    accept.type = 'button';
+    accept.addEventListener('click', () => patch(accept, { status: 'pending' }));
+    acts.appendChild(accept);
+  } else if (status === 'pending' || status === 'blocked') {
+    const start = el('button', 'btn primary ms-go', 'Start mission');
+    start.type = 'button';
+    start.addEventListener('click', () => patch(start, { status: 'in_progress' }));
+    acts.appendChild(start);
+  } else if (status === 'in_progress') {
+    const go = el('button', 'btn primary ms-go', 'Continue mission');
+    go.type = 'button';
+    go.addEventListener('click', () => {
+      const url = linkIn(mission.detail);
+      if (url && api.openUrl) { api.openUrl(url); return; }
+      if (mission.slug && api.navigate) { api.navigate(`/p/${mission.slug}`); return; }
+      if (review && api.navigate) { api.navigate('/leads'); return; }
+      // Nothing to open: the mission is the work, so the card takes focus.
+      card.setAttribute('tabindex', '-1');
+      if (card.focus) card.focus();
+    });
+    acts.appendChild(go);
+
+    const markDone = el('button', 'btn ms-second', 'Mark done');
+    markDone.type = 'button';
+    markDone.addEventListener('click', () => patch(markDone, { status: 'done' }));
+    acts.appendChild(markDone);
   }
 
-  saveBtn.addEventListener('click', submit);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
-
-  wrap.appendChild(input);
-  wrap.appendChild(errLine);
-  wrap.appendChild(buttonsRow);
-  queueMicrotask(() => input.focus());
-  return wrap;
-}
-
-function deleteConfirm(mission, refresh, closeMenu) {
-  const wrap = el('div');
-  wrap.style.display = 'grid';
-  wrap.style.gap = '6px';
-  wrap.appendChild(el('p', null, 'Delete this mission? This cannot be undone.'));
-
-  const errLine = el('p', 'err-line');
-  errLine.hidden = true;
-
-  const row = el('div', 'inline-form');
-  const confirmBtn = el('button', 'btn primary small', 'Delete');
-  confirmBtn.type = 'button';
-  const cancelBtn = el('button', 'btn quiet small', 'Cancel');
-  cancelBtn.type = 'button';
-  cancelBtn.addEventListener('click', closeMenu);
-  row.appendChild(confirmBtn);
-  row.appendChild(cancelBtn);
-
-  confirmBtn.addEventListener('click', async () => {
-    confirmBtn.disabled = true;
+  // Delete, in two steps: a mission is gone for good, so it is never one
+  // stray click away.
+  const dismiss = el('button', 'ms-text', proposed ? 'Decline' : 'Dismiss');
+  dismiss.type = 'button';
+  let armed = false;
+  dismiss.addEventListener('click', async () => {
+    if (!armed) {
+      armed = true;
+      dismiss.textContent = 'Really delete?';
+      return;
+    }
+    dismiss.disabled = true;
+    err.hidden = true;
     try {
       await apiFetch(`/api/missions/${mission.id}`, { method: 'DELETE' });
-      closeMenu();
-      await refresh();
+      await api.refresh();
     } catch (error) {
-      confirmBtn.disabled = false;
-      errLine.textContent = errorMessage(error);
-      errLine.hidden = false;
+      dismiss.disabled = false;
+      armed = false;
+      dismiss.textContent = proposed ? 'Decline' : 'Dismiss';
+      fail(error);
     }
   });
+  acts.appendChild(dismiss);
 
-  wrap.appendChild(row);
-  wrap.appendChild(errLine);
-  return wrap;
+  card.appendChild(acts);
+  card.appendChild(err);
+  return card;
 }
 
-function actionsMenu(mission, refresh, closeMenu) {
-  const menu = el('div', 'menu');
-  const errLine = el('p', 'err-line');
-  errLine.hidden = true;
+/* ------------------------------------------------------------ screen --- */
 
-  if (mission.status !== 'blocked') {
-    const blockBtn = el('button', null, 'Block…');
-    blockBtn.type = 'button';
-    blockBtn.addEventListener('click', () => menu.replaceChildren(blockForm(mission, refresh, closeMenu)));
-    menu.appendChild(blockBtn);
-  }
-
-  if (mission.status === 'blocked' || mission.status === 'done') {
-    const reopenBtn = el('button', null, 'Reopen');
-    reopenBtn.type = 'button';
-    reopenBtn.addEventListener('click', async () => {
-      reopenBtn.disabled = true;
-      try {
-        await apiFetch(`/api/missions/${mission.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: 'pending' }),
-        });
-        closeMenu();
-        await refresh();
-      } catch (error) {
-        reopenBtn.disabled = false;
-        errLine.textContent = errorMessage(error);
-        errLine.hidden = false;
-      }
-    });
-    menu.appendChild(reopenBtn);
-  }
-
-  const deleteBtn = el('button', 'danger', 'Delete');
-  deleteBtn.type = 'button';
-  deleteBtn.addEventListener('click', () => menu.replaceChildren(deleteConfirm(mission, refresh, closeMenu)));
-  menu.appendChild(deleteBtn);
-
-  menu.appendChild(errLine);
-  return menu;
+function column(key, label, count, nodes, emptyLine, extra = null) {
+  const col = el('div', `ms-col ms-col-${key}`);
+  const eyebrow = el('p', 'ms-eyebrow', `${label} · ${count}`);
+  col.appendChild(eyebrow);
+  if (extra) col.appendChild(extra);
+  if (!nodes.length) col.appendChild(el('p', 'ms-empty', emptyLine));
+  for (const node of nodes) col.appendChild(node);
+  return col;
 }
 
-let closeOpenMenu = null;
+export async function renderMissions(ctx = {}) {
+  ensureMissionsCss();
 
-function missionRow(mission, refresh) {
-  const wrap = el('div', `mission${mission.status === 'done' ? ' is-done' : ''}`);
-
-  const errLine = el('p', 'err-line');
-  errLine.hidden = true;
-
-  const blocked = mission.status === 'blocked';
-  const tick = el('button', `tick${TICK_CLASS[mission.status] ? ` ${TICK_CLASS[mission.status]}` : ''}`);
-  tick.type = 'button';
-  tick.textContent = mission.status === 'done' ? '✓' : '';
-  tick.disabled = blocked;
-  tick.setAttribute('aria-label', blocked ? 'Blocked — use the menu to reopen it' : 'Advance this mission');
-  tick.addEventListener('click', async () => {
-    const next = NEXT_STATUS[mission.status];
-    if (!next) return;
-    tick.disabled = true;
-    try {
-      await apiFetch(`/api/missions/${mission.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: next }),
-      });
-      await refresh();
-    } catch (error) {
-      tick.disabled = blocked;
-      errLine.textContent = errorMessage(error);
-      errLine.hidden = false;
-    }
-  });
-  wrap.appendChild(tick);
-
-  const body = el('div', 'body');
-  body.appendChild(document.createTextNode(mission.title));
-  const subtitle = blocked && mission.blocked_on ? `Blocked: ${mission.blocked_on}` : (mission.detail || '');
-  if (subtitle) body.appendChild(el('small', null, subtitle));
-  body.appendChild(errLine);
-  wrap.appendChild(body);
-
-  const actions = el('div', 'mission-actions');
-  const menuBtn = el('button', 'icon-btn', '⋯');
-  menuBtn.type = 'button';
-  menuBtn.setAttribute('aria-label', `Actions for "${mission.title}"`);
-  const menuHost = el('div');
-  menuBtn.addEventListener('click', () => {
-    if (menuHost.firstChild) { menuHost.replaceChildren(); closeOpenMenu = null; return; }
-    if (closeOpenMenu) closeOpenMenu();
-    const close = () => menuHost.replaceChildren();
-    menuHost.appendChild(actionsMenu(mission, refresh, close));
-    closeOpenMenu = close;
-  });
-  actions.appendChild(menuBtn);
-  actions.appendChild(menuHost);
-  wrap.appendChild(actions);
-
-  return wrap;
-}
-
-function missionsPanel(missions, loadError, refresh) {
-  const panel = el('section', 'panel');
-  const eyebrow = el('p', 'eyebrow');
-  eyebrow.appendChild(document.createTextNode('All missions'));
-
-  const addHost = el('div');
-  const addBtn = el('button', 'btn primary small', 'New mission');
-  addBtn.type = 'button';
-  addBtn.addEventListener('click', () => {
-    if (addHost.firstChild) return;
-    addHost.appendChild(newMissionForm(refresh, () => addHost.replaceChildren()));
-  });
-  eyebrow.appendChild(addBtn);
-  panel.appendChild(eyebrow);
-  panel.appendChild(addHost);
-
-  if (loadError) {
-    panel.appendChild(el('p', 'err-line', errorMessage(loadError)));
-    return panel;
-  }
-
-  if (!missions.length) {
-    const empty = el('div');
-    empty.style.cssText = 'padding:26px 4px;font-size:13.5px;line-height:1.6;opacity:.75';
-    empty.textContent = 'No missions yet. A mission needs only a title — everything else is optional. '
-      + 'One that is blocked has to say what blocks it.';
-    panel.appendChild(empty);
-    return panel;
-  }
-
-  for (const group of STATUS_GROUPS) {
-    const inGroup = missions.filter((m) => m.status === group.key);
-    if (!inGroup.length) continue;
-    const groupLabel = el('p', 'eyebrow', group.title);
-    groupLabel.style.marginTop = '18px';
-    panel.appendChild(groupLabel);
-    for (const mission of inGroup) panel.appendChild(missionRow(mission, refresh));
-  }
-
-  return panel;
-}
-
-export async function renderMissions() {
   const fragment = document.createDocumentFragment();
-  fragment.appendChild(hero('What needs', 'doing', 'Missions live here, linked to a project where it makes sense'));
+  const host = el('div', 'grid');
+  fragment.appendChild(host);
 
-  const grid = el('div', 'grid g-2');
-  const col = el('div', 'grid');
-  const panelHost = el('div');
-  col.appendChild(panelHost);
-  grid.appendChild(col);
+  const navigate = typeof ctx.navigate === 'function' ? ctx.navigate : null;
+  const projects = (ctx.store?.merged ?? []).map((p) => ({ slug: p.slug, name: p.name }));
 
-  const side = el('div', 'grid');
-  const proposalHost = el('div');
-  side.appendChild(proposalHost);
-  grid.appendChild(side);
+  let filter = 'open';
+  let showAllDone = false;
+  let creating = false;
 
-  fragment.appendChild(grid);
+  const editors = [];
+  const closeEditors = () => { for (const close of editors.splice(0)) close(); };
 
-  /**
-   * "Proposed from a reply". Each card is one reply: who it was from, how it
-   * was read, what they asked, their own words on expand, and the proposals
-   * with Accept / Decline. Nothing here has happened yet.
-   */
-  async function proposalsCard() {
-    ensureRepliesCss();
-    const card = el('section', 'card');
-    const eyebrow = el('p', 'eyebrow');
-    eyebrow.appendChild(document.createTextNode('Proposed from a reply'));
+  const api = {
+    navigate,
+    refresh: () => refresh(),
+    registerEditor: (close) => editors.push(close),
+    closeEditors,
+    openUrl: (url) => {
+      if (typeof window !== 'undefined' && window.open) window.open(url, '_blank', 'noopener,noreferrer');
+    },
+  };
 
-    const note = el('p', 'rp-note');
-    const scanBtn = el('button', 'btn quiet small', 'Scan replies');
-    scanBtn.type = 'button';
-    eyebrow.appendChild(scanBtn);
-    card.appendChild(eyebrow);
+  function head(missions, doneThisMonth) {
+    const wrap = el('div', 'ms-head');
+    const left = el('div');
+    left.appendChild(el('h1', null, 'Missions'));
+    left.appendChild(el(
+      'p',
+      'ms-sub',
+      `Small, finishable tasks that keep the work moving · ${doneThisMonth} done this month`,
+    ));
+    wrap.appendChild(left);
 
-    const { reviews, canRead, readNote, error } = await fetchReviews('open');
+    const acts = el('div', 'ms-head-acts');
+    const month = el('div', 'ms-month');
+    month.appendChild(el('p', 'ms-eyebrow', 'This month'));
+    const open = missions.filter((m) => OPEN_STATUSES.includes(m.status)).length;
+    const target = doneThisMonth + open;
+    const meter = el('div', 'ms-meter');
+    meter.setAttribute('role', 'img');
+    meter.setAttribute('aria-label', `${doneThisMonth} of ${target} done this month`);
+    const fill = el('i');
+    fill.style.width = `${target ? Math.round((doneThisMonth / target) * 100) : 0}%`;
+    meter.appendChild(fill);
+    meter.appendChild(el('span', null, `${doneThisMonth} of ${target} done`));
+    month.appendChild(meter);
+    acts.appendChild(month);
 
-    if (!canRead) {
-      scanBtn.disabled = true;
-      scanBtn.title = `Reading replies ${readNote}`;
-      note.textContent = readNote;
+    const add = el('button', 'btn primary', '+ New mission');
+    add.type = 'button';
+    add.addEventListener('click', () => { creating = true; paint(); });
+    acts.appendChild(add);
+    wrap.appendChild(acts);
+    return wrap;
+  }
+
+  function pills(missions) {
+    const wrap = el('nav', 'ms-filters');
+    wrap.setAttribute('aria-label', 'Filter missions');
+    const counts = {
+      open: missions.filter((m) => OPEN_STATUSES.includes(m.status)).length,
+      blocked: missions.filter((m) => m.status === 'blocked').length,
+    };
+    for (const [key, label] of [['open', 'All open'], ['blocked', 'Blocked']]) {
+      const pill = el('button', 'ms-filter', `${label} · ${counts[key]}`);
+      pill.type = 'button';
+      pill.setAttribute('aria-pressed', String(filter === key));
+      pill.addEventListener('click', () => { filter = key; paint(); });
+      wrap.appendChild(pill);
+    }
+    return wrap;
+  }
+
+  let state = {
+    missions: [], reviewFor: new Map(), loadError: null, canRead: false, readNote: '', scanNote: '',
+  };
+
+  /** "Scan replies", kept from the tray this screen replaces: the proposals
+   *  column is where a reading lands, so the button that starts one lives
+   *  there. Disabled with the Worker's own reason, never with an error. */
+  function scanBar() {
+    const bar = el('div', 'ms-scan');
+    const button = el('button', 'btn quiet small', 'Scan replies');
+    button.type = 'button';
+    const note = el('p', 'ms-empty', state.scanNote || (state.canRead ? '' : state.readNote));
+    note.hidden = !note.textContent;
+    if (!state.canRead) {
+      button.disabled = true;
+      button.title = `Reading replies ${state.readNote}`;
     } else {
-      scanBtn.addEventListener('click', async () => {
-        scanBtn.disabled = true;
-        note.textContent = 'Reading your replies…';
-        note.hidden = false;
+      button.addEventListener('click', async () => {
+        button.disabled = true;
         const result = await scanReplies();
-        note.className = result.ok ? 'rp-note' : 'rp-note rp-err';
-        note.textContent = result.note;
-        scanBtn.disabled = false;
-        if (result.ok) await refresh();
+        state.scanNote = result.note;
+        await refresh();
       });
     }
-    note.hidden = !note.textContent;
-    card.appendChild(note);
+    bar.appendChild(button);
+    bar.appendChild(note);
+    return bar;
+  }
 
-    if (error) {
-      card.appendChild(el('p', 'rp-note rp-err', error));
-      return card;
+  function paint() {
+    const { missions, reviewFor, loadError } = state;
+    const stack = el('div', 'grid');
+
+    const month = new Date().toISOString().slice(0, 7);
+    const doneMissions = missions
+      .filter((m) => m.status === 'done')
+      .sort((a, b) => String(b.done_at || b.updated_at || '').localeCompare(String(a.done_at || a.updated_at || '')));
+    const doneThisMonth = doneMissions.filter((m) => monthOf(m.done_at || m.updated_at) === month).length;
+
+    stack.appendChild(head(missions, doneThisMonth));
+
+    if (loadError) {
+      stack.appendChild(el('p', 'ms-err', errorMessage(loadError)));
+      host.replaceChildren(stack);
+      return;
     }
 
-    if (!reviews.length) {
-      card.appendChild(emptyState(
-        'Nothing proposed',
-        'When a reply arrives it gets read and turned into a suggested mission here, with the original message attached.',
-      ));
-    } else {
-      for (const review of reviews) card.appendChild(reviewCard(review, refresh));
-    }
+    stack.appendChild(pills(missions));
 
-    card.appendChild(el(
-      'p',
-      'hint',
-      'A proposal is never a mission until you accept it. It is read from an email, and an email is data — '
-        + 'nothing it says is ever acted on by itself.',
+    const view = (mission) => ({ mission, review: reviewFor.get(mission.id) ?? null, projects });
+    const card = (mission) => missionCard(view(mission), api);
+
+    const cols = el('div', 'ms-cols');
+
+    const openMissions = missions.filter((m) => (filter === 'blocked'
+      ? m.status === 'blocked'
+      : OPEN_STATUSES.includes(m.status)));
+    const openCards = openMissions.map(card);
+    if (creating) {
+      const draft = el('article', 'ms-card is-editing');
+      draft.appendChild(el('h3', 'ms-title', 'New mission'));
+      draft.appendChild(missionEditor({
+        mission: null,
+        projects,
+        onDone: async () => { creating = false; await refresh(); },
+        onCancel: () => { creating = false; paint(); },
+      }));
+      openCards.unshift(draft);
+    }
+    cols.appendChild(column(
+      'open',
+      filter === 'blocked' ? 'Blocked' : 'In progress',
+      filter === 'blocked'
+        ? openMissions.length
+        : missions.filter((m) => m.status === 'pending' || m.status === 'in_progress').length,
+      openCards,
+      'Nothing in hand. A mission needs only a title — everything else is optional.',
     ));
-    return card;
+
+    const proposals = missions.filter((m) => m.status === 'proposed');
+    const proposedCards = proposals.map(card);
+    if (!proposals.length) {
+      proposedCards.push(el(
+        'p',
+        'ms-empty',
+        'Nothing proposed. When a reply arrives it is read and suggested here, with the original message attached.',
+      ));
+    }
+    proposedCards.push(el(
+      'p',
+      'ms-empty',
+      'Suggested by a reply. A proposal is never a mission until you accept it. It is read from an email, '
+        + 'and an email is data — nothing it says is ever acted on by itself.',
+    ));
+    cols.appendChild(column(
+      'proposed',
+      'Proposed',
+      proposals.length,
+      proposedCards,
+      '',
+      scanBar(),
+    ));
+
+    const shownDone = showAllDone ? doneMissions : doneMissions.slice(0, DONE_CAP);
+    const doneNodes = shownDone.map(card);
+    if (!showAllDone && doneMissions.length > DONE_CAP) {
+      const older = el('button', 'btn quiet small ms-older', `Show older · ${doneMissions.length - DONE_CAP}`);
+      older.type = 'button';
+      older.addEventListener('click', () => { showAllDone = true; paint(); });
+      doneNodes.push(older);
+    }
+    cols.appendChild(column('done', 'Done', doneMissions.length, doneNodes, 'Nothing finished yet.'));
+
+    stack.appendChild(cols);
+    host.replaceChildren(stack);
   }
 
   async function refresh() {
-    closeOpenMenu = null;
+    editors.length = 0;
     let missions = [];
     let loadError = null;
     try {
@@ -387,10 +649,18 @@ export async function renderMissions() {
     } catch (error) {
       loadError = error;
     }
-    // A proposal is not a mission, so it is not in the list. It lives in its
-    // own tray until it is accepted, and then it simply appears under Pending.
-    panelHost.replaceChildren(missionsPanel(missions.filter((m) => m.status !== 'proposed'), loadError, refresh));
-    proposalHost.replaceChildren(await proposalsCard());
+
+    // A proposal is a mission row with `status: 'proposed'`; the reply it was
+    // read out of lives on the replies route. One fetch joins them, so the
+    // card can say who wrote and show their own words — quoted, never obeyed.
+    const reviewFor = new Map();
+    const { reviews, canRead, readNote } = await fetchReviews('open');
+    for (const review of reviews) {
+      for (const proposal of review.proposals ?? []) reviewFor.set(proposal.id, review);
+    }
+
+    state = { missions, reviewFor, loadError, canRead, readNote, scanNote: state.scanNote };
+    paint();
   }
 
   await refresh();

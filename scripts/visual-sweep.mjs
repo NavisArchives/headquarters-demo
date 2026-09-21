@@ -156,11 +156,53 @@ const STATES = [
   },
   {
     file: 'missions-new',
-    label: 'missions · "New mission" form open',
+    label: 'missions · a new mission, the card in edit mode',
     path: '/missions',
     async setup(page) {
-      await page.locator('button', { hasText: /^New mission$/ }).first().click();
+      await page.locator('button', { hasText: /^\+ New mission$/ }).first().click();
+      await page.waitForSelector('.ms-card.is-editing .ms-edit', { state: 'visible' });
       await page.waitForTimeout(300);
+    },
+  },
+  {
+    file: 'missions-edit',
+    label: 'missions · an existing card in edit mode',
+    path: '/missions',
+    // "Change" unfolds the editor inside the card it belongs to. Nothing is
+    // seeded: the screen always has at least the card this opens, or the
+    // state simply has no card to open and says so in the report.
+    async setup(page) {
+      await page.locator('.ms-card .ms-change').first().click();
+      await page.waitForSelector('.ms-card.is-editing .ms-edit', { state: 'visible' });
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    file: 'missions-proposed',
+    label: 'missions · the proposals column, one reply expanded',
+    path: '/missions',
+    // A proposal seeded through the API so the column has something to show,
+    // then taken away again: the sweep leaves the database as it found it.
+    async setup(page) {
+      const id = await page.evaluate(async () => {
+        const made = await fetch('/api/missions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: 'Answer Lumen — which brands you have worked with',
+            detail: 'They ask which brands you have worked with.',
+            status: 'proposed',
+          }),
+        }).then((r) => r.json());
+        return (made.mission ?? made).id;
+      });
+      await page.reload({ waitUntil: 'networkidle' });
+      const summary = page.locator('.ms-col-proposed details > summary').first();
+      if (await summary.count()) await summary.click();
+      await page.waitForTimeout(350);
+      return async () => {
+        await page.evaluate((mid) => fetch(`/api/missions/${mid}`, { method: 'DELETE' }), id);
+      };
     },
   },
   {

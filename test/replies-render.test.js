@@ -97,7 +97,7 @@ describe('accepting a proposal', () => {
 });
 
 describe('the Missions screen', () => {
-  it('puts proposals in their own tray and keeps them out of the list', async () => {
+  it('puts proposals in their own column and keeps them out of the work one', async () => {
     stubFetch({
       '/api/replies': { reviews: [REVIEW], canRead: true },
       '/api/missions': { missions: [
@@ -107,13 +107,16 @@ describe('the Missions screen', () => {
     });
     const markup = html(await renderMissions());
 
-    expect(markup).toContain('Proposed from a reply');
+    expect(markup).toContain('Proposed · 1');
     expect(markup).toContain('Invoice Lingo');
-    // The proposal's title appears once — in the tray, never under Pending.
-    expect(markup.split('Answer Lumen — which brands').length - 1).toBe(1);
+    // The proposal's title is on exactly one card — in its own column, never
+    // in the column of work already accepted.
+    expect(markup.split('<h3 class="ms-title">Answer Lumen — which brands</h3>').length - 1).toBe(1);
+    const openColumn = markup.slice(markup.indexOf('ms-col-open'), markup.indexOf('ms-col-proposed'));
+    expect(openColumn).not.toContain('Answer Lumen');
     expect(markup).toContain('A proposal is never a mission until you accept it');
     // Its CSS comes in with it, so index.html stays untouched.
-    expect(html(document.head)).toContain('/assets/replies.css');
+    expect(html(document.head)).toContain('/assets/missions.css');
   });
 
   it('greys out Scan replies with "needs an API key" rather than an error', async () => {
