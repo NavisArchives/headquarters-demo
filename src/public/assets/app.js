@@ -122,12 +122,18 @@ function renderNav(route) {
   const nav = document.getElementById('nav');
   clear(nav);
   for (const item of NAV) {
-    // Two spellings: the full word on a desktop, the short one in the
-    // phone's bottom bar. CSS shows one of them.
+    // Two spellings: the full word on a desktop, the short one in the phone's
+    // bottom bar. CSS shows one of them; both are hidden from the
+    // accessibility tree so the button's name is the one label, once.
     const button = el('button');
-    button.appendChild(el('span', 'l', item.label));
-    button.appendChild(el('span', 's', item.short));
     button.type = 'button';
+    button.dataset.path = item.path;
+    button.setAttribute('aria-label', item.label);
+    const long = el('span', 'l', item.label);
+    const short = el('span', 's', item.short);
+    long.setAttribute('aria-hidden', 'true');
+    short.setAttribute('aria-hidden', 'true');
+    button.append(long, short);
     button.setAttribute('aria-current', String(Boolean(item.match(route))));
     button.addEventListener('click', () => navigate(item.path));
     nav.appendChild(button);

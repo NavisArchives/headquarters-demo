@@ -662,7 +662,8 @@ if (!ONLY.length) {
   await page.goto(`${BASE}/leads`, { waitUntil: 'networkidle' });
   await openLeadPopup(page);
   await page.evaluate(() => {
-    for (const b of document.querySelectorAll('#nav button')) if (b.textContent === 'Projects') b.click();
+    // by path, not by text: the phone bar spells the sections differently
+    for (const b of document.querySelectorAll('#nav button')) if (b.dataset.path === '/projects') b.click();
   });
   await page.waitForTimeout(500);
   const after = await page.evaluate(AFTER_NAV);
