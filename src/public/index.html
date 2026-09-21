@@ -9,14 +9,25 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/hq-192.png">
 <!-- the one palette's --ground, so the installed window's chrome matches the page -->
 <meta name="theme-color" content="#101613">
+<script>
+  // The remembered palette, applied before the first paint so the page never
+  // flashes Forest on its way to Marine. The button in the top bar sets it.
+  try {
+    if (localStorage.getItem('hq-theme') === 'marine') {
+      document.documentElement.dataset.theme = 'marine';
+      document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0B1626');
+    }
+  } catch (e) { /* private window: Forest it is */ }
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
-  /* HQ has one palette: this one. There is no light theme, no
-     prefers-color-scheme branch and no toggle — these are the values, full
-     stop. `color-scheme: dark` tells the browser to draw its own furniture
-     (scrollbars, form controls, the date picker) to match. */
+  /* HQ has two dark palettes and nothing else: Forest (the default) and
+     Marine, the navy of the Marc Aubin editor. No light theme, no
+     prefers-color-scheme branch; the choice is a button in the top bar,
+     remembered per browser. `color-scheme: dark` tells the browser to draw
+     its own furniture (scrollbars, form controls, the date picker) to match. */
   :root {
     color-scheme: dark;
 
@@ -57,6 +68,31 @@
 
     --sans: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
     --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+
+  :root[data-theme="marine"] {
+    --ground:     #0B1626;
+    --card:       #122238;
+    --soft:       #182D48;
+    --soft-2:     #122238;
+    --ink:        #E9EFF7;
+    --ink-2:      #BCC9DC;
+    --muted:      #8A9DB8;
+    --line:       #24395A;
+    --line-soft:  #1B2E4A;
+
+    --green:      #8FC5F2;
+    --green-deep: #B9DDF9;
+    --green-soft: #15324D;
+    --on-green:   #081522;
+
+    --amber:      #E2B457;
+    --amber-soft: #33290F;
+    --red:        #E89A93;
+    --red-soft:   #3A1E22;
+    --idle:       #8A9DB8;
+    --idle-soft:  #1B2E4A;
+    --shadow:     0 1px 2px rgba(0,0,0,.45), 0 10px 30px -18px rgba(0,0,0,.85);
   }
 
   * { box-sizing: border-box; }
@@ -858,6 +894,7 @@
   <div class="wrap topbar-inner">
     <div class="brand"><b>HEADQUARTERS</b><i>hq.example.com</i></div>
     <nav class="pills" id="nav" aria-label="Sections"></nav>
+    <button type="button" class="chip-btn" id="themebtn" aria-label="Switch palette" title="Switch between Forest and Marine">Marine</button>
     <span class="chip-btn" id="macbtn"><i class="dot d-ok"></i>Mac online</span>
     <span class="email-chip" id="email-chip" hidden></span>
     <a class="chip-btn" id="signout" href="/logout">Sign out</a>

@@ -12,6 +12,20 @@ import { renderLeads } from './screens/leads.js';
 import { renderFinance, renderInvoicePage, invoiceFonts } from './screens/finance.js';
 import { renderAdmin } from './screens/admin.js';
 
+/* ---- palette: Forest (default) or Marine, remembered per browser ---- */
+const THEME_COLOR = { forest: '#101613', marine: '#0B1626' };
+function currentTheme() { return document.documentElement.dataset.theme === 'marine' ? 'marine' : 'forest'; }
+function applyTheme(name) {
+  if (name === 'marine') document.documentElement.dataset.theme = 'marine';
+  else delete document.documentElement.dataset.theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[name]);
+  try { localStorage.setItem('hq-theme', name); } catch { /* private window */ }
+  const btn = document.getElementById('themebtn');
+  if (btn) btn.textContent = name === 'marine' ? 'Forest' : 'Marine'; // the button names the other one
+}
+document.getElementById('themebtn')?.addEventListener('click', () => applyTheme(currentTheme() === 'marine' ? 'forest' : 'marine'));
+applyTheme(currentTheme());
+
 const NAV = [
   { path: '/', label: 'Headquarters', match: (r) => r.name === 'hq' },
   { path: '/projects', label: 'Projects', match: (r) => r.name === 'projects' || r.name === 'project-detail' },
