@@ -40,6 +40,9 @@ class Element {
 
   get childElementCount() { return this.children.filter((c) => c instanceof Element).length; }
 
+  /** `node.firstChild` — what `clear()` in dom.js walks. */
+  get firstChild() { return this.children[0] ?? null; }
+
   appendChild(child) { this.children.push(child); child.parentNode = this; return child; }
 
   removeChild(child) {

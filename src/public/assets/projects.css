@@ -290,3 +290,49 @@
 /* Back link, title and kind are one row of that stack: the gap belongs
    between the title block and the first card, not inside the title. */
 .rx-head > .hero { padding-block: 18px 8px; }
+
+/* ---------- Local services: the row that starts and stops one ----------
+   The card is a column of service blocks; each block is a heading line, a
+   row of buttons, the API's own words when it refuses, an optional log box,
+   and the command as the fallback that always works. */
+.service-block + .service-block { margin-top: 18px; }
+.svc-state {
+  font-family: var(--mono);
+  font-size: var(--micro);
+  letter-spacing: .04em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.svc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.svc-actions:empty { display: none; }
+/* `Open` is an anchor wearing the button's clothes. */
+.svc-actions a.btn { text-decoration: none; }
+.svc-msg {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.svc-msg:empty { display: none; margin: 0; }
+.svc-logs { margin-bottom: 8px; }
+.svc-logs:empty { display: none; }
+.svc-logs > .btn { margin-bottom: 8px; }
+.svc-logs > pre {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.service-block > .rx-sub { margin-bottom: 6px; }
+
+@media (max-width: 480px) {
+  .svc-actions .btn, .svc-logs .btn { min-height: 40px; }
+}

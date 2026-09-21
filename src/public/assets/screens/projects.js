@@ -10,7 +10,7 @@ import { input, button, send, notice } from '../forms.js';
 import { relativeTime } from '../lib.js';
 import { moneyBlock } from './finance.js';
 import {
-  el, hero, emptyState, tag,
+  el, clear, hero, emptyState, tag,
 } from '../dom.js';
 
 const TAG_CLASS_FOR_KIND = {
@@ -460,24 +460,188 @@ export function reachBlock(project, navigate, projects = []) {
   const reach = el('div', 'rx-reach');
   reach.appendChild(reachRow('Live', liveValue(project)));
   reach.appendChild(reachRow('Admin', adminValue(project, navigate)));
-  reach.appendChild(reachRow('Local', localValue(project)));
+  const local = localValue(project);
+  reach.appendChild(reachRow('Local', local));
   reach.appendChild(reachRow('Tools', toolsValue(project, navigate)));
   card.appendChild(reach);
+  // A start or a stop below changes what this row may promise, so the card
+  // hands back the one way to repaint it without rebuilding the page.
+  card.refreshLocal = (fresh) => local.replaceChildren(...[...localValue(fresh).children]);
   return card;
 }
 
-/* ------------------------------------------------------ detail screen --- */
+/* ------------------------------------------------------ local services --- */
 
-function copyableCommand(service, project) {
-  const cmd = serviceCommand(project, service);
+/**
+ * One row per registry service: what it is, whether it is running, and the
+ * buttons that act on it. Every button goes through /api/services, which is
+ * the only thing that knows how to reach this Mac — a 409 or a 503 from it is
+ * printed in the row it belongs to, never only in a toast.
+ *
+ * `api` is injected so a test can drive every state without a network.
+ */
+function setDisabled(node, on) {
+  node.disabled = on;
+  if (on) node.setAttribute('disabled', '');
+  else delete node.attributes?.disabled;
+}
+
+function actionButton(text, onClick) {
+  const btn = el('button', 'btn small', text);
+  btn.type = 'button';
+  if (onClick) btn.addEventListener('click', onClick);
+  return btn;
+}
+
+function serviceRow(project, service, { live, bridge, onRefresh, api }) {
+  const manual = service.manual === true || live?.manual === true;
+  const url = live?.url || (project.links?.local?.service === service.id && project.links.local.url)
+    || `http://localhost:${service.port}`;
+  const state = {
+    running: Boolean(live?.running),
+    pid: live?.pid ?? null,
+    pending: false,
+  };
 
   const block = el('div', 'service-block');
   const head = el('div', 'service-head');
   head.appendChild(el('h4', null, `${service.label} · localhost:${service.port}`));
+  const word = el('span', 'svc-state');
+  head.appendChild(word);
   block.appendChild(head);
-  block.appendChild(commandChip(cmd));
+
+  const actions = el('div', 'svc-actions');
+  const message = el('p', 'svc-msg');
+  const logsHost = el('div', 'svc-logs');
+  block.append(actions, message, logsHost);
+
+  const setMessage = (text) => { message.textContent = text || ''; };
+  const path = `/api/services/${encodeURIComponent(project.slug)}/${encodeURIComponent(service.id)}`;
+
+  async function loadLogs() {
+    clear(logsHost);
+    const pre = el('pre', 'box mono', 'Reading the log…');
+    logsHost.append(actionButton('Refresh', loadLogs), pre);
+    try {
+      const data = await api(`${path}/logs?lines=80`);
+      const lines = data?.lines ?? [];
+      pre.textContent = lines.length ? lines.join('\n') : 'The log is empty.';
+    } catch (error) {
+      pre.textContent = error?.message || 'the log could not be read';
+    }
+  }
+
+  function toggleLogs() {
+    if (logsHost.childElementCount) clear(logsHost);
+    else loadLogs();
+  }
+
+  async function act(verb) {
+    state.pending = verb === 'start';
+    setMessage('');
+    paint();
+    try {
+      const result = await api(`${path}/${verb}`, { method: 'POST' });
+      state.running = Boolean(result?.running);
+      state.pid = result?.pid ?? null;
+      if (verb === 'start' && !state.running) {
+        setMessage('It was spawned but the port never answered — open the log below.');
+      }
+    } catch (error) {
+      // The API's own words: "already running — not started by HQ",
+      // "HQ did not start this", "needs the Mac".
+      setMessage(error?.message || `the ${verb} failed`);
+    }
+    state.pending = false;
+    paint();
+    if (onRefresh) {
+      try { await onRefresh(); } catch { /* the row is already right */ }
+    }
+  }
+
+  function openLink() {
+    const a = el('a', 'btn small', 'Open');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    return a;
+  }
+
+  function paint() {
+    clear(actions);
+    if (manual) {
+      word.textContent = 'Manual';
+      setMessage('Managed by launchd — start with ./tools/admin.sh');
+      return;
+    }
+    if (!bridge) {
+      word.textContent = 'Unknown — needs the Mac';
+      const btn = actionButton('needs the Mac', null);
+      setDisabled(btn, true);
+      actions.appendChild(btn);
+      return;
+    }
+    if (state.pending) {
+      word.textContent = 'Starting… (waits for the port)';
+      const btn = actionButton('Starting…', null);
+      setDisabled(btn, true);
+      actions.appendChild(btn);
+      return;
+    }
+    word.textContent = state.running
+      ? (state.pid ? 'Running' : 'Running, not started by HQ')
+      : 'Not running';
+    if (!state.running) actions.appendChild(actionButton('Start', () => act('start')));
+    if (state.running && state.pid) actions.appendChild(actionButton('Stop', () => act('stop')));
+    if (state.running) actions.appendChild(openLink());
+    actions.appendChild(actionButton('Logs', toggleLogs));
+  }
+
+  paint();
+
+  // The command stays, whatever the buttons can do: it is the fallback when
+  // the Mac is not there, and the truth about what a start actually runs.
+  if (!manual) {
+    block.appendChild(el('p', 'rx-sub', 'or run it yourself'));
+    block.appendChild(commandChip(serviceCommand(project, service)));
+  }
   return block;
 }
+
+/**
+ * The Local services card. `services` is the /api/services payload's list;
+ * `bridge` is false when that call answered 503 — the Mac is not reachable,
+ * so every button says so and the copy chip is the way through.
+ */
+export function servicesBlock(project, {
+  services = [], bridge = true, onRefresh = null, api = apiFetch,
+} = {}) {
+  const card = el('section', 'card');
+  card.appendChild(el('p', 'eyebrow', 'Local services'));
+  if (!bridge) {
+    card.appendChild(el('p', 'hint', 'HQ cannot reach this Mac — copy a command and run it there.'));
+  }
+  for (const service of project.local?.services ?? []) {
+    const live = services.find((s) => s.slug === project.slug && s.name === service.id) ?? null;
+    card.appendChild(serviceRow(project, service, { live, bridge, onRefresh, api }));
+  }
+  if (project.local?.note) {
+    card.appendChild(fieldBlock('Note', el('p', 'value', project.local.note)));
+  }
+  return card;
+}
+
+/** The /api/services list, and whether the Mac answered at all. */
+export async function loadServices(api = apiFetch) {
+  try {
+    const data = await api('/api/services');
+    return { services: data?.services ?? [], bridge: true };
+  } catch {
+    return { services: [], bridge: false };
+  }
+}
+
+/* ------------------------------------------------------ detail screen --- */
 
 function fieldBlock(labelText, node) {
   const field = el('div', 'field');
@@ -532,7 +696,8 @@ export async function renderProjectDetail(ctx, slug) {
   page.appendChild(head);
 
   // The answer to "where can I reach it" comes before anything else.
-  page.appendChild(reachBlock(project, navigate, store.merged));
+  const reach = reachBlock(project, navigate, store.merged);
+  page.appendChild(reach);
 
   // Then the money, for a project that has any. A project with no invoices
   // gets no block at all rather than an empty one — most of them never will.
@@ -579,16 +744,18 @@ export async function renderProjectDetail(ctx, slug) {
   const right = el('div', 'grid');
 
   if (project.local) {
-    const localCard = el('section', 'card');
-    localCard.appendChild(el('p', 'eyebrow', 'Local services'));
-    localCard.appendChild(el('p', null, 'Run/Stop aren\'t wired up yet — copy the command and run it yourself, then use the Local link above.'));
-    for (const service of project.local.services) {
-      localCard.appendChild(copyableCommand(service, project));
-    }
-    if (project.local.note) {
-      localCard.appendChild(fieldBlock('Note', el('p', 'value', project.local.note)));
-    }
-    right.appendChild(localCard);
+    const { services, bridge } = await loadServices();
+    right.appendChild(servicesBlock(project, {
+      services,
+      bridge,
+      // The status the screen already has is the one the Local pill reads, so
+      // a start or a stop re-reads it and repaints that row in place.
+      onRefresh: async () => {
+        await ctx.reloadShellData?.();
+        const fresh = ctx.store.merged.find((p) => p.slug === slug);
+        if (fresh && reach.refreshLocal) reach.refreshLocal(fresh);
+      },
+    }));
   }
 
   // Registry notes (projects.json, the sanctioned Recall exception) are dated
