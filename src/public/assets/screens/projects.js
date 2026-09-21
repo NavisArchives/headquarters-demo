@@ -108,7 +108,7 @@ function anyLink(href, text, navigate, className) {
 function commandChip(command) {
   const chip = el('button', 'rx-chip');
   chip.type = 'button';
-  const body = el('span', null, command);
+  const body = el('span', 'rx-cmd', command);
   const hint = el('span', 'rx-copy', 'Copy');
   chip.append(body, hint);
   chip.addEventListener('click', async (e) => {

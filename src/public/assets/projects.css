@@ -8,6 +8,7 @@
 
 .rx-reach {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
 
@@ -34,6 +35,7 @@
 .rx-v {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   font-size: 14px;
   line-height: 1.5;
@@ -87,6 +89,7 @@
   align-items: center;
   gap: 10px;
   max-width: 100%;
+  min-width: 0;
   font: inherit;
   text-align: left;
   font-family: var(--mono);
@@ -98,9 +101,22 @@
   border-radius: var(--r-sm);
   padding: 7px 10px;
   cursor: pointer;
-  overflow-wrap: anywhere;
 }
 .rx-chip:hover, .rx-chip:focus-visible { border-color: var(--muted); color: var(--ink); }
+
+/* The command itself: one line, scrolling inside the chip rather than
+   wrapping mid-word (a path breaking after "PRODUC" or a quote splitting
+   across lines read as broken, not wrapped). COPY sits outside this
+   scroller, on a `flex: none` sibling, so it never scrolls out of reach. */
+.rx-chip .rx-cmd {
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+.rx-chip .rx-cmd::-webkit-scrollbar { height: 5px; }
+.rx-chip .rx-cmd::-webkit-scrollbar-thumb { background: var(--line); border-radius: 999px; }
+
 .rx-chip .rx-copy {
   flex: none;
   font-size: var(--micro);
@@ -111,8 +127,12 @@
 
 /* ---------- tools ---------- */
 
-.rx-tools { display: grid; gap: 12px; }
-.rx-tool { display: grid; gap: 6px; min-width: 0; }
+/* grid-template-columns: minmax(0, 1fr) stops the implicit auto column from
+   sizing itself to the command chip's unwrapped max-content width (the chip
+   now scrolls its command instead of wrapping it — see .rx-cmd below — and
+   without this the whole page would widen to fit that scroller). */
+.rx-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.rx-tool { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .rx-tool > .rx-t-name {
   font-size: 13.5px;
   font-weight: 500;
@@ -285,6 +305,9 @@
    shell's --gap — the Money card included, which used to sit flush against
    the two columns beneath it because the blocks were plain siblings of #main
    with no spacing of their own. */
+/* .rx-detail already gets its column from the shell's `.grid` rule
+   (grid-template-columns: minmax(0, 1fr)) — it only adds align-content
+   here. */
 .rx-detail { align-content: start; }
 
 /* Back link, title and kind are one row of that stack: the gap belongs

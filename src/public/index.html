@@ -140,15 +140,21 @@
   /* One stack, one gap. The room at the foot of the page is added once, by
      the footer, instead of by every grid on the way down — which is what used
      to put a 60px hole between two cards in the same column. */
-  .grid { display: grid; gap: var(--gap); }
-  .g-2 { grid-template-columns: 1.55fr 1fr; }
+  /* Every column here is `minmax(0, …)`, never a bare `1fr` or the implicit
+     single-column default: a bare `fr` track's automatic minimum is its
+     content's min-content size, so one nowrap-and-scroll descendant (a
+     command chip, now) is enough to blow the whole track — and the page —
+     wider than the viewport. `minmax(0, …)` pins that minimum to zero, so
+     the track (and everything stacked in it) always fits its container. */
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+  .g-2 { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
   .g-cards { grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); }
   /* A column inside a multi-column row packs its cards at the top. Without
      this, grid's default `align-content: stretch` inflates the short
      column's cards to match the tall one next to it, and a three-line
      status box turns into a mostly-empty slab. */
   .grid > .grid, .g-2 > .grid, .g-cards > .grid { align-content: start; }
-  @media (max-width: 900px) { .g-2 { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { .g-2 { grid-template-columns: minmax(0, 1fr); } }
 
   .card {
     background: var(--card); border: 1px solid var(--line-soft);
@@ -735,7 +741,14 @@
     .wrap { padding-inline: 16px; }
 
     .topbar-inner { gap: 10px; padding-block: 12px; }
-    nav.pills { margin-inline: 0; flex: 1 1 100%; scroll-padding-inline: 4px; }
+    /* The strip used to scroll inside itself, which meant it could start out
+       scrolled to the active tab with the earlier pills out of view and no
+       hint they exist. Wrapping to a second row instead means nothing is
+       ever hidden. */
+    nav.pills {
+      margin-inline: 0; flex: 1 1 100%; flex-wrap: wrap;
+      overflow-x: visible; max-width: 100%;
+    }
     nav.pills button { min-height: 40px; padding: 9px 16px; }
 
     .chip-btn, .btn, .tab, .x, .sortsel, .picker select, .dd > summary,
@@ -789,7 +802,7 @@
      The pills keep scrolling inside themselves (min-width: 0 is what lets
      them: a grid item's default min-width: auto would otherwise refuse to
      shrink below its content and push the page sideways at 360). */
-  @media (max-width: 620px) {
+  @media (max-width: 900px) {
     .topbar-inner {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto auto;

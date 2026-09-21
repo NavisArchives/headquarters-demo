@@ -496,6 +496,37 @@ const AUDIT = `(() => {
     }
   }
 
+  /* ---- 8. header holds one row: Sign out sits beside the wordmark, never
+     under it, at any width. Compared by vertical centre, not top edge — the
+     wordmark and the Sign out chip are different heights, so a one-row
+     header centred with align-items: center naturally has their top edges a
+     few px apart even though neither has wrapped. */
+  const brandMark = document.querySelector('.brand');
+  const signout = document.getElementById('signout');
+  if (brandMark && signout) {
+    const br = brandMark.getBoundingClientRect();
+    const sr = signout.getBoundingClientRect();
+    const bc = br.top + br.height / 2;
+    const sc = sr.top + sr.height / 2;
+    if (Math.abs(bc - sc) > 4) {
+      add('header-wrapped', signout,
+        'Sign out centre ' + Math.round(sc) + 'px vs wordmark centre ' + Math.round(bc) + 'px — more than 4px apart (wrapped to its own row)');
+    }
+  }
+
+  /* ---- 9. phone nav: nothing hidden — every pill's box is fully inside
+     the viewport (the strip wraps to a second row instead of scrolling
+     past its own first pills). ---- */
+  if (window.innerWidth <= 390) {
+    for (const btn of document.querySelectorAll('nav.pills button')) {
+      const r = btn.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && (r.left < -1 || r.right > docW + 1)) {
+        add('pill-out-of-view', btn,
+          '[' + Math.round(r.left) + ',' + Math.round(r.right) + '] viewport=' + docW);
+      }
+    }
+  }
+
   /* ---- 7. focus is visible ---- */
   const focused = document.activeElement;
   if (focused && focused !== document.body && focused.matches('input, textarea, select, button, a, summary')) {
