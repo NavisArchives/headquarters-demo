@@ -199,11 +199,13 @@ button:hover{background:var(--green-deep)}
   <h1>Sign in</h1>
   ${error ? `<p class="err">${esc(error)}</p>` : ''}
   <form method="POST" action="/login">
+    <label for="u">Username</label>
+    <!-- Prefilled, read-only username so password managers file this gate as
+         its own login ("Andy Nirmata" @ HQ) instead of offering the saved
+         entry for another localhost app. The server ignores this field. -->
+    <input id="u" name="username" type="text" value="Andy Nirmata" autocomplete="username" readonly>
     <label for="p">Password</label>
-    <!-- A plain text field masked with CSS, not type="password": this gate has
-         no username, and Safari/iCloud Keychain otherwise insists on filling it
-         with a saved login for another localhost app. -->
-    <input id="p" name="password" type="text" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore style="-webkit-text-security:disc" autofocus required>
+    <input id="p" name="password" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" autofocus required>
     <button type="submit">Sign in</button>
   </form>
 </main>
