@@ -7,7 +7,7 @@
     "test:watch": "vitest",
     "validate": "node scripts/validate.mjs && node scripts/database-smoke.mjs",
     "deploy": "npm run validate && npx wrangler deploy",
-    "dev": "wrangler dev --local --port 8787",
+    "dev": "wrangler dev --port 8787",
     "db:migrate:local": "wrangler d1 migrations apply hq --local",
     "db:migrate:remote": "wrangler d1 migrations apply hq --remote",
     "db:smoke": "node scripts/database-smoke.mjs",
