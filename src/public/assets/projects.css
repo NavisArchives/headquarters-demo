@@ -279,3 +279,14 @@
    card stretches that card to the height of the other column, and the
    Status card becomes a mostly-empty box taller than everything it holds. */
 .rx-columns > .grid { align-content: start; }
+
+/* ---------- the project page's own stack ----------
+   The detail page is one `.grid`, so every block on it is separated by the
+   shell's --gap — the Money card included, which used to sit flush against
+   the two columns beneath it because the blocks were plain siblings of #main
+   with no spacing of their own. */
+.rx-detail { align-content: start; }
+
+/* Back link, title and kind are one row of that stack: the gap belongs
+   between the title block and the first card, not inside the title. */
+.rx-head > .hero { padding-block: 18px 8px; }

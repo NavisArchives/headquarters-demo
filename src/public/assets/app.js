@@ -4,6 +4,7 @@
 import { merge, macOnline } from './lib.js';
 import { el, clear, emptyState } from './dom.js';
 import { apiFetch } from './api.js';
+import { closeAllModals } from './leads-ui.js';
 import { renderHQ } from './screens/hq.js';
 import { renderProjectsList, renderProjectDetail } from './screens/projects.js';
 import { renderMissions } from './screens/missions.js';
@@ -83,6 +84,15 @@ function renderNav(route) {
     button.addEventListener('click', () => navigate(item.path));
     nav.appendChild(button);
   }
+
+  // On a phone the strip is narrower than its six sections and scrolls inside
+  // itself, so the section you are actually on can start out past the right
+  // edge — you land on Missions and the strip shows Headquarters. Bring the
+  // current one into view. `block: 'nearest'` keeps the page itself still.
+  const current = nav.querySelector('button[aria-current="true"]');
+  if (current && nav.scrollWidth > nav.clientWidth + 1) {
+    current.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
 }
 
 function renderHeader() {
@@ -158,6 +168,13 @@ async function renderRoute() {
     showSessionEndedBanner();
     return;
   }
+
+  // A popup belongs to the screen that opened it. In-app navigation replaces
+  // #main but a scrim lives on <body>, so without this the leads popup's dim
+  // layer outlives its screen: it covers the page that just rendered and
+  // swallows every click on it. Browser back already did this (onPopState);
+  // the nav pills and every in-app button did not.
+  closeAllModals();
 
   const version = ++renderVersion;
   const route = parseRoute(location.pathname);

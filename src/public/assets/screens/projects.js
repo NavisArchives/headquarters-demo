@@ -501,31 +501,44 @@ export async function renderProjectDetail(ctx, slug) {
   const { store, navigate } = ctx;
   const fragment = document.createDocumentFragment();
 
+  // Everything on this page is one stack, so it rides the shell's --gap like
+  // every other screen. Before this wrapper the blocks were appended straight
+  // to #main as plain siblings with no margins at all, which is why the Money
+  // card sat flush against the row below it — 0px where every other card
+  // pair on the page has 16.
+  const page = el('div', 'grid rx-detail');
+  fragment.appendChild(page);
+
+  // The back link and the title belong together: one row of the stack, so
+  // the gap lands between the title block and the first card, not inside it.
+  const head = el('div', 'rx-head');
   const back = el('button', 'back-link', '← All projects');
   back.type = 'button';
   back.addEventListener('click', () => navigate('/projects'));
-  fragment.appendChild(back);
+  head.appendChild(back);
 
   const project = store.merged.find((p) => p.slug === slug);
   if (!project) {
+    page.appendChild(head);
     const card = el('section', 'card');
-    card.style.marginTop = '18px';
     card.appendChild(emptyState('No such project', `There is no project with the slug "${slug}" in the registry.`));
-    fragment.appendChild(card);
+    page.appendChild(card);
     return fragment;
   }
 
-  fragment.appendChild(hero(project.name, '', project.description));
-  fragment.appendChild(el('p', 'rx-kind', KIND_LABEL[project.kind] || ''));
+  head.appendChild(hero(project.name, '', project.description));
+  const kind = KIND_LABEL[project.kind] || '';
+  if (kind) head.appendChild(el('p', 'rx-kind', kind));
+  page.appendChild(head);
 
   // The answer to "where can I reach it" comes before anything else.
-  fragment.appendChild(reachBlock(project, navigate, store.merged));
+  page.appendChild(reachBlock(project, navigate, store.merged));
 
   // Then the money, for a project that has any. A project with no invoices
   // gets no block at all rather than an empty one — most of them never will.
   const finance = await financeFor(slug);
   const money = finance && moneyBlock(finance, navigate);
-  if (money) fragment.appendChild(money);
+  if (money) page.appendChild(money);
 
   const grid = el('div', 'grid g-2 rx-columns');
   const left = el('div', 'grid');
@@ -626,7 +639,7 @@ export async function renderProjectDetail(ctx, slug) {
   missionCard.append(button('Manage missions', () => navigate('/missions')));
   right.append(missionCard);
   grid.appendChild(right);
-  fragment.appendChild(grid);
+  page.appendChild(grid);
 
   return fragment;
 }
