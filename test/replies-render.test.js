@@ -111,7 +111,7 @@ describe('the Missions screen', () => {
     expect(markup).toContain('Invoice Lingo');
     // The proposal's title is on exactly one card — in its own column, never
     // in the column of work already accepted.
-    expect(markup.split('<h3 class="ms-title">Answer Lumen — which brands</h3>').length - 1).toBe(1);
+    expect(markup.split('>Answer Lumen — which brands</button>').length - 1).toBe(1);
     const openColumn = markup.slice(markup.indexOf('ms-col-open'), markup.indexOf('ms-col-proposed'));
     expect(openColumn).not.toContain('Answer Lumen');
     expect(markup).toContain('A proposal is never a mission until you accept it');

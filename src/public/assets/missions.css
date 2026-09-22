@@ -188,3 +188,12 @@ a.ms-chip:hover { border-color: var(--green); }
 /* "Scan replies", at the head of the proposals column. */
 .ms-scan { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ms-scan .btn { min-height: 40px; }
+
+/* The title is the way into the editor: one person uses this, so there is no
+   assignee row to hang a Change button off. */
+.ms-titlebtn {
+  font: inherit; color: inherit; background: none; border: 0; padding: 0;
+  text-align: left; cursor: pointer; letter-spacing: inherit;
+}
+.ms-titlebtn:hover { color: var(--green); }
+.ms-card.is-done .ms-titlebtn:hover { color: var(--ground); }

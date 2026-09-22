@@ -92,10 +92,14 @@ function ask(title, fields, onSubmit) {
  * when there is no order yet. Re-renders itself in place after every change,
  * so the figures on screen are always the ones in the database.
  */
-export async function orderCard(slug, { navigate, clients = [] } = {}) {
+export async function orderCard(slug, { navigate, clients = [], orderId = null, onChange } = {}) {
   const card = el('section', 'card ord-card');
 
   async function load() {
+    if (orderId) {
+      const one = await apiFetch(`/api/finance/orders/${orderId}`);
+      return one?.order ?? null;
+    }
     const body = await apiFetch(`/api/finance/orders?slug=${encodeURIComponent(slug)}`);
     const list = body?.orders ?? [];
     if (!list.length) return null;
@@ -106,6 +110,7 @@ export async function orderCard(slug, { navigate, clients = [] } = {}) {
   async function refresh() {
     const order = await load().catch(() => null);
     paint(order);
+    onChange?.();
   }
 
   function paint(order) {
@@ -263,5 +268,156 @@ export async function orderCard(slug, { navigate, clients = [] } = {}) {
   }
 
   paint(await load().catch(() => null));
+  return card;
+}
+
+/** The same card, in a pop-up — for an order that has no project page yet. */
+export async function openOrderPopup(orderId, { navigate, onChange } = {}) {
+  const { modal, close } = openModal({ className: 'narrow', label: 'Order' });
+  const head = el('div', 'modal-head');
+  const heading = el('div');
+  heading.append(el('div', 'crumb', 'Finance'), el('h2', null, 'Order'));
+  head.append(heading);
+  const nav = el('div', 'navbtns');
+  const x = el('button', 'x', '\u2715');
+  x.type = 'button';
+  x.setAttribute('aria-label', 'Close');
+  x.addEventListener('click', () => { close(); onChange?.(); });
+  nav.append(x);
+  head.append(nav);
+  modal.append(head);
+  modal.append(await orderCard(null, { navigate, orderId }));
+}
+
+/** Belgium, the Netherlands, France and Luxembourg by name; anything else
+ *  keeps the invoice default, which the client screen can correct. */
+const COUNTRY_CODE = {
+  belgium: 'BE', belgië: 'BE', belgique: 'BE',
+  netherlands: 'NL', nederland: 'NL',
+  france: 'FR', luxembourg: 'LU', germany: 'DE', deutschland: 'DE',
+};
+
+function initialsFrom(name) {
+  const words = String(name || '').split(/[^A-Za-zÀ-ÿ0-9]+/).filter(Boolean);
+  const letters = words.slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+  return letters || 'CL';
+}
+
+/**
+ * A lead that said yes becomes work: the client is created from what the lead
+ * already told us, and an order is opened for it. Nothing is invented — every
+ * field comes from the lead's own row, and the lead is marked accepted so the
+ * pipeline and the money agree with each other.
+ */
+export async function leadToProject(lead, { navigate, onChange } = {}) {
+  const clients = await apiFetch('/api/finance/clients').then((b) => b?.clients ?? []).catch(() => []);
+  const existing = clients.find((c) => (lead.email && c.email && c.email.toLowerCase() === lead.email.toLowerCase())
+    || c.name.trim().toLowerCase() === String(lead.name || '').trim().toLowerCase());
+
+  ask('Turn this lead into a project', [
+    { name: 'client', label: 'Client', type: 'select', options: [
+      ...(existing ? [[String(existing.id), `${existing.name} (already a client)`]] : []),
+      ['new', existing ? `Create another client called ${lead.name}` : `Create the client ${lead.name}`],
+      ...clients.filter((c) => c.id !== existing?.id).map((c) => [String(c.id), c.name]),
+    ] },
+    { name: 'title', label: 'What the project is', value: lead.name || '' },
+    { name: 'started_on', label: 'Starts on', type: 'date', value: new Date().toISOString().slice(0, 10) },
+  ], async (values) => {
+    let clientId = Number(values.client);
+    if (values.client === 'new') {
+      const made = await apiFetch('/api/finance/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: lead.name,
+          initials: initialsFrom(lead.name),
+          email: lead.email || null,
+          address: [lead.city, lead.area].filter(Boolean).join(', ') || null,
+          country: COUNTRY_CODE[String(lead.country || '').toLowerCase()] || 'BE',
+        }),
+      });
+      clientId = made?.client?.id;
+    }
+    const notes = [
+      lead.website ? `Site: ${lead.website}` : null,
+      lead.languages?.length ? `Languages: ${lead.languages.join(' / ')}` : null,
+      lead.category ? `From the ${lead.category} list` : null,
+      `Lead: ${lead.uid}`,
+    ].filter(Boolean).join('\n');
+    const order = await apiFetch('/api/finance/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_id: clientId, title: values.title, started_on: values.started_on, notes }),
+    });
+    // The pipeline and the money agree: a lead that became work is accepted.
+    if (lead.stage !== 'won') {
+      await apiFetch(`/api/leads/${lead.uid}/state`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage: 'won' }),
+      }).catch(() => {});
+    }
+    toast(`${lead.name} is a project now — add what they are charged for`);
+    onChange?.();
+    await openOrderPopup(order?.order?.id, { navigate });
+  });
+}
+
+/** A mission that turned out to be a piece of paid work. */
+export async function missionToProject(mission, { navigate, onChange } = {}) {
+  const clients = await apiFetch('/api/finance/clients').then((b) => b?.clients ?? []).catch(() => []);
+  if (!clients.length) { toast('Add a client in Finance first — an order belongs to one'); return; }
+  ask('Turn this mission into a project', [
+    { name: 'client_id', label: 'Client', type: 'select', options: clients.map((c) => [String(c.id), c.name]) },
+    { name: 'title', label: 'What the project is', value: mission.title || '' },
+    { name: 'started_on', label: 'Starts on', type: 'date', value: new Date().toISOString().slice(0, 10) },
+  ], async (values) => {
+    const order = await apiFetch('/api/finance/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: Number(values.client_id),
+        slug: mission.slug || null,
+        title: values.title,
+        started_on: values.started_on,
+        notes: [mission.detail, `Mission #${mission.id}`].filter(Boolean).join('\n\n'),
+      }),
+    });
+    toast('Project opened from the mission');
+    onChange?.();
+    await openOrderPopup(order?.order?.id, { navigate });
+  });
+}
+
+/** Every order, for the Finance screen: one row each, newest first. */
+export async function ordersSection(navigate) {
+  const card = el('section', 'card');
+  const eyebrow = el('p', 'eyebrow');
+  eyebrow.append(document.createTextNode('Orders'));
+  card.append(eyebrow);
+
+  const body = el('div', 'ord-list');
+  card.append(body);
+
+  async function paint() {
+    body.replaceChildren();
+    const list = await apiFetch('/api/finance/orders').then((b) => b?.orders ?? []).catch(() => []);
+    eyebrow.querySelectorAll('.n').forEach((n) => n.remove());
+    eyebrow.append(el('span', 'n', `${list.length}`));
+    if (!list.length) {
+      body.append(el('p', 'hint', 'An order says what a client is charged for on one project — a build, a monthly fee, a day rate. Start one from a project page, a lead or a mission.'));
+      return;
+    }
+    for (const order of list) {
+      const row = el('button', 'ord-row');
+      row.type = 'button';
+      const text = el('span', 'ord-row__text');
+      text.append(el('b', null, order.title || 'Untitled order'));
+      text.append(el('small', null, [order.client_name, order.project_name || order.slug, order.status === 'ended' ? 'ended' : null].filter(Boolean).join(' · ')));
+      row.append(text);
+      row.append(el('span', 'ord-row__when', order.started_on));
+      row.addEventListener('click', () => openOrderPopup(order.id, { navigate, onChange: paint }));
+      body.append(row);
+    }
+  }
+  await paint();
   return card;
 }

@@ -11,6 +11,7 @@
 
 import { el, hero, emptyState, tag } from '../dom.js';
 import { apiFetch } from '../api.js';
+import { ordersSection } from './orders.js';
 import {
   input, select, button, modal, send, notice,
 } from '../forms.js';
@@ -902,6 +903,9 @@ export async function renderFinance(ctx) {
 
   const totals = el('div', 'grid g-cards g-4');
   const list = el('section', 'card invoices');
+  // What each client is charged for, project by project — the agreements the
+  // invoices above come out of.
+  const orders = el('div');
 
   const state = {
     clients: [], invoices: [], projects: [], overview: null,
@@ -971,7 +975,8 @@ export async function renderFinance(ctx) {
     button('Invoice details', issuerEditor),
   );
 
-  root.append(head, totals, list);
+  root.append(head, totals, list, orders);
+  ordersSection(navigate).then((card) => orders.replaceChildren(card)).catch(() => {});
   await refresh();
   return root;
 }

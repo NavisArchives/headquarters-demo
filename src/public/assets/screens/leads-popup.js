@@ -11,6 +11,7 @@
 import { el, clear } from '../dom.js';
 import { apiFetch, ApiError } from '../api.js';
 import { identity } from '../identity.js';
+import { leadToProject } from './orders.js';
 import {
   openModal, toast, copyText, copyRichHtml, openTab, openHtmlTab,
 } from '../leads-ui.js';
@@ -820,6 +821,17 @@ export function openLeadPopup(leads, startIndex, host) {
       go.type = 'button';
       go.addEventListener('click', () => { ui.tab = 'email'; render(); });
       if (!['won', 'passed'].includes(lead.stage)) next.appendChild(go);
+
+      // A lead that said yes becomes work: a client and an order, filled in
+      // from what this row already knows.
+      const make = el('button', 'btn small', 'Make it a project');
+      make.type = 'button';
+      make.title = 'Create the client and an order from this lead';
+      make.addEventListener('click', () => leadToProject(lead, {
+        navigate: (path) => { close(); host.navigate?.(path); },
+        onChange: () => { reload(); },
+      }));
+      if (lead.stage !== 'passed') next.appendChild(make);
       pane.appendChild(next);
     }
     const grid = el('div', 'pane-grid');

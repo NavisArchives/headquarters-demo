@@ -56,7 +56,7 @@ function errorText(error) {
   return error instanceof ApiError ? error.message : 'something went wrong';
 }
 
-export async function renderLeads() {
+export async function renderLeads(ctx) {
   // Re-entering the screen replaces the previous one: drop its listeners and
   // shut anything it left open.
   if (teardown) teardown();
@@ -694,6 +694,7 @@ export async function renderLeads() {
     openLeadPopup(visible, position, {
       listTitle,
       crumbTitle,
+      navigate: ctx?.navigate,
       profile: () => profile,
       openProfile,
       gmail: () => gmailInfo,

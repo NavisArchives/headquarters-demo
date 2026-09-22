@@ -417,3 +417,10 @@
 .ord-entry__sum { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ord-form { display: grid; gap: 12px; }
 @media (max-width: 620px) { .ord-line { grid-template-columns: minmax(0, 1fr) auto; } .ord-x { grid-column: 2; } }
+.ord-list { display: grid; gap: 4px; }
+.ord-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--soft-2); border: 1px solid transparent; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.ord-row:hover { border-color: var(--green); }
+.ord-row__text { display: grid; min-width: 0; }
+.ord-row__text b { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord-row__text small { font-size: var(--micro); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord-row__when { font-family: var(--mono); font-size: var(--micro); color: var(--muted); }

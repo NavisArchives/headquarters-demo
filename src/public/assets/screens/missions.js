@@ -13,6 +13,7 @@
 // words attached.
 
 import { el } from '../dom.js';
+import { missionToProject } from './orders.js';
 import { openMyInfo } from './myinfo.js';
 import { apiFetch, ApiError } from '../api.js';
 import { fetchReviews, scanReplies } from '../replies-ui.js';
@@ -244,13 +245,6 @@ function missionEditor({ mission, projects, onDone, onCancel }) {
 
 /* -------------------------------------------------------------- card --- */
 
-const WHO_LINE = Object.freeze({
-  pending: 'Andy · ready to start',
-  in_progress: 'Andy · in progress',
-  blocked: 'Andy · blocked',
-  proposed: 'Andy · proposed by a reply',
-});
-
 /**
  * One mission, whole. `view` is the mission plus the reply it came out of,
  * when it came out of one.
@@ -287,7 +281,14 @@ function missionCard(view, api) {
     }));
   };
 
-  const title = el('h3', 'ms-title', mission.title);
+  // One person uses this, so the card carries no name and no assignee row.
+  // The title is the way into the editor.
+  const title = el('h3', 'ms-title');
+  const titleBtn = el('button', 'ms-titlebtn', mission.title);
+  titleBtn.type = 'button';
+  titleBtn.title = 'Edit this mission';
+  titleBtn.addEventListener('click', openEditor);
+  title.appendChild(titleBtn);
   if (done) {
     const head = el('div', 'ms-head-done');
     const check = el('span', 'ms-check', '✓');
@@ -327,22 +328,6 @@ function missionCard(view, api) {
   }
   card.appendChild(chips);
 
-  /* ---- who, and the way into the editor ---- */
-  const who = el('div', 'ms-who');
-  const avatar = el('span', 'ms-av', 'A');
-  avatar.setAttribute('aria-hidden', 'true');
-  who.appendChild(avatar);
-  who.appendChild(el(
-    'span',
-    'ms-whotext',
-    done ? `Andy · completed ${prettyDate(mission.done_at || mission.updated_at)}` : (WHO_LINE[status] || 'Andy'),
-  ));
-  const change = el('button', 'ms-change', 'Change');
-  change.type = 'button';
-  change.setAttribute('aria-label', `Change "${mission.title}"`);
-  change.addEventListener('click', openEditor);
-  who.appendChild(change);
-  card.appendChild(who);
 
   /* ---- their own words, folded away ---- */
   if (review?.body_excerpt) {
@@ -427,6 +412,15 @@ function missionCard(view, api) {
     }
   });
   acts.appendChild(dismiss);
+  // A mission that turned out to be paid work: the client and the order are
+  // opened from it, so the money and the work stay attached.
+  if (!done && status !== 'proposed') {
+    const toProject = el('button', 'ms-text', 'Make it a project');
+    toProject.type = 'button';
+    toProject.title = 'Open a client order from this mission';
+    toProject.addEventListener('click', () => missionToProject(mission, { navigate: api.navigate, onChange: api.refresh }));
+    acts.appendChild(toProject);
+  }
 
   card.appendChild(acts);
   card.appendChild(err);
