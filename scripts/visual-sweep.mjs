@@ -172,7 +172,7 @@ const STATES = [
     // seeded: the screen always has at least the card this opens, or the
     // state simply has no card to open and says so in the report.
     async setup(page) {
-      await page.locator('.ms-card .ms-change').first().click();
+      await page.locator('.ms-card .ms-titlebtn').first().click();
       await page.waitForSelector('.ms-card.is-editing .ms-edit', { state: 'visible' });
       await page.waitForTimeout(300);
     },
