@@ -391,3 +391,29 @@
   .rx-strip { grid-template-columns: minmax(0, 1fr); }
   .rx-toolsrow .rx-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- the order on a project page ---------- */
+.ord-figs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.ord-fig { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--soft-2); min-width: 108px; }
+.ord-fig b { font-size: 19px; font-weight: 400; letter-spacing: -.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+.ord-fig span { font-size: var(--micro); color: var(--muted); }
+.ord-fig.is-due b { color: var(--amber); }
+.ord-lines { display: grid; gap: 4px; }
+.ord-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 10px; background: var(--soft-2); }
+.ord-line__text { min-width: 0; display: grid; }
+.ord-line__text b { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord-line__text small { font-family: var(--mono); font-size: var(--micro); color: var(--muted); }
+.ord-rate { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ord-rate.k-monthly { color: var(--green); }
+.ord-rate.k-daily { color: var(--green-deep); }
+.ord-x { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 4px; border-radius: 6px; }
+.ord-x:hover { color: var(--red); background: var(--red-soft); }
+.ord-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ord-entries { margin-top: 14px; border-top: 1px solid var(--line-soft); padding-top: 10px; }
+.ord-entries__head { margin: 0 0 6px; font-family: var(--mono); font-size: var(--micro); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.ord-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: baseline; padding: 5px 0; font-size: 13px; }
+.ord-entry__what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord-entry__when { font-family: var(--mono); font-size: var(--micro); color: var(--muted); white-space: nowrap; }
+.ord-entry__sum { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ord-form { display: grid; gap: 12px; }
+@media (max-width: 620px) { .ord-line { grid-template-columns: minmax(0, 1fr) auto; } .ord-x { grid-column: 2; } }

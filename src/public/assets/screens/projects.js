@@ -10,6 +10,7 @@ import { input, button, send, notice } from '../forms.js';
 
 import { relativeTime } from '../lib.js';
 import { moneyBlock } from './finance.js';
+import { orderCard } from './orders.js';
 import {
   el, clear, hero, emptyState, tag,
 } from '../dom.js';
@@ -706,6 +707,11 @@ export async function renderProjectDetail(ctx, slug) {
   const finance = await financeFor(slug);
   const money = finance && moneyBlock(finance, navigate);
   if (money) page.appendChild(money);
+
+  // What this client is charged for here — one-off, monthly, per day — and the
+  // charges that have accrued since the last invoice.
+  const clients = await apiFetch('/api/finance/clients').then((b) => b?.clients ?? []).catch(() => []);
+  page.appendChild(await orderCard(slug, { navigate, clients }));
 
   const [{ meta }, { missions }] = await Promise.all([
     apiFetch(`/api/projects/${slug}/meta`), apiFetch(`/api/missions?slug=${encodeURIComponent(slug)}`),

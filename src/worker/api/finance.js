@@ -1,4 +1,5 @@
 import * as db from '../db.js';
+import * as orders from '../orders-db.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -19,6 +20,7 @@ const ID = '([1-9]\\d*)';
 const CLIENT_PATH = new RegExp(`^/api/finance/clients/${ID}$`);
 const INVOICE_PATH = new RegExp(`^/api/finance/invoices/${ID}(?:/(lines|issue|sent|paid|void|part|payments))?$`);
 const PROJECT_PATH = /^\/api\/finance\/projects\/([^/]+)$/;
+const ORDER_PATH = new RegExp(`^/api/finance/orders/${ID}(?:/(lines|days|entries|invoice)(?:/${ID})?)?$`);
 
 /** An invoice belongs to a project by `slug` — the registry's slug, the same
  *  one the project page uses. The registry is the app's own deploy-time
@@ -55,6 +57,7 @@ export async function handleFinance(request, env, url, projects) {
   const client = path.match(CLIENT_PATH);
   const item = path.match(INVOICE_PATH);
   const project = path.match(PROJECT_PATH);
+  const order = path.match(ORDER_PATH);
   const { known, decorate, check } = projectHelpers(projects);
   const invoiceResult = (value, status) => result('invoice', value && decorate(value), status);
   // A path this router knows, asked with a method it does not support, is 405;
@@ -62,10 +65,64 @@ export async function handleFinance(request, env, url, projects) {
   // the screen tells them apart.
   const knownPath = path === '/api/finance/overview' || path === '/api/finance/issuer'
     || path === '/api/finance/clients' || path === '/api/finance/invoices'
-    || !!client || !!item || !!project;
+    || path === '/api/finance/orders'
+    || !!client || !!item || !!project || !!order;
 
   try {
     if (path === '/api/finance/overview' && method === 'GET') return json(await db.financeOverview(env.DB));
+
+    /* ---- orders: what a client is charged for on one project ---- */
+    if (path === '/api/finance/orders') {
+      if (method === 'GET') {
+        const list = await orders.listOrders(env.DB, {
+          clientId: url.searchParams.has('client_id') ? Number(url.searchParams.get('client_id')) : null,
+          slug: url.searchParams.get('slug'),
+        });
+        return json({ orders: list.map((o) => decorate(o)) });
+      }
+      if (method === 'POST') {
+        const input = check(await body(request));
+        return result('order', decorate(await orders.createOrder(env.DB, input)), 201);
+      }
+    }
+    if (order) {
+      const id = Number(order[1]);
+      const sub = order[2];
+      const childId = order[3] ? Number(order[3]) : null;
+      if (!sub) {
+        if (method === 'GET') {
+          const found = await orders.getOrder(env.DB, id);
+          return result('order', found && decorate(found));
+        }
+        if (method === 'PATCH') {
+          const patch = check(await body(request));
+          const updated = await orders.updateOrder(env.DB, id, patch);
+          return result('order', updated && decorate(updated));
+        }
+        if (method === 'DELETE') {
+          const gone = await orders.deleteOrder(env.DB, id);
+          return gone ? new Response(null, { status: 204 }) : json({ error: 'Not found or action unavailable' }, 404);
+        }
+      }
+      if (sub === 'lines') {
+        if (method === 'POST') return result('line', await orders.addOrderLine(env.DB, id, await body(request)), 201);
+        if (method === 'DELETE' && childId) {
+          const gone = await orders.removeOrderLine(env.DB, id, childId);
+          return gone ? new Response(null, { status: 204 }) : json({ error: 'Not found or action unavailable' }, 404);
+        }
+      }
+      if (sub === 'days' && method === 'POST') {
+        return result('entry', await orders.logOrderDay(env.DB, id, await body(request)), 201);
+      }
+      if (sub === 'entries' && method === 'DELETE' && childId) {
+        const gone = await orders.removeOrderEntry(env.DB, id, childId);
+        return gone ? new Response(null, { status: 204 }) : json({ error: 'Not found or action unavailable' }, 404);
+      }
+      if (sub === 'invoice' && method === 'POST') {
+        const made = await orders.invoiceOrder(env.DB, id, await body(request).catch(() => ({})));
+        return made ? json({ invoice: decorate(made.invoice), entries: made.entries }, 201) : json({ error: 'Not found or action unavailable' }, 404);
+      }
+    }
     if (path === '/api/finance/issuer') {
       if (method === 'GET') return json({ issuer: await db.getIssuer(env.DB) });
       if (method === 'PUT') {

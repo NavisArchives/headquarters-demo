@@ -1,0 +1,267 @@
+// The order card on a project page: what this client is charged for here, in
+// what rhythm, what has accrued since, and the one button that turns it into
+// a draft invoice.
+//
+// Three rhythms, from the API: `once` (a build, a package), `monthly` (care,
+// hosting) and `daily` (a shoot day, an editing day). The card never invents
+// money — every figure comes from the order's own entries.
+import { el, emptyState } from '../dom.js';
+import { apiFetch } from '../api.js';
+import { toast, openModal } from '../leads-ui.js';
+import { money, shortMoney, centsFromEuros } from '../finance-lib.js';
+
+const KIND_LABEL = { once: 'one-off', monthly: 'per month', daily: 'per day' };
+const day = (value) => (value ? new Date(`${value}T00:00:00`).toLocaleDateString('en', { day: 'numeric', month: 'short' }) : '');
+
+function rateLine(line) {
+  const row = el('div', 'ord-line');
+  const text = el('div', 'ord-line__text');
+  text.append(el('b', null, line.description));
+  const meta = line.kind === 'once' && line.quantity !== 1 ? `${line.quantity} × ${money(line.unit_cents)}` : KIND_LABEL[line.kind];
+  text.append(el('small', null, meta));
+  row.append(text);
+  row.append(el('span', `ord-rate k-${line.kind}`, money(line.unit_cents)));
+  return row;
+}
+
+/** A small form in a pop-up, the way everything else in HQ asks a question. */
+function ask(title, fields, onSubmit) {
+  const { modal, close } = openModal({ className: 'narrow', label: title });
+  const head = el('div', 'modal-head');
+  const heading = el('div');
+  heading.append(el('div', 'crumb', 'Order'), el('h2', null, title));
+  head.append(heading);
+  const nav = el('div', 'navbtns');
+  const x = el('button', 'x', '✕');
+  x.type = 'button';
+  x.setAttribute('aria-label', 'Close');
+  x.addEventListener('click', close);
+  nav.append(x);
+  head.append(nav);
+  modal.append(head);
+
+  const form = el('form', 'ord-form');
+  const controls = new Map();
+  for (const field of fields) {
+    const wrap = el('label', 'field');
+    wrap.append(el('span', 'label', field.label));
+    let control;
+    if (field.type === 'select') {
+      control = el('select', 'text-input');
+      for (const [value, text] of field.options) {
+        const option = el('option', null, text);
+        option.value = value;
+        control.append(option);
+      }
+      if (field.value) control.value = field.value;
+    } else {
+      control = el('input', 'text-input');
+      control.type = field.type || 'text';
+      if (field.value !== undefined) control.value = field.value;
+      if (field.placeholder) control.placeholder = field.placeholder;
+      if (field.step) control.step = field.step;
+    }
+    controls.set(field.name, control);
+    wrap.append(control);
+    form.append(wrap);
+  }
+  const actions = el('div', 'sendrow');
+  const save = el('button', 'btn primary', 'Save');
+  save.type = 'submit';
+  actions.append(save);
+  form.append(actions);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    try {
+      const values = Object.fromEntries([...controls].map(([key, node]) => [key, node.value]));
+      await onSubmit(values);
+      close();
+    } catch (error) {
+      toast(error?.message || 'That could not be saved');
+      save.disabled = false;
+    }
+  });
+  modal.append(form);
+  const first = controls.values().next().value;
+  if (first) first.focus();
+}
+
+/**
+ * The card. `slug` is the project; `clients` is the list the picker offers
+ * when there is no order yet. Re-renders itself in place after every change,
+ * so the figures on screen are always the ones in the database.
+ */
+export async function orderCard(slug, { navigate, clients = [] } = {}) {
+  const card = el('section', 'card ord-card');
+
+  async function load() {
+    const body = await apiFetch(`/api/finance/orders?slug=${encodeURIComponent(slug)}`);
+    const list = body?.orders ?? [];
+    if (!list.length) return null;
+    const full = await apiFetch(`/api/finance/orders/${list[0].id}`);
+    return full?.order ?? null;
+  }
+
+  async function refresh() {
+    const order = await load().catch(() => null);
+    paint(order);
+  }
+
+  function paint(order) {
+    card.replaceChildren();
+    const eyebrow = el('p', 'eyebrow');
+    eyebrow.append(document.createTextNode('Order'));
+    card.append(eyebrow);
+
+    if (!order) {
+      card.append(emptyState(
+        'No order yet',
+        'An order says what this client is charged for on this project: a one-off build, a monthly fee, a day rate — or all three.',
+      ));
+      if (clients.length) {
+        const add = el('button', 'btn primary small', 'Start an order');
+        add.type = 'button';
+        add.addEventListener('click', () => ask('Start an order', [
+          { name: 'client_id', label: 'Client', type: 'select', options: clients.map((c) => [String(c.id), c.name]) },
+          { name: 'title', label: 'What is it for', placeholder: 'Website and care' },
+          { name: 'started_on', label: 'Starts on', type: 'date', value: new Date().toISOString().slice(0, 10) },
+        ], async (values) => {
+          await apiFetch('/api/finance/orders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...values, client_id: Number(values.client_id), slug }),
+          });
+          toast('Order started');
+          await refresh();
+        }));
+        card.append(add);
+      } else {
+        card.append(el('p', 'hint', 'Add a client in Finance first — an order belongs to one.'));
+      }
+      return;
+    }
+
+    eyebrow.append(el('span', 'n', `${order.client_name}${order.status === 'ended' ? ' · ended' : ''}`));
+
+    const t = order.totals ?? {};
+    const figures = el('div', 'ord-figs');
+    const fig = (value, label, cls = '') => {
+      const f = el('div', `ord-fig ${cls}`.trim());
+      f.append(el('b', null, value), el('span', null, label));
+      return f;
+    };
+    if (t.monthly_cents) figures.append(fig(shortMoney(t.monthly_cents), 'per month'));
+    if (t.day_rate_cents) figures.append(fig(shortMoney(t.day_rate_cents), 'per day'));
+    if (t.days_logged) figures.append(fig(String(t.days_logged), t.days_logged === 1 ? 'day logged' : 'days logged'));
+    figures.append(fig(shortMoney(t.uninvoiced_cents ?? 0), 'not yet invoiced', t.uninvoiced_cents ? 'is-due' : ''));
+    card.append(figures);
+
+    const lines = el('div', 'ord-lines');
+    for (const line of order.lines) {
+      const row = rateLine(line);
+      const remove = el('button', 'ord-x', '✕');
+      remove.type = 'button';
+      remove.title = `Remove ${line.description}`;
+      remove.setAttribute('aria-label', `Remove ${line.description}`);
+      remove.addEventListener('click', async () => {
+        try {
+          await apiFetch(`/api/finance/orders/${order.id}/lines/${line.id}`, { method: 'DELETE' });
+          toast('Line removed');
+          await refresh();
+        } catch (error) { toast(error?.message || 'That line could not be removed'); }
+      });
+      row.append(remove);
+      lines.append(row);
+    }
+    if (!order.lines.length) lines.append(el('p', 'hint', 'Nothing is charged yet. Add what was agreed.'));
+    card.append(lines);
+
+    const actions = el('div', 'ord-actions');
+    const addLine = el('button', 'btn small', '+ Charge');
+    addLine.type = 'button';
+    addLine.title = 'Add something this client is charged for';
+    addLine.addEventListener('click', () => ask('Add a charge', [
+      { name: 'kind', label: 'How often', type: 'select', options: [['once', 'One-off'], ['monthly', 'Every month'], ['daily', 'Per day worked']] },
+      { name: 'description', label: 'What it is', placeholder: 'Shoot day' },
+      { name: 'amount', label: 'Amount (€)', type: 'number', step: '0.01', placeholder: '450' },
+      { name: 'quantity', label: 'How many (one-off only)', type: 'number', step: '0.5', value: '1' },
+    ], async (values) => {
+      await apiFetch(`/api/finance/orders/${order.id}/lines`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: values.kind,
+          description: values.description,
+          unit_cents: centsFromEuros(values.amount, 'amount'),
+          quantity: Number(values.quantity) || 1,
+        }),
+      });
+      toast('Charge added');
+      await refresh();
+    }));
+    actions.append(addLine);
+
+    const daily = order.lines.filter((l) => l.kind === 'daily');
+    if (daily.length) {
+      const logDay = el('button', 'btn small', '+ Day worked');
+      logDay.type = 'button';
+      logDay.title = 'Log a day against the day rate';
+      logDay.addEventListener('click', () => ask('Log a day', [
+        { name: 'line_id', label: 'Rate', type: 'select', options: daily.map((l) => [String(l.id), `${l.description} · ${money(l.unit_cents)}`]) },
+        { name: 'happened_on', label: 'Day', type: 'date', value: new Date().toISOString().slice(0, 10) },
+        { name: 'quantity', label: 'How many days', type: 'number', step: '0.5', value: '1' },
+        { name: 'description', label: 'Note (optional)', placeholder: '' },
+      ], async (values) => {
+        await apiFetch(`/api/finance/orders/${order.id}/days`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...values, line_id: Number(values.line_id), quantity: Number(values.quantity) || 1 }),
+        });
+        toast('Day logged');
+        await refresh();
+      }));
+      actions.append(logDay);
+    }
+
+    if (t.uninvoiced_count) {
+      const invoice = el('button', 'btn primary small', `Invoice ${shortMoney(t.uninvoiced_cents)}`);
+      invoice.type = 'button';
+      invoice.title = 'Put everything not yet invoiced on a new draft';
+      invoice.addEventListener('click', async () => {
+        invoice.disabled = true;
+        try {
+          const made = await apiFetch(`/api/finance/orders/${order.id}/invoice`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}),
+          });
+          toast('Draft invoice created');
+          if (made?.invoice?.id) navigate?.(`/finance/${made.invoice.id}`);
+          else await refresh();
+        } catch (error) {
+          toast(error?.message || 'That could not be invoiced');
+          invoice.disabled = false;
+        }
+      });
+      actions.append(invoice);
+    }
+    card.append(actions);
+
+    const pending = order.entries.filter((e) => !e.invoice_id);
+    if (pending.length) {
+      const list = el('div', 'ord-entries');
+      list.append(el('p', 'ord-entries__head', 'Waiting to be invoiced'));
+      for (const entry of pending.slice(0, 8)) {
+        const row = el('div', 'ord-entry');
+        row.append(el('span', 'ord-entry__what', entry.period ? `${entry.description} · ${entry.period}` : entry.description));
+        row.append(el('span', 'ord-entry__when', entry.kind === 'daily' ? `${day(entry.happened_on)}${entry.quantity !== 1 ? ` · ${entry.quantity} days` : ''}` : day(entry.happened_on)));
+        row.append(el('span', 'ord-entry__sum', money(Math.round(entry.unit_cents * entry.quantity))));
+        list.append(row);
+      }
+      if (pending.length > 8) list.append(el('p', 'hint', `and ${pending.length - 8} more`));
+      card.append(list);
+    }
+  }
+
+  paint(await load().catch(() => null));
+  return card;
+}

@@ -83,7 +83,7 @@ export default {
     // for — the project page and the invoice are the same job in two places.
     const finance = await handleFinance(request, env, url, reg);
     if (finance) return finance;
-    const projects = await handleProjects(request, env, url, SLUGS);
+    const projects = await handleProjects(request, env, url, demo ? new Set(reg.map((p) => p.slug)) : SLUGS);
     if (projects) return projects;
 
     const missions = await handleMissions(request, env, url);
