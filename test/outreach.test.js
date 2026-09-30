@@ -297,7 +297,7 @@ describe('two brands, never mixed', () => {
           // Andy's own voice for both the first email and the nudge: hardcoded
           // studio, city sign-off and phone. The studio address is deliberately
           // absent; the mail is sent from it.
-          expect(out.body.endsWith(mode === 'email' && LETTER_END[lang]
+          expect(out.body.endsWith((mode === 'email' || mode === 'followup') && LETTER_END[lang]
             ? LETTER_END[lang] : `Andy\nRealis Studio\n${CITY[lang]}`)).toBe(true);
           expect(out.body).toContain(PHONE);
           expect(out.body).not.toContain('hello@realisstudio.com');
@@ -334,7 +334,7 @@ describe('two brands, never mixed', () => {
 
   it('Realis email says what the studio is for', () => {
     const en = compose(web, { lang: 'EN' }).body;
-    expect(en).toMatch(/websites for plastic surgeons and aesthetic medicine professionals/);
+    expect(en).toMatch(/websites and digital tools for plastic surgeons and aesthetic medicine professionals/);
     expect(en).not.toMatch(/architects and plastic surgeons/);
   });
 
