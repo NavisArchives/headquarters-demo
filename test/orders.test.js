@@ -89,17 +89,53 @@ describe('what an order charges', () => {
       const empty = await orders.getOrder(database, order.id, { today: '2026-07-02' });
       expect(empty.totals.uninvoiced_cents).toBe(0);
 
-      await orders.logOrderDay(database, order.id, { line_id: line.id, happened_on: '2026-07-02', quantity: 1.5 });
+      await orders.logOrderWork(database, order.id, { line_id: line.id, happened_on: '2026-07-02', quantity: 1.5 });
       const full = await orders.getOrder(database, order.id, { today: '2026-07-02' });
       expect(full.totals.days_logged).toBe(1.5);
       expect(full.totals.uninvoiced_cents).toBe(67500);
     });
   });
 
-  it('refuses a day against a line that is not a day rate', async () => {
+  it('refuses work against a line that is neither a day nor an hour rate', async () => {
     await withOrder(async (database, order) => {
       const line = await orders.addOrderLine(database, order.id, { kind: 'monthly', description: 'Care', unit_cents: 12000 });
-      await expect(orders.logOrderDay(database, order.id, { line_id: line.id })).rejects.toThrow(/daily line/);
+      await expect(orders.logOrderWork(database, order.id, { line_id: line.id })).rejects.toThrow(/daily or an hourly line/);
+    });
+  });
+
+  it('charges an hourly line by the hour, at the hours logged', async () => {
+    await withOrder(async (database, order) => {
+      const line = await orders.addOrderLine(database, order.id, { kind: 'hourly', description: 'Ice bath session', unit_cents: 8000 });
+      const empty = await orders.getOrder(database, order.id, { today: '2026-07-02' });
+      expect(empty.totals.hour_rate_cents).toBe(8000);
+      expect(empty.totals.uninvoiced_cents).toBe(0);
+
+      await orders.logOrderWork(database, order.id, { line_id: line.id, happened_on: '2026-07-02', quantity: 24 });
+      const full = await orders.getOrder(database, order.id, { today: '2026-07-02' });
+      expect(full.totals.hours_logged).toBe(24);
+      expect(full.totals.uninvoiced_cents).toBe(192000);
+      // An hour is never counted as a day, whatever else the order carries.
+      expect(full.totals.days_logged).toBe(0);
+      expect(full.entries[0].kind).toBe('hourly');
+    });
+  });
+
+  it('puts hours and days on one invoice without confusing the two', async () => {
+    await withOrder(async (database, order) => {
+      const day = await orders.addOrderLine(database, order.id, { kind: 'daily', description: 'Shoot day', unit_cents: 45000 });
+      const hour = await orders.addOrderLine(database, order.id, { kind: 'hourly', description: 'Ice bath session', unit_cents: 8000 });
+      await orders.logOrderWork(database, order.id, { line_id: day.id, happened_on: '2026-09-10', quantity: 1 });
+      await orders.logOrderWork(database, order.id, { line_id: hour.id, happened_on: '2026-09-11', quantity: 24 });
+
+      const made = await orders.invoiceOrder(database, order.id, { today: '2026-09-22' });
+      const lines = made.invoice.lines;
+      const shoot = lines.find((l) => l.description === 'Shoot day');
+      const bath = lines.find((l) => l.description.startsWith('Ice bath session'));
+      expect(shoot.quantity).toBe(1);
+      expect(shoot.unit_cents).toBe(45000);
+      expect(bath.quantity).toBe(24);
+      expect(bath.unit_cents).toBe(8000);
+      expect(bath.description).toContain('per hour');
     });
   });
 });
@@ -110,8 +146,8 @@ describe('turning an order into an invoice', () => {
       await orders.addOrderLine(database, order.id, { kind: 'once', description: 'Website build', unit_cents: 300000 });
       await orders.addOrderLine(database, order.id, { kind: 'monthly', description: 'Care', unit_cents: 12000 });
       const day = await orders.addOrderLine(database, order.id, { kind: 'daily', description: 'Shoot day', unit_cents: 45000 });
-      await orders.logOrderDay(database, order.id, { line_id: day.id, happened_on: '2026-09-10', quantity: 1 });
-      await orders.logOrderDay(database, order.id, { line_id: day.id, happened_on: '2026-09-11', quantity: 0.5 });
+      await orders.logOrderWork(database, order.id, { line_id: day.id, happened_on: '2026-09-10', quantity: 1 });
+      await orders.logOrderWork(database, order.id, { line_id: day.id, happened_on: '2026-09-11', quantity: 0.5 });
       await orders.getOrder(database, order.id, { today: '2026-09-22' });
 
       const made = await orders.invoiceOrder(database, order.id);
@@ -184,15 +220,18 @@ describe('orderTotals', () => {
     const lines = [
       { kind: 'monthly', unit_cents: 12000, quantity: 1 },
       { kind: 'daily', unit_cents: 45000, quantity: 1 },
+      { kind: 'hourly', unit_cents: 8000, quantity: 1 },
       { kind: 'once', unit_cents: 300000, quantity: 1 },
     ];
     const entries = [
       { kind: 'monthly', unit_cents: 12000, quantity: 1, invoice_id: 7 },
       { kind: 'daily', unit_cents: 45000, quantity: 2, invoice_id: null },
+      { kind: 'hourly', unit_cents: 8000, quantity: 24, invoice_id: null },
     ];
     expect(orderTotals(lines, entries)).toMatchObject({
-      monthly_cents: 12000, day_rate_cents: 45000, once_cents: 300000,
-      days_logged: 2, accrued_cents: 102000, uninvoiced_cents: 90000, uninvoiced_count: 1,
+      monthly_cents: 12000, day_rate_cents: 45000, hour_rate_cents: 8000, once_cents: 300000,
+      days_logged: 2, hours_logged: 24,
+      accrued_cents: 294000, uninvoiced_cents: 282000, uninvoiced_count: 2,
     });
   });
 });

@@ -3,15 +3,16 @@
  *
  * A client can have several projects; each project can carry an order, and the
  * order's lines say what is charged and how often: `once` (a build, a
- * package), `monthly` (care, hosting) or `daily` (a shoot day, an editing
- * day). The lines are the agreement; they are not money owed.
+ * package), `monthly` (care, hosting), `daily` (a shoot day, an editing day)
+ * or `hourly` (a session, a shift). The lines are the agreement; they are not
+ * money owed.
  *
  * What is owed lives in `order_entries`: one row per charge that has actually
  * happened. A `once` line writes its entry when the line is added. A `monthly`
  * line's entries are brought up to date from the order's start whenever the
  * order is read — one per calendar month, at most once per line per month, so
- * reading the screen twice never charges twice. A `daily` line's entries are
- * logged by hand, the day it is worked.
+ * reading the screen twice never charges twice. A `daily` or `hourly` line's
+ * entries are logged by hand, as the days or hours are worked.
  *
  * Invoicing takes the entries that carry no invoice_id, groups them by line
  * into invoice lines, and stamps the invoice on them. That stamp is what stops
@@ -19,7 +20,9 @@
  */
 import { ValidationError, nowIso, createInvoice, setInvoiceLines } from './db.js';
 
-const KINDS = ['once', 'monthly', 'daily'];
+const KINDS = ['once', 'monthly', 'daily', 'hourly'];
+// The kinds whose charges are logged by hand, as the work happens.
+const LOGGED_KINDS = ['daily', 'hourly'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function assertId(id, field = 'id') {
@@ -55,7 +58,8 @@ function assertCents(value, field) {
 function assertQuantity(value, field = 'quantity') {
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n) || n <= 0) throw new ValidationError(`${field} must be greater than zero`, field);
-  // Half days are the smallest unit anybody bills; two decimals is generous.
+  // Half days and quarter hours are the smallest units anybody bills; two
+  // decimals is generous.
   return Math.round(n * 100) / 100;
 }
 
@@ -171,8 +175,10 @@ export function orderTotals(lines, entries) {
   return {
     monthly_cents: lines.filter((l) => l.kind === 'monthly').reduce((s, l) => s + l.unit_cents, 0),
     day_rate_cents: lines.filter((l) => l.kind === 'daily').reduce((s, l) => Math.max(s, l.unit_cents), 0),
+    hour_rate_cents: lines.filter((l) => l.kind === 'hourly').reduce((s, l) => Math.max(s, l.unit_cents), 0),
     once_cents: lines.filter((l) => l.kind === 'once').reduce((s, l) => s + Math.round(l.unit_cents * l.quantity), 0),
     days_logged: entries.filter((e) => e.kind === 'daily').reduce((s, e) => s + e.quantity, 0),
+    hours_logged: entries.filter((e) => e.kind === 'hourly').reduce((s, e) => s + e.quantity, 0),
     accrued_cents: accrued,
     uninvoiced_cents: uninvoiced.reduce((sum, e) => sum + cents(e), 0),
     uninvoiced_count: uninvoiced.length,
@@ -235,8 +241,8 @@ export async function deleteOrder(db, id) {
 }
 
 /** Add a line. A `once` line is a charge the moment it is agreed, so it writes
- *  its entry immediately; monthly and daily lines wait for a month to begin or
- *  a day to be logged. */
+ *  its entry immediately; a monthly line waits for a month to begin, and a
+ *  daily or hourly line waits for the work to be logged. */
 export async function addOrderLine(db, id, input = {}) {
   assertId(id);
   const order = await db.prepare('SELECT id, started_on FROM orders WHERE id = ?').bind(id).first();
@@ -278,23 +284,27 @@ export async function removeOrderLine(db, id, lineId) {
   return Boolean(row);
 }
 
-/** A day worked against a daily line. */
-export async function logOrderDay(db, id, input = {}) {
+/** Work done against a line that is logged by hand: days against a `daily`
+ *  line, hours against an `hourly` one. The line decides which — the caller
+ *  never says — so an hour can never be written at a day rate. */
+export async function logOrderWork(db, id, input = {}) {
   assertId(id);
   const lineId = assertId(Number(input.line_id), 'line_id');
   const line = await db.prepare(`SELECT ${LINE_COLUMNS} FROM order_lines WHERE id = ? AND order_id = ?`)
     .bind(lineId, id).first();
   if (!line) return null;
-  if (line.kind !== 'daily') throw new ValidationError('days are logged against a daily line', 'line_id');
+  if (!LOGGED_KINDS.includes(line.kind)) {
+    throw new ValidationError('work is logged against a daily or an hourly line', 'line_id');
+  }
 
   const happenedOn = input.happened_on ? assertDate(input.happened_on, 'happened_on') : nowIso().slice(0, 10);
   const quantity = assertQuantity(input.quantity ?? 1, 'quantity');
   const at = nowIso();
   return db.prepare(
     `INSERT INTO order_entries (order_id, line_id, kind, happened_on, period, quantity, unit_cents, description, invoice_id, created_at)
-     VALUES (?, ?, 'daily', ?, NULL, ?, ?, ?, NULL, ?) RETURNING ${ENTRY_COLUMNS}`,
+     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, NULL, ?) RETURNING ${ENTRY_COLUMNS}`,
   ).bind(
-    id, lineId, happenedOn, quantity, line.unit_cents,
+    id, lineId, line.kind, happenedOn, quantity, line.unit_cents,
     typeof input.description === 'string' && input.description.trim() ? input.description.trim() : line.description,
     at,
   ).first();
@@ -356,7 +366,9 @@ export async function invoiceOrder(db, id, { subject, upto, today } = {}) {
   });
 
   const lines = [...byLine.values()].map((group) => ({
-    description: group.kind === 'monthly' && period ? `${group.description} · ${period}` : group.description,
+    description: group.kind === 'monthly' && period
+      ? `${group.description} · ${period}`
+      : (group.kind === 'hourly' ? `${group.description} (per hour)` : group.description),
     quantity: Math.round(group.quantity * 100) / 100,
     unit_cents: group.unit_cents,
   }));

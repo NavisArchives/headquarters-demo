@@ -2,15 +2,22 @@
 // what rhythm, what has accrued since, and the one button that turns it into
 // a draft invoice.
 //
-// Three rhythms, from the API: `once` (a build, a package), `monthly` (care,
-// hosting) and `daily` (a shoot day, an editing day). The card never invents
-// money — every figure comes from the order's own entries.
+// Four rhythms, from the API: `once` (a build, a package), `monthly` (care,
+// hosting), `daily` (a shoot day, an editing day) and `hourly` (a session, a
+// shift). The card never invents money — every figure comes from the order's
+// own entries.
 import { el, emptyState } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { toast, openModal } from '../leads-ui.js';
 import { money, shortMoney, centsFromEuros } from '../finance-lib.js';
 
-const KIND_LABEL = { once: 'one-off', monthly: 'per month', daily: 'per day' };
+const KIND_LABEL = { once: 'one-off', monthly: 'per month', daily: 'per day', hourly: 'per hour' };
+// The two kinds you log by hand, and the words each one is counted in.
+const UNIT = {
+  daily: { one: 'day', many: 'days', title: 'Log a day', button: '+ Day worked', step: '0.5', preset: 1 },
+  hourly: { one: 'hour', many: 'hours', title: 'Log hours', button: '+ Hours worked', step: '0.25', preset: 1 },
+};
+const countOf = (kind, n) => `${n} ${n === 1 ? UNIT[kind].one : UNIT[kind].many}`;
 const day = (value) => (value ? new Date(`${value}T00:00:00`).toLocaleDateString('en', { day: 'numeric', month: 'short' }) : '');
 
 function rateLine(line) {
@@ -158,7 +165,9 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
     };
     if (t.monthly_cents) figures.append(fig(shortMoney(t.monthly_cents), 'per month'));
     if (t.day_rate_cents) figures.append(fig(shortMoney(t.day_rate_cents), 'per day'));
+    if (t.hour_rate_cents) figures.append(fig(shortMoney(t.hour_rate_cents), 'per hour'));
     if (t.days_logged) figures.append(fig(String(t.days_logged), t.days_logged === 1 ? 'day logged' : 'days logged'));
+    if (t.hours_logged) figures.append(fig(String(t.hours_logged), t.hours_logged === 1 ? 'hour logged' : 'hours logged'));
     figures.append(fig(shortMoney(t.uninvoiced_cents ?? 0), 'not yet invoiced', t.uninvoiced_cents ? 'is-due' : ''));
     card.append(figures);
 
@@ -187,7 +196,7 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
     addLine.type = 'button';
     addLine.title = 'Add something this client is charged for';
     addLine.addEventListener('click', () => ask('Add a charge', [
-      { name: 'kind', label: 'How often', type: 'select', options: [['once', 'One-off'], ['monthly', 'Every month'], ['daily', 'Per day worked']] },
+      { name: 'kind', label: 'How often', type: 'select', options: [['once', 'One-off'], ['monthly', 'Every month'], ['daily', 'Per day worked'], ['hourly', 'Per hour worked']] },
       { name: 'description', label: 'What it is', placeholder: 'Shoot day' },
       { name: 'amount', label: 'Amount (€)', type: 'number', step: '0.01', placeholder: '450' },
       { name: 'quantity', label: 'How many (one-off only)', type: 'number', step: '0.5', value: '1' },
@@ -207,26 +216,29 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
     }));
     actions.append(addLine);
 
-    const daily = order.lines.filter((l) => l.kind === 'daily');
-    if (daily.length) {
-      const logDay = el('button', 'btn small', '+ Day worked');
-      logDay.type = 'button';
-      logDay.title = 'Log a day against the day rate';
-      logDay.addEventListener('click', () => ask('Log a day', [
-        { name: 'line_id', label: 'Rate', type: 'select', options: daily.map((l) => [String(l.id), `${l.description} · ${money(l.unit_cents)}`]) },
-        { name: 'happened_on', label: 'Day', type: 'date', value: new Date().toISOString().slice(0, 10) },
-        { name: 'quantity', label: 'How many days', type: 'number', step: '0.5', value: '1' },
+    for (const kind of ['daily', 'hourly']) {
+      const logged = order.lines.filter((l) => l.kind === kind);
+      if (!logged.length) continue;
+      const unit = UNIT[kind];
+      const log = el('button', 'btn small', unit.button);
+      log.type = 'button';
+      log.title = `Log ${unit.many} against the ${unit.one} rate`;
+      log.addEventListener('click', () => ask(unit.title, [
+        { name: 'line_id', label: 'Rate', type: 'select', options: logged.map((l) => [String(l.id), `${l.description} · ${money(l.unit_cents)}`]) },
+        { name: 'happened_on', label: 'Date', type: 'date', value: new Date().toISOString().slice(0, 10) },
+        { name: 'quantity', label: `How many ${unit.many}`, type: 'number', step: unit.step, value: String(unit.preset) },
         { name: 'description', label: 'Note (optional)', placeholder: '' },
       ], async (values) => {
-        await apiFetch(`/api/finance/orders/${order.id}/days`, {
+        const quantity = Number(values.quantity) || 1;
+        await apiFetch(`/api/finance/orders/${order.id}/${kind === 'hourly' ? 'hours' : 'days'}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...values, line_id: Number(values.line_id), quantity: Number(values.quantity) || 1 }),
+          body: JSON.stringify({ ...values, line_id: Number(values.line_id), quantity }),
         });
-        toast('Day logged');
+        toast(`${countOf(kind, quantity)} logged`);
         await refresh();
       }));
-      actions.append(logDay);
+      actions.append(log);
     }
 
     if (t.uninvoiced_count) {
@@ -258,7 +270,10 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
       for (const entry of pending.slice(0, 8)) {
         const row = el('div', 'ord-entry');
         row.append(el('span', 'ord-entry__what', entry.period ? `${entry.description} · ${entry.period}` : entry.description));
-        row.append(el('span', 'ord-entry__when', entry.kind === 'daily' ? `${day(entry.happened_on)}${entry.quantity !== 1 ? ` · ${entry.quantity} days` : ''}` : day(entry.happened_on)));
+        const when = UNIT[entry.kind] && entry.quantity !== 1
+          ? `${day(entry.happened_on)} · ${countOf(entry.kind, entry.quantity)}`
+          : day(entry.happened_on);
+        row.append(el('span', 'ord-entry__when', when));
         row.append(el('span', 'ord-entry__sum', money(Math.round(entry.unit_cents * entry.quantity))));
         list.append(row);
       }

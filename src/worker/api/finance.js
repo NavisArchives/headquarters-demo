@@ -20,7 +20,9 @@ const ID = '([1-9]\\d*)';
 const CLIENT_PATH = new RegExp(`^/api/finance/clients/${ID}$`);
 const INVOICE_PATH = new RegExp(`^/api/finance/invoices/${ID}(?:/(lines|issue|sent|paid|void|part|payments))?$`);
 const PROJECT_PATH = /^\/api\/finance\/projects\/([^/]+)$/;
-const ORDER_PATH = new RegExp(`^/api/finance/orders/${ID}(?:/(lines|days|entries|invoice)(?:/${ID})?)?$`);
+// `days` and `hours` are the same action under two honest names: the line's
+// kind decides which unit is written, so the path only has to read true.
+const ORDER_PATH = new RegExp(`^/api/finance/orders/${ID}(?:/(lines|days|hours|work|entries|invoice)(?:/${ID})?)?$`);
 
 /** An invoice belongs to a project by `slug` — the registry's slug, the same
  *  one the project page uses. The registry is the app's own deploy-time
@@ -111,8 +113,8 @@ export async function handleFinance(request, env, url, projects) {
           return gone ? new Response(null, { status: 204 }) : json({ error: 'Not found or action unavailable' }, 404);
         }
       }
-      if (sub === 'days' && method === 'POST') {
-        return result('entry', await orders.logOrderDay(env.DB, id, await body(request)), 201);
+      if ((sub === 'days' || sub === 'hours' || sub === 'work') && method === 'POST') {
+        return result('entry', await orders.logOrderWork(env.DB, id, await body(request)), 201);
       }
       if (sub === 'entries' && method === 'DELETE' && childId) {
         const gone = await orders.removeOrderEntry(env.DB, id, childId);
