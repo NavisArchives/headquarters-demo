@@ -641,3 +641,19 @@ describe('CSV export', () => {
     expect(csvFilename('Web design', new Date(2026, 8, 20))).toBe('leads-web-design-2026-09-20.csv');
   });
 });
+
+describe('letterHtml', async () => {
+  const { letterHtml } = await import('../src/public/assets/leads-lib.js');
+  const body = 'Bonjour Dr X,\n\nUn exemple :\nDr Marc Aubin — https://www.docteuraubin.example\n\nAppelez-moi au +32 400 00 00 00.\n\nBien à vous,\nAndy\nRealis Studio\nBruxelles';
+  it('keeps the words, links the site and phone, and has no images', () => {
+    const html = letterHtml(body);
+    expect(html).toContain('<p style="margin:0 0 16px;">Bonjour Dr X,</p>');
+    expect(html).toContain('href="https://www.docteuraubin.example"');
+    expect(html).toContain('href="tel:+32400 00 00 00"');
+    expect(html).toContain('Realis Studio');
+    expect(html).not.toMatch(/<img/);
+  });
+  it('escapes markup in the text', () => {
+    expect(letterHtml('a <b>\n\nx\nAndy')).toContain('a &lt;b&gt;');
+  });
+});

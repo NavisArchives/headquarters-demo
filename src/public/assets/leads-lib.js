@@ -682,3 +682,33 @@ export function csvFilename(business, now = Date.now()) {
   const scope = !business || business === 'all' ? 'all' : business.toLowerCase().replace(/\s+/g, '-');
   return `leads-${scope}-${dayKey(millis(now))}.csv`;
 }
+
+/**
+ * The written email as a quiet letter for pasting into Gmail: the same words,
+ * set in clean type, links live, and the sign-off under a thin rule. No
+ * images and no layout tables, so it reads like a person wrote it.
+ */
+export function letterHtml(body) {
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const live = (s, color = '#1a1a1a') => esc(s)
+    .replace(/https?:\/\/[^\s<]+[^\s<.,:;!?)]/g, (u) => `<a href="${u}" style="color:${color};text-decoration:underline;text-underline-offset:2px">${u.replace(/^https?:\/\/(www\.)?/, '')}</a>`)
+    .replace(/\+\d[\d ]{7,}\d/g, (t) => `<a href="tel:${t.replace(/ /g, '')}" style="color:${color};text-decoration:none;white-space:nowrap">${t}</a>`)
+    .replace(/\n/g, '<br>');
+  const blocks = String(body || '').trim().split(/\n{2,}/);
+  // The sign-off is the last block: "Bien à vous,\nAndy\n…", or just
+  // "Andy\n…" when the closing words sit in their own paragraph above it.
+  let sign = blocks.length > 1 ? blocks.pop().split('\n') : [];
+  const closing = /,\s*$/.test(sign[0] || '') ? sign.shift() : blocks.pop() ?? '';
+  const p = 'margin:0 0 16px;';
+  const paras = blocks.map((b) => `<p style="${p}">${live(b)}</p>`).join('');
+  const [name = '', studio = '', ...rest] = sign;
+  const hasSite = rest.some((line) => /realisstudio\.com/.test(line));
+  const details = [...rest, ...(hasSite ? [] : ['https://www.realisstudio.com'])];
+  const signature = `<p style="${p}">${live(closing)}</p>`
+    + (sign.length ? `<div style="border-top:1px solid #e2e2e2;padding-top:14px;margin-top:8px">`
+      + `<div style="font-size:15px;color:#1a1a1a">${esc(name)}</div>`
+      + (studio ? `<div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#1a1a1a;margin-top:4px">${esc(studio)}</div>` : '')
+      + `<div style="font-size:12px;line-height:1.7;color:#8a8a8a;margin-top:4px">${details.map((line) => live(line, '#8a8a8a')).join('<br>')}</div>`
+      + `</div>` : '');
+  return `<div style="font-family:Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1a1a1a;max-width:560px">${paras}${signature}</div>`;
+}

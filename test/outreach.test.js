@@ -294,7 +294,9 @@ describe('two brands, never mixed', () => {
           // Andy's own voice for both the first email and the nudge: hardcoded
           // studio, city sign-off and phone. The studio address is deliberately
           // absent; the mail is sent from it.
-          expect(out.body.endsWith(`Andy\nRealis Studio\n${CITY[lang]}`)).toBe(true);
+          expect(out.body.endsWith(lang === 'FR' && out.subject === 'Un premier site pour votre cabinet'
+            ? 'Andy\nRealis Studio \u2014 Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com'
+            : `Andy\nRealis Studio\n${CITY[lang]}`)).toBe(true);
           expect(out.body).toContain(PHONE);
           expect(out.body).not.toContain('hello@realisstudio.com');
         }
@@ -322,7 +324,9 @@ describe('two brands, never mixed', () => {
           expect(text).not.toMatch(PERSONAL);
           expect(text).toContain('Realis Studio');
           expect(text).toContain(PHONE);
-          expect(out.body.endsWith(`Andy\nRealis Studio\n${CITY[lang]}`)).toBe(true);
+          expect(out.body.endsWith(lang === 'FR' && variant === 'no site'
+            ? 'Andy\nRealis Studio \u2014 Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com'
+            : `Andy\nRealis Studio\n${CITY[lang]}`)).toBe(true);
         }
       });
     }
@@ -330,7 +334,7 @@ describe('two brands, never mixed', () => {
 
   it('Realis email says what the studio is for', () => {
     const en = compose(web, { lang: 'EN' }).body;
-    expect(en).toMatch(/multilingual websites for doctors, surgeons, and clinics/);
+    expect(en).toMatch(/multilingual websites for doctors, surgeons and clinics/);
     expect(en).not.toMatch(/architects and plastic surgeons/);
   });
 
@@ -405,7 +409,7 @@ describe('a website prospect who has no website', () => {
 
   it('a prospect who does have a site keeps the rebuild pitch', () => {
     const dated = noSite({ category: 'Clinics', extra: { Need: 'dated site' }, languages: ['NL'] });
-    expect(compose(dated, { lang: 'NL' }).body).toMatch(/kwam uw website tegen/);
+    expect(compose(dated, { lang: 'NL' }).body).toMatch(/kwam ik uw website tegen/);
     expect(compose(dated, { lang: 'NL' }).body).toMatch(/vernieuwen/);
   });
 });
@@ -423,8 +427,8 @@ describe('Realis templates: subject, opening and sign-off per language and varia
     EN: { no: 'A first website for your practice', has: 'Your website \u2014 a note from a Brussels studio' },
   };
   const OPENING = {
-    FR: { no: /ne semblez pas encore avoir de site/, has: /apr\u00e8s avoir d\u00e9couvert votre site internet/ },
-    NL: { no: /geen duidelijke website lijkt te zijn/, has: /Ik kwam uw website tegen/ },
+    FR: { no: /envisagiez actuellement la cr\u00e9ation d\u2019un site/, has: /j\u2019ai d\u00e9couvert votre site internet/ },
+    NL: { no: /geen duidelijke website lijkt te zijn/, has: /kwam ik uw website tegen/ },
     EN: { no: /there does not seem to be a dedicated website/, has: /I came across your website/ },
   };
   const SIGNOFF = {
@@ -448,7 +452,10 @@ describe('Realis templates: subject, opening and sign-off per language and varia
 
       it(`${lang} / ${variant === 'no' ? 'no website' : 'has website'}: ends with the sign-off, carries the example and phone, no stray tokens`, () => {
         const out = compose(lead, { lang, mode: 'email' });
-        expect(out.body.endsWith(SIGNOFF[lang])).toBe(true);
+        const signoff = lang === 'FR' && variant === 'no'
+          ? 'Bien \u00e0 vous,\nAndy\nRealis Studio \u2014 Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com'
+          : SIGNOFF[lang];
+        expect(out.body.endsWith(signoff)).toBe(true);
         expect(out.body).toContain('https://www.docteuraubin.example');
         expect(out.body).toContain('+32 400 00 00 00');
         expect(out.body).toContain('Realis Studio');

@@ -20,7 +20,7 @@ import { reviewCard, ensureRepliesCss } from '../replies-ui.js';
 import {
   STAGES, STAGE_BY, MODES, SEGMENT_LABEL, VERIFIED, CONTACT_LABEL,
   normalizeLead, langsFor, segmentFor, stageStamp, relTime, formatDay, dueReason,
-  openInfo, tierClass, applyGreetingName, gmailComposeUrl, searchUrl, COMPOSE_URL_LIMIT, contactHref, isUrl, shortUrl, isWebLead,
+  openInfo, tierClass, applyGreetingName, gmailComposeUrl, searchUrl, letterHtml, COMPOSE_URL_LIMIT, contactHref, isUrl, shortUrl, isWebLead,
   NEXT_TOUCH_DAYS, dayPlus } from '../leads-lib.js';
 
 const DRAFT_DEBOUNCE_MS = 600;
@@ -453,6 +453,26 @@ export function openLeadPopup(leads, startIndex, host) {
     });
     actions.appendChild(openGmail);
 
+    // The same compose window with only the address and subject in it; the
+    // email itself goes to the clipboard as a clean letter, pasted with ⌘V.
+    const copyTemplate = el('button', 'btn', 'Copy template');
+    copyTemplate.type = 'button';
+    copyTemplate.addEventListener('click', () => {
+      if (copyTemplate.disabled) return;
+      const copied = copyRichHtml(letterHtml(body.value));
+      const win = openTab(gmailComposeUrl(lead.email, subject.value, ''));
+      if (!win) {
+        toast('Your browser blocked the Gmail window. Allow pop-ups for this page, then press Copy template again.');
+        return;
+      }
+      const from = composed.from ? `Set From to ${composed.from}` : 'Check the From address';
+      toast(copied
+        ? `Template copied. Click in the message, press ${PASTE_KEYS}, ${from.charAt(0).toLowerCase() + from.slice(1)}, then Send.`
+        : 'Gmail opened, but the template could not be copied. Use Open in Gmail instead.');
+      markSent().catch(() => {});
+    });
+    actions.appendChild(copyTemplate);
+
     // The same write, without stealing the tab — for building a batch of
     // drafts and going through them in Gmail afterwards.
     const draftOnly = smallButton('Draft only', async () => {
@@ -517,6 +537,11 @@ export function openLeadPopup(leads, startIndex, host) {
       openGmail.title = !lead.email
         ? 'This lead has no published email address'
         : (saving ? 'Saving your draft…' : 'Opens Gmail with the email already written');
+
+      copyTemplate.disabled = !lead.email || saving;
+      copyTemplate.title = !lead.email
+        ? 'This lead has no published email address'
+        : (saving ? 'Saving your draft…' : 'Opens Gmail with the address filled in and copies the template to paste');
 
       preview.disabled = !composed.designedHtml || saving;
       preview.title = saving ? 'Saving your draft…' : 'Open the designed email in a new tab';
