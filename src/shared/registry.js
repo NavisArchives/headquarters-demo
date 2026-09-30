@@ -1,6 +1,10 @@
 // What a project IS to the business. `prospect` is Archivio: a scrape and rebuild
 // made to win the work, so it is a potential client, not a tool.
 const KINDS = ['business', 'client', 'prospect'];
+// Which business a project belongs to. Optional, so every committed entry
+// stays valid without being touched, but real enough that the separation the
+// owner keeps in his head has a field to live in.
+const BRANDS = ['realis', 'andyssarchives'];
 const PROBES = ['http', 'local', 'none'];
 const STAGES = ['not_started', 'active'];
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -269,6 +273,9 @@ export function validateRegistry(data) {
     if (p.stage !== undefined && !STAGES.includes(p.stage)) {
       errors.push(`${at}.stage must be one of ${STAGES.join(', ')}`);
     }
+    if (p.brand !== undefined && !BRANDS.includes(p.brand)) {
+      errors.push(`${at}.brand must be one of ${BRANDS.join(', ')}`);
+    }
     // A not-started project that lives inside another one says so, by slug,
     // so the page can link there instead of showing four empty rows.
     if (p.parent !== undefined) {
@@ -444,4 +451,231 @@ export function localServices(registry) {
     }
   }
   return out;
+}
+
+/* ------------------------------------------------------------------ *
+ * The overlay: two layers, one identity key.
+ *
+ * projects.json is the committed DEFAULTS layer. D1 holds rows the owner
+ * made: a complete entry he created (origin 'db'), or a sparse patch over a
+ * committed entry he edited (origin 'override'). What the app sees is the
+ * merge of the two, computed per request.
+ *
+ * The load-bearing property, asserted by a test and by scripts/validate.mjs:
+ *   mergeRegistry(file, []).registry  deep-equals  file
+ * With no rows, nothing about HQ changes. That is what makes this safe to
+ * ship two days before a client push, and what makes `DELETE FROM projects`
+ * a complete rollback with no code change.
+ * ------------------------------------------------------------------ */
+
+// Keys a user may never write, whichever origin. `local` is argv the Mac
+// bridge executes; `status.extra`, `status.method` and `status.expect` steer
+// what the Worker fetches and how it reads the answer. All four stay
+// file-only, so the dangerous dimensions of a registry entry remain behind
+// the gated deploy even though the rest no longer is.
+export const UNWRITABLE_KEYS = Object.freeze(['local']);
+export const UNWRITABLE_STATUS_FIELDS = Object.freeze(['extra', 'method', 'expect']);
+
+// A slug that would collide with a route, an install path or the shell.
+export const RESERVED_SLUGS = Object.freeze([
+  'new', 'api', 'p', 'assets', 'login', 'logout', 'admin', 'finance',
+  'projects', 'missions', 'leads', 'install', 'cdn-cgi', 'favicon',
+]);
+
+const isPlainObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** One level of key-wise merge, used for `links` and `status`. */
+function mergeShallow(base, patch) {
+  const out = { ...(base ?? {}) };
+  for (const [key, value] of Object.entries(patch ?? {})) {
+    if (value === null) { delete out[key]; continue; }
+    out[key] = isPlainObject(value) && isPlainObject(out[key]) ? { ...out[key], ...value } : value;
+  }
+  return out;
+}
+
+/** The file's word is final on everything a user may not write. */
+function restoreFileOnly(entry, fileEntry) {
+  for (const key of UNWRITABLE_KEYS) {
+    if (fileEntry && key in fileEntry) entry[key] = fileEntry[key];
+    else delete entry[key];
+  }
+  if (isPlainObject(entry.status)) {
+    for (const field of UNWRITABLE_STATUS_FIELDS) {
+      const fromFile = isPlainObject(fileEntry?.status) ? fileEntry.status[field] : undefined;
+      if (fromFile === undefined) delete entry.status[field];
+      else entry.status[field] = fromFile;
+    }
+  }
+  return entry;
+}
+
+/**
+ * The effective registry: the committed file, with the owner's rows merged
+ * over it. Pure — no DOM, no D1, no clock — so it tests under plain Node.
+ *
+ * A row that cannot be used is SKIPPED AND COUNTED, never fatal: a project
+ * the owner cannot see is a bug he can be told about, but a registry that
+ * refuses to load is a dashboard that will not open.
+ *
+ * @returns {{ registry: object[], skipped: {slug: string, why: string}[] }}
+ */
+export function mergeRegistry(file, rows) {
+  const base = Array.isArray(file) ? file : [];
+  const list = Array.isArray(rows) ? rows : [];
+  const skipped = [];
+
+  const overrides = new Map();
+  const created = [];
+  for (const row of list) {
+    if (!row || typeof row.slug !== 'string') { skipped.push({ slug: '?', why: 'no slug' }); continue; }
+    let entry;
+    try {
+      entry = typeof row.entry === 'string' ? JSON.parse(row.entry) : row.entry;
+    } catch {
+      skipped.push({ slug: row.slug, why: 'its saved JSON could not be read' });
+      continue;
+    }
+    if (!isPlainObject(entry)) { skipped.push({ slug: row.slug, why: 'its saved entry is not an object' }); continue; }
+    if (row.origin === 'override') overrides.set(row.slug, { row, entry });
+    else if (row.origin === 'db') created.push({ row, entry });
+    else skipped.push({ slug: row.slug, why: `unknown origin "${row.origin}"` });
+  }
+
+  const registry = base.map((fileEntry) => {
+    const found = overrides.get(fileEntry.slug);
+    if (!found) return { ...fileEntry, origin: 'file' };
+    const { row, entry } = found;
+    const merged = { ...fileEntry };
+    for (const [key, value] of Object.entries(entry)) {
+      if (key === 'slug') continue;
+      if (key === 'links' || key === 'status') merged[key] = mergeShallow(fileEntry[key], value);
+      else if (value === null) delete merged[key];
+      else merged[key] = value;
+    }
+    restoreFileOnly(merged, fileEntry);
+    merged.origin = 'override';
+    if (row.archived_at) merged.archived = true;
+    if (row.brand && merged.brand === undefined) merged.brand = row.brand;
+    return merged;
+  });
+
+  // An override whose committed entry has since been renamed or removed has
+  // nothing to sit on. Report it rather than resurrecting a half-entry.
+  const fileSlugs = new Set(base.map((p) => p.slug));
+  for (const [slug] of overrides) {
+    if (!fileSlugs.has(slug)) skipped.push({ slug, why: 'it edits a project that is no longer in the repository' });
+  }
+
+  created
+    .filter(({ row }) => {
+      if (!fileSlugs.has(row.slug)) return true;
+      skipped.push({ slug: row.slug, why: 'a project with this slug is already in the repository' });
+      return false;
+    })
+    .sort((a, b) => (a.row.position ?? 0) - (b.row.position ?? 0)
+      || String(a.row.created_at ?? '').localeCompare(String(b.row.created_at ?? '')))
+    .forEach(({ row, entry }) => {
+      const made = { ...entry, slug: row.slug, origin: 'db' };
+      restoreFileOnly(made, null);
+      if (row.archived_at) made.archived = true;
+      if (row.brand && made.brand === undefined) made.brand = row.brand;
+      registry.push(made);
+    });
+
+  return { registry, skipped };
+}
+
+/** Everything still being worked on. Archiving takes a project off the
+ *  boards and out of the probe list; it never touches its money. */
+export function liveOnly(registry) {
+  return (registry ?? []).filter((p) => !p.archived);
+}
+
+/**
+ * Validate ONE candidate entry against the registry it would join, using the
+ * same `validateRegistry` the committed file is held to. One rulebook: there
+ * is no second, laxer set of rules for things made in the interface.
+ *
+ * Errors are returned already stripped of their `projects[n].` prefix, so a
+ * pop-up can show them as they are.
+ */
+export function validateEntry(candidate, others) {
+  const rest = (others ?? []).filter((p) => p && p.slug !== candidate?.slug);
+  const index = rest.length;
+  const all = validateRegistry([...rest, candidate]);
+  const mine = `projects[${index}].`;
+  const out = [];
+  for (const error of all) {
+    if (error.startsWith(mine)) out.push(error.slice(mine.length));
+    else if (error.startsWith(`projects[${index}] `)) out.push(error.slice(`projects[${index}] `.length));
+    else if (error.includes(`"${candidate?.slug}"`)) out.push(error.replace(/^projects\[\d+]\./, ''));
+  }
+  return out;
+}
+
+/* ---- where a probe may point ----------------------------------------- *
+ * This is the first time a URL the owner typed reaches `fetch`. The probe
+ * was already forbidden from writing (GET/HEAD only, never an /api/ path);
+ * now it must also be forbidden from reaching somewhere only this machine
+ * can see. That matters more locally than at the edge: `wrangler dev` binds
+ * the live database and sits on the same network as everything else here.
+ * Deny by default: anything not plainly a public https host is refused.
+ * ---------------------------------------------------------------------- */
+const PRIVATE_HOST = /^(localhost|.*\.localhost|.*\.local|.*\.internal|.*\.home\.arpa)$/i;
+
+function isPrivateAddress(host) {
+  if (/^\[?::1]?$/.test(host) || host === '0.0.0.0') return true;
+  // Any IPv6 literal: link-local, unique-local and mapped forms are too easy
+  // to spell around, so no IPv6 literal is allowed at all.
+  if (host.includes(':')) return true;
+  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!v4) return false;
+  const [a, b] = v4.slice(1).map(Number);
+  if ([a, b].some((n) => n > 255)) return true;
+  if (a === 10 || a === 127 || a === 0) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 169 && b === 254) return true;   // cloud metadata
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+/**
+ * Does this address resolve to somewhere only this machine or this network
+ * can see? Narrower than `safeProbeTarget` on purpose: this one is applied to
+ * where a probe LANDS after redirects, where an http hop or a path that looks
+ * like an API is not by itself a reason to call a site down.
+ */
+export function isPrivateTarget(url) {
+  let parsed;
+  try { parsed = new URL(url); } catch { return false; }
+  const host = parsed.hostname;
+  return Boolean(host) && (PRIVATE_HOST.test(host) || isPrivateAddress(host));
+}
+
+/** @returns {string|null} why it is refused, or null when it is allowed. */
+export function safeProbeTarget(url) {
+  if (typeof url !== 'string' || !url.trim()) return 'a web address is required';
+  let parsed;
+  try { parsed = new URL(url); } catch { return 'that is not a web address'; }
+  if (parsed.protocol !== 'https:') return 'the address must start with https://';
+  const host = parsed.hostname;
+  if (!host) return 'that address has no host';
+  if (PRIVATE_HOST.test(host)) return 'that address points at this machine, not at the internet';
+  if (isPrivateAddress(host)) return 'that address points inside a private network';
+  if (!host.includes('.')) return 'that host has no domain';
+  if (touchesApi(url)) return 'a checked address must not be an /api/ path';
+  return null;
+}
+
+/** A name becomes a slug the same way everywhere: here. */
+export function slugFrom(name) {
+  return String(name ?? '')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/g, '');
 }

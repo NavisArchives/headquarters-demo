@@ -183,3 +183,45 @@ describe('worker', () => {
     });
   });
 });
+
+/* The registry became two layers on 2026-09-22, and the routing had to be
+   rewritten for it. These guard the three things that rewrite could break
+   and that nothing else would notice: a route hidden behind the wrong path
+   guard, a project page 404ing for a project made in HQ, and the whole
+   dashboard failing when D1 is absent rather than degrading to the file. */
+describe('routing after the registry gained a second layer', () => {
+  it('still answers /api/overview, which lives in the projects handler', async () => {
+    const response = await worker.fetch(get('/api/overview'), makeEnv(), ctx);
+    // 200 with a DB, 500 without one — never 404, which would mean the home
+    // screen's first paint had been routed into nothing.
+    expect(response.status).not.toBe(404);
+  });
+
+  it('serves /api/projects from the committed file when there is no database', async () => {
+    const response = await worker.fetch(get('/api/projects'), makeEnv(), ctx);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.projects.length).toBeGreaterThan(0);
+    expect(body.degraded).toBe(true);
+  });
+
+  it('refuses a write while the project list cannot be read', async () => {
+    const request = new Request('https://hq.example.com/api/projects', {
+      method: 'POST',
+      headers: { 'Cf-Access-Jwt-Assertion': 'token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'X', kind: 'client', description: 'd' }),
+    });
+    const response = await worker.fetch(request, makeEnv(), ctx);
+    expect(response.status).toBe(503);
+  });
+
+  it('still 404s a project that is in neither layer', async () => {
+    const response = await worker.fetch(get('/p/not-a-project'), makeEnv(), ctx);
+    expect(response.status).toBe(404);
+  });
+
+  it('serves the shell for a project that is in the committed file', async () => {
+    const response = await worker.fetch(get('/p/recall'), makeEnv(), ctx);
+    expect(response.status).toBe(200);
+  });
+});

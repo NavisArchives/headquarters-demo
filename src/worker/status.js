@@ -1,3 +1,5 @@
+import { isPrivateTarget } from '../shared/registry.js';
+
 const DEFAULT_TIMEOUT_MS = 5000;
 
 /**
@@ -33,6 +35,14 @@ export async function probeHttp(url, {
     // andyssarchives admin says 401 when it is healthy, so a 200 there means
     // the password gate is gone — information worth surfacing as "down",
     // not a success to wave through.
+    // A probe now follows a URL the owner typed, and it follows redirects.
+    // The destination rules are checked at write time on the address as
+    // written; this is the other half — where it actually landed. A public
+    // host that redirects inward is the whole shape of the attack, so it is
+    // reported as down rather than quietly fetched again.
+    if (response.url && isPrivateTarget(response.url)) {
+      return { kind: 'down', code: response.status, detail: 'that address redirects into a private network' };
+    }
     const hasExpectation = Array.isArray(expect) && expect.length > 0;
     const answered = hasExpectation
       ? expect.includes(response.status)

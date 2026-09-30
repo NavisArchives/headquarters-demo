@@ -1,4 +1,4 @@
-import registry from '../../projects.json';
+import fileRegistry from '../../projects.json';
 import demoRegistry from '../../demo/registry.json';
 import { identityFrom, demoStatus } from '../shared/identity.js';
 import { createKeyCache } from '../shared/access-jwt.js';
@@ -12,10 +12,12 @@ import { handleReplies } from './api/replies.js';
 import { handleWorkspace } from './api/workspace.js';
 import { handleFinance } from './api/finance.js';
 import { handleProjects } from './api/projects.js';
+import { handleRegistry } from './api/registry.js';
+import { effectiveRegistry } from './registry-store.js';
+import { liveOnly } from '../shared/registry.js';
 import { handlePixel } from './px.js';
 
 const keyCache = createKeyCache();
-const SLUGS = new Set(registry.map((p) => p.slug));
 
 // Every top-level route the single-page app answers to. Each one gets the
 // same shell (index.html) — the app's own router takes it from there.
@@ -71,7 +73,16 @@ export default {
     // The throwaway used for portfolio screenshots serves a fictional
     // registry and a status nobody had to probe. Production never sets DEMO.
     const demo = env.DEMO === 'on';
-    const reg = demo ? demoRegistry : registry;
+
+    // The effective registry: the committed file with the owner's rows
+    // merged over it. Read at most once per request and never cached across
+    // requests, so a project created at 10:04 is visible at 10:04 — and
+    // `/assets/*`, which reaches the Worker because run_worker_first is on,
+    // never pays for the query at all.
+    let regPromise = null;
+    const getReg = () => (regPromise ??= demo
+      ? Promise.resolve({ registry: demoRegistry, skipped: [], degraded: false })
+      : effectiveRegistry(env, fileRegistry));
 
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
       const origin = request.headers.get('Origin');
@@ -81,10 +92,37 @@ export default {
     if (workspace) return workspace;
     // The registry goes in so finance can say which project an invoice is
     // for — the project page and the invoice are the same job in two places.
-    const finance = await handleFinance(request, env, url, reg);
-    if (finance) return finance;
-    const projects = await handleProjects(request, env, url, demo ? new Set(reg.map((p) => p.slug)) : SLUGS);
-    if (projects) return projects;
+    if (url.pathname.startsWith('/api/finance/')) {
+      // Finance gets the FULL list, archived included. A finished client's
+      // money page must keep opening, and every edit of its old invoices must
+      // keep passing the slug check; only the boards hide an archived project.
+      const finance = await handleFinance(request, env, url, (await getReg()).registry);
+      if (finance) return finance;
+    }
+
+    // `/api/overview` lives in handleProjects too — the home screen's whole
+    // first paint comes from it — so the guard has to admit both paths.
+    if (url.pathname.startsWith('/api/projects') || url.pathname === '/api/overview') {
+      const { registry, file, degraded } = { ...(await getReg()), file: demo ? demoRegistry : fileRegistry };
+      // Making and changing a project. Mounted first so it claims the
+      // mutating verbs while /api/projects/<slug>/meta stays where it was.
+      const made = await handleRegistry(request, env, url, { registry, file, degraded, identity, ctx });
+      if (made) return made;
+      const projects = await handleProjects(request, env, url, new Set(registry.map((p) => p.slug)));
+      if (projects) return projects;
+
+      // The shape here is unchanged — app.js and lib.js merge() keep working
+      // untouched — except that a project can now carry `origin` and
+      // `archived`, which the screens use to say where it came from.
+      if (url.pathname === '/api/projects' && request.method === 'GET') {
+        return json({
+          email: identity.email ?? null,
+          projects: registry,
+          identity: identityFrom(env),
+          ...(degraded ? { degraded: true } : {}),
+        });
+      }
+    }
 
     const missions = await handleMissions(request, env, url);
     if (missions) return missions;
@@ -106,20 +144,21 @@ export default {
     // Starting and stopping the dev servers on the Mac, through the same
     // bridge. The registry goes in because an unknown slug/service pair is
     // refused here, before anything is forwarded.
-    const services = await handleServices(request, env, url, reg, { ctx });
+    // `local` is file-only, so this sees exactly the services it always did.
+    const services = await handleServices(request, env, url, (await getReg()).registry, { ctx });
     if (services) return services;
 
     if (url.pathname === '/api/status') {
-      return json(demo ? demoStatus(reg) : await getStatus(reg, env, ctx));
-    }
-
-    if (url.pathname === '/api/projects') {
-      return json({ email: identity.email ?? null, projects: reg, identity: identityFrom(env) });
+      const { registry } = await getReg();
+      // An archived project is off the boards, so it is never probed either.
+      return json(demo ? demoStatus(registry) : await getStatus(liveOnly(registry), env, ctx));
     }
 
     if (url.pathname.startsWith('/p/')) {
       const slug = url.pathname.slice(3);
-      if (!(demo ? new Set(reg.map((p) => p.slug)) : SLUGS).has(slug)) return text('No such project', 404);
+      // An archived project stays reachable at its own URL. That is what
+      // makes archiving safe rather than a soft delete with extra steps.
+      if (!new Set((await getReg()).registry.map((p) => p.slug)).has(slug)) return text('No such project', 404);
       return env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
     }
 
