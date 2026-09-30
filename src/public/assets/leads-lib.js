@@ -521,15 +521,22 @@ export function applyGreetingName(body, name, lang = 'EN') {
  * address and the sender has to be switched by hand. Everything that calls
  * this has to say so.
  */
-export function gmailComposeUrl(email, subject, body) {
+/** The Gmail account every compose window opens in. Andy sends from one
+ *  Gmail with brand aliases (hello@realisstudio.com, contact@andyssarchives.com)
+ *  and switches the sender in the compose window. Naming the account with
+ *  `authuser` opens it however many Google accounts are signed in; `/u/0/`
+ *  opened whichever happened to be first. */
+export const GMAIL_ACCOUNT = 'owner@example.com';
+
+export function gmailComposeUrl(email, subject, body, account = GMAIL_ACCOUNT) {
   // `view=cm` is what actually opens the compose form. Without it Gmail
-  // ignores the rest and lands on the inbox, which is what "Open in Gmail"
-  // was doing: a tab opened, no message in it, and the lead marked sent.
+  // ignores the rest and lands on the inbox.
   const params = new URLSearchParams({ view: 'cm', fs: '1', tf: '1' });
+  if (account) params.set('authuser', account);
   if (email) params.set('to', email);
   if (subject) params.set('su', subject);
   if (body) params.set('body', body);
-  return `https://mail.google.com/mail/u/0/?${params.toString()}`;
+  return `https://mail.google.com/mail/?${params.toString()}`;
 }
 
 /** Google for this lead by name, with the town and the trade to disambiguate:

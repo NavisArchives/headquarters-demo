@@ -444,39 +444,12 @@ export function openLeadPopup(leads, startIndex, host) {
 
     const openGmail = el('button', 'btn primary', 'Open in Gmail');
     openGmail.type = 'button';
-    openGmail.addEventListener('click', async () => {
+    openGmail.addEventListener('click', () => {
       if (openGmail.disabled) return;
-      if (!gmail.connected) {
-        pasteIntoCompose();
-        // Gmail's compose window is open with the message in it; as far as
-        // this pipeline is concerned the lead has been worked. Without this
-        // the whole disconnected route left every lead sitting on `new`.
-        markSent().catch(() => {});
-        return;
-      }
-
-      // The tab has to be opened inside the click or the browser blocks it,
-      // so it opens blank and is pointed at the draft once the bridge answers.
-      const tab = window.open('about:blank', '_blank');
-      if (tab) {
-        tab.opener = null;
-        tab.document.title = 'Opening Gmail';
-        tab.document.body.textContent = 'Creating your draft in Gmail…';
-      }
-      openGmail.disabled = true;
-      try {
-        const result = await writeGmailDraft();
-        if (tab && !tab.closed && result?.url) tab.location.replace(result.url);
-        else if (result?.url) openTab(result.url);
-        toast(`Draft saved in ${result?.email || gmail.email || 'Gmail'} and opened — check it and press Send.${noAddressNote()}`);
-        render();
-      } catch (error) {
-        if (tab && !tab.closed) tab.close();
-        toast(`${errorText(error)} Copy the message and paste it into Gmail instead.`);
-      } finally {
-        openGmail.disabled = false;
-        paintActions();
-      }
+      // Always the plain compose window: address, subject and text already in
+      // it, in Andy's Gmail. No API, no stored login, nothing that can expire.
+      pasteIntoCompose();
+      markSent().catch(() => {});
     });
     actions.appendChild(openGmail);
 
@@ -496,7 +469,7 @@ export function openLeadPopup(leads, startIndex, host) {
         paintActions();
       }
     }, 'btn quiet');
-    actions.appendChild(draftOnly);
+    // Draft only needed the Gmail API bridge; Open in Gmail covers sending.
 
     // Look them up without leaving the lead: the registers are thin, and the
     // fastest way to know whether someone really has a site is to search.
@@ -532,14 +505,6 @@ export function openLeadPopup(leads, startIndex, host) {
       reload({ composeOnly: true });
     }, 'btn link'));
 
-    // Not connected but configured: one button offers the consent, once.
-    if (!gmail.connected && gmail.configured) {
-      actions.appendChild(smallButton('Connect Gmail', async () => {
-        const url = await authorizeUrl();
-        if (url) openTab(url);
-        else toast('Gmail could not hand over a consent link');
-      }, 'btn quiet'));
-    }
     wrap.appendChild(actions);
 
     /* ---- what the buttons can do right now ---- */
@@ -548,28 +513,10 @@ export function openLeadPopup(leads, startIndex, host) {
       // keystroke is still on its way to the draft endpoint.
       const saving = saveDraft.pending() || !htmlFresh;
 
-      if (gmail.connected) {
-        // Connected: the draft is written through the bridge and opened in
-        // the full Gmail workspace. No address is not a blocker — the draft
-        // is still created, and the note says to add one there.
-        openGmail.disabled = saving;
-        openGmail.title = saving
-          ? 'Saving your draft…'
-          : `Writes the finished email into ${gmail.email || 'Gmail'} and opens it there`;
-        draftOnly.textContent = 'Draft only';
-        draftOnly.disabled = saving;
-        draftOnly.title = 'Creates the draft without opening Gmail';
-      } else {
-        openGmail.disabled = !lead.email || saving;
-        openGmail.title = !lead.email
-          ? 'This lead has no published email address'
-          : (saving ? 'Saving your draft…' : 'Copies the message and opens a Gmail compose window');
-        draftOnly.disabled = true;
-        draftOnly.textContent = 'Draft only';
-        draftOnly.title = gmail.configured
-          ? 'Connect Gmail once to create drafts from here'
-          : 'Needs HQ running on the Mac';
-      }
+      openGmail.disabled = !lead.email || saving;
+      openGmail.title = !lead.email
+        ? 'This lead has no published email address'
+        : (saving ? 'Saving your draft…' : 'Opens Gmail with the email already written');
 
       preview.disabled = !composed.designedHtml || saving;
       preview.title = saving ? 'Saving your draft…' : 'Open the designed email in a new tab';

@@ -570,9 +570,10 @@ describe('applyGreetingName', () => {
 describe('gmailComposeUrl', () => {
   it('opens the full-screen compose window with the message already in it', () => {
     const url = new URL(gmailComposeUrl('hello@acme.be', 'Subject line', 'Body text'));
-    // `/u/0/` picks the first signed-in account rather than whichever Gmail
-    // used last, which matters on a machine with four Google accounts on it.
-    expect(url.origin + url.pathname).toBe('https://mail.google.com/mail/u/0/');
+    // `authuser` names the account, so the window opens in Andy's Gmail
+    // however many Google accounts are signed in on the machine.
+    expect(url.origin + url.pathname).toBe('https://mail.google.com/mail/');
+    expect(url.searchParams.get('authuser')).toBe('owner@example.com');
     // `view=cm` is what opens the compose form at all. Without it Gmail
     // ignores the other parameters and shows the inbox, which is exactly what
     // "Open in Gmail" used to do: a tab, no message, lead marked sent.
