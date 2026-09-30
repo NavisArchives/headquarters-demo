@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import * as outreachModule from '../src/shared/outreach.js';
-import { langsFor, segmentFor, SEGMENT_LABEL, DEFAULT_PROFILE, compose } from '../src/shared/outreach.js';
+import { langsFor, segmentFor, SEGMENT_LABEL, DEFAULT_PROFILE, compose, hasSite } from '../src/shared/outreach.js';
 
 function row(overrides) {
   return Object.assign({
@@ -105,9 +105,6 @@ describe('DEFAULT_PROFILE', () => {
 });
 
 describe('compose', () => {
-  // A web-design lead is the segment whose default ("email") template actually
-  // uses {{hook}} — the UGC segments open softly with no hook at all, so this is
-  // the only segment where a language-specific hook can leak across languages.
   const webRow = row({
     business: 'Web design',
     category: 'Architecture practice',
@@ -116,25 +113,50 @@ describe('compose', () => {
     evidence: 'saw their open creator programme accepting applications'
   });
 
-  it('produces an NL body containing the NL hook, and never the EN hook', () => {
-    const nl = compose(webRow, { lang: 'NL', mode: 'email' });
-    const en = compose(webRow, { lang: 'EN', mode: 'email' });
-    expect(nl.body).toContain('Ik kwam jullie creator-programma tegen');
-    expect(nl.body).not.toContain('I came across your creator programme');
-    expect(en.body).toContain('I came across your creator programme');
-    expect(en.body).not.toContain('Ik kwam jullie creator-programma tegen');
+  // The `{{hook}}` machinery (hookFor) is private and only the older generated
+  // website templates ever carried the slot; Realis leads no longer do, and the
+  // UGC "soft" templates never did. So the guarantee that survives, and the one
+  // these two tests were really protecting, is that a lead's email is written
+  // in one language only: no sentence from another language leaks in, and the
+  // hook lines (which are sentences in their own language) never appear in a
+  // UGC email at all.
+  const ugcRow = row({
+    business: 'UGC',
+    category: 'Beauty Brand',
+    country: 'Belgium',
+    languages: ['NL', 'FR', 'EN'],
+    evidence: 'saw their open creator programme accepting applications'
+  });
+  const HOOKS = [
+    'I came across your creator programme',
+    'Ik kwam jullie creator-programma tegen',
+    'Je suis tombé sur votre programme créateurs'
+  ];
+
+  it('produces an NL UGC body in Dutch only, with no hook sentence from any language', () => {
+    const nl = compose(ugcRow, { lang: 'NL', mode: 'email' });
+    expect(nl.body).toContain('Ik wil me even kort voorstellen');
+    expect(nl.body).not.toContain('I’d like to briefly introduce myself');
+    expect(nl.body).not.toContain('Je me permets de me présenter');
+    for (const h of HOOKS) expect(nl.body).not.toContain(h);
   });
 
-  it('produces an FR body containing the FR hook, and never the EN or NL hook', () => {
-    const fr = compose(webRow, { lang: 'FR', mode: 'email' });
-    expect(fr.body).toContain('Je suis tombé sur votre programme créateurs');
-    expect(fr.body).not.toContain('I came across your creator programme');
-    expect(fr.body).not.toContain('Ik kwam jullie creator-programma tegen');
+  it('produces an FR UGC body in French only, with no hook sentence from any language', () => {
+    const fr = compose(ugcRow, { lang: 'FR', mode: 'email' });
+    expect(fr.body).toContain('Je me permets de me présenter');
+    expect(fr.body).not.toContain('I’d like to briefly introduce myself');
+    expect(fr.body).not.toContain('Ik wil me even kort voorstellen');
+    for (const h of HOOKS) expect(fr.body).not.toContain(h);
+  });
+
+  it('ignores a supplied hook for a Realis lead, because the templates have no slot for it', () => {
+    const out = compose(webRow, { lang: 'EN', mode: 'email', hook: 'A line that must not appear.' });
+    expect(out.body).not.toContain('A line that must not appear.');
   });
 
   it('produces subject and body in the requested language', () => {
     const nl = compose(webRow, { lang: 'NL', mode: 'email' });
-    expect(nl.subject).toContain('Jullie website');
+    expect(nl.subject).toContain('Uw website');
     const fr = compose(webRow, { lang: 'FR', mode: 'email' });
     expect(fr.subject).toContain('Votre site');
   });
@@ -181,10 +203,20 @@ describe('compose', () => {
     expect(result.toName).toBe(webRow.name);
   });
 
-  it('accepts a partial profile and fills the rest from DEFAULT_PROFILE', () => {
-    const result = compose(webRow, { lang: 'EN', mode: 'email', profile: { name: 'Someone Else' } });
+  it('accepts a partial profile and fills the rest from DEFAULT_PROFILE (UGC, where the profile signs the mail)', () => {
+    const ugcLead = row({ business: 'UGC', category: 'Beauty Brand', languages: ['EN'] });
+    const result = compose(ugcLead, { lang: 'EN', mode: 'email', profile: { name: 'Someone Else' } });
     expect(result.body).toContain(DEFAULT_PROFILE.phone);
-    expect(result.body).toContain('Someone Else');
+    // The UGC sign-off uses the first name only.
+    expect(result.body.endsWith('Someone\nandyssarchives\n' + DEFAULT_PROFILE.phone + '\nNL \u00b7 FR \u00b7 EN')).toBe(true);
+    expect(result.body).not.toContain('Andy\nandyssarchives');
+  });
+
+  it('never lets the profile reach a Realis body: it carries the studio, not the person\'s name', () => {
+    const result = compose(webRow, { lang: 'EN', mode: 'email', profile: { name: 'Someone Else', phone: '+99 999' } });
+    expect(result.body).not.toContain('Someone Else');
+    expect(result.body).not.toContain('+99 999');
+    expect(result.body).toContain('+32 400 00 00 00');
   });
 
   it('defaults to the first language langsFor would pick when none is given', () => {
@@ -247,23 +279,59 @@ describe('two brands, never mixed', () => {
     expect(p.phone).toBe('+32 1');
   });
 
+  const PERSONAL = /andyssarchives|contact@andyssarchives\.com|@fieldnote.studio|fieldnote.studio|creator|travel|voyag|gereisd|reis(?:de|d)?\b|UGC|Huizenga/i;
+  const PHONE = '+32 400 00 00 00';
+  const CITY = { EN: 'Brussels', FR: 'Bruxelles', NL: 'Brussel' };
+
   for (const lang of ['EN', 'FR', 'NL']) {
     for (const mode of ['email', 'dm', 'followup']) {
       it(`Realis ${mode} in ${lang} carries the studio and nothing personal`, () => {
         const out = compose(web, { lang, mode });
         const text = `${out.subject}\n${out.body}`;
         expect(text).toContain('Realis Studio');
-        expect(text).not.toMatch(/andyssarchives|Belgium|Belgique|België|travel|voyag|reis|UGC/i);
-        if (mode !== 'dm') expect(out.body).toContain('hello@realisstudio.com');
-        expect(text).not.toContain('Huizenga');
+        expect(text).not.toMatch(PERSONAL);
+        if (mode === 'email' || mode === 'followup') {
+          // Andy's own voice for both the first email and the nudge: hardcoded
+          // studio, city sign-off and phone. The studio address is deliberately
+          // absent; the mail is sent from it.
+          expect(out.body.endsWith(`Andy\nRealis Studio\n${CITY[lang]}`)).toBe(true);
+          expect(out.body).toContain(PHONE);
+          expect(out.body).not.toContain('hello@realisstudio.com');
+        }
+        expect(text).not.toMatch(/Belgium|Belgique|Belgi\u00eb/);
+      });
+    }
+  }
+
+  // The templates now hardcode the brand, so the guarantee is stronger than
+  // "the profile is overridden": whatever profile, list or evidence a lead
+  // carries, and whichever variant it gets, the personal brand cannot appear.
+  for (const lang of ['EN', 'FR', 'NL']) {
+    for (const variant of ['no site', 'has site']) {
+      it(`Realis ${variant} email in ${lang} never carries the personal brand, whatever the profile`, () => {
+        const lead = row({
+          business: 'Plastic surgeons', name: 'Dr X', country: 'Belgium', languages: [lang],
+          category: variant === 'no site' ? 'No site' : 'Clinics',
+          evidence: 'saw their open creator programme accepting applications',
+        });
+        const profile = { name: 'Andy', studio: 'andyssarchives', email: 'contact@andyssarchives.com',
+          portfolio: 'https://andyssarchives.com', social: '@fieldnote.studio', phone: PHONE };
+        for (const p of [undefined, profile, DEFAULT_PROFILE]) {
+          const out = compose(lead, { lang, mode: 'email', profile: p });
+          const text = `${out.subject}\n${out.body}`;
+          expect(text).not.toMatch(PERSONAL);
+          expect(text).toContain('Realis Studio');
+          expect(text).toContain(PHONE);
+          expect(out.body.endsWith(`Andy\nRealis Studio\n${CITY[lang]}`)).toBe(true);
+        }
       });
     }
   }
 
   it('Realis email says what the studio is for', () => {
     const en = compose(web, { lang: 'EN' }).body;
-    expect(en).toMatch(/architects and plastic surgeons/);
-    expect(en).toMatch(/websites and social media/);
+    expect(en).toMatch(/multilingual websites for doctors, surgeons, and clinics/);
+    expect(en).not.toMatch(/architects and plastic surgeons/);
   });
 
   it('UGC email stays andyssarchives, signed with the contact@ address', () => {
@@ -271,5 +339,133 @@ describe('two brands, never mixed', () => {
     expect(out.body).toContain('andyssarchives');
     expect(out.body).toContain('https://andyssarchives.com');
     expect(out.body).not.toContain('Realis');
+  });
+});
+
+/* 238 of the 326 plastic surgeons on the list have no website at all — the
+   register entry is the only thing online. Until this suite existed, every
+   one of them was told "I came across your website". */
+describe('a website prospect who has no website', () => {
+  const noSite = (overrides) => row(Object.assign({
+    business: 'Plastic surgeons',
+    name: 'Dr A',
+    category: 'No site',
+    city: 'LA LOUVIERE',
+    country: 'Belgium',
+    languages: ['FR'],
+    extra: { Need: 'no website' },
+  }, overrides));
+
+  it('knows the difference between having a site and not', () => {
+    expect(hasSite(noSite())).toBe(false);
+    expect(hasSite(noSite({ category: 'Clinics', extra: { Need: 'no website' } }))).toBe(false);
+    expect(hasSite(noSite({ category: 'Clinics', extra: { Need: 'dated site' } }))).toBe(true);
+    expect(hasSite(row({ business: 'Web design', category: 'Professional', extra: {} }))).toBe(true);
+  });
+
+  for (const lang of ['EN', 'FR', 'NL']) {
+    it(`never claims to have seen their site, in ${lang}`, () => {
+      const out = compose(noSite({ languages: [lang === 'EN' ? 'EN' : lang] }), { lang });
+      const text = `${out.subject}\n${out.body}`;
+      expect(text).not.toMatch(/came across your website|tomb\u00e9 sur votre site|kwam uw website tegen|kwam jullie website tegen/i);
+      expect(text).not.toMatch(/rebuilt|reconstruite|opnieuw opgebouwd/i);
+      expect(text).toContain('Realis Studio');
+      expect(text).not.toMatch(/andyssarchives|Belgium|Belgique|Belgi\u00eb|travel|voyag|UGC/i);
+    });
+  }
+
+  it('never prints the register\'s capitals for the town', () => {
+    // The template no longer mentions the town at all; what matters is that
+    // the register's upper-case spelling can never reach the recipient.
+    for (const lang of ['FR', 'EN', 'NL']) {
+      const out = compose(noSite({ languages: [lang] }), { lang });
+      expect(`${out.subject}\n${out.body}`).not.toContain('LA LOUVIERE');
+    }
+  });
+
+  it('says nothing about a town when the register gave none', () => {
+    const body = compose(noSite({ city: '' }), { lang: 'FR' }).body;
+    expect(body).not.toMatch(/Quelqu'un \u00e0\s/);
+    expect(body).not.toContain('{{town}}');
+    expect(body).toContain('Realis Studio');
+  });
+
+  it('offers a first site rather than a redesign', () => {
+    expect(compose(noSite(), { lang: 'EN' }).subject).toMatch(/first website/i);
+    expect(compose(noSite({ languages: ['NL'] }), { lang: 'NL' }).subject).toMatch(/eerste website/i);
+    expect(compose(noSite(), { lang: 'FR' }).subject).toMatch(/premier site/i);
+  });
+
+  it('quotes the real subject in a follow-up, never the person\u2019s name', () => {
+    const first = compose(noSite(), { lang: 'FR' });
+    const nudge = compose(noSite(), { lang: 'FR', mode: 'followup' });
+    expect(nudge.subject).toBe(`Re: ${first.subject}`);
+    expect(nudge.subject).not.toContain('Dr A');
+  });
+
+  it('a prospect who does have a site keeps the rebuild pitch', () => {
+    const dated = noSite({ category: 'Clinics', extra: { Need: 'dated site' }, languages: ['NL'] });
+    expect(compose(dated, { lang: 'NL' }).body).toMatch(/kwam uw website tegen/);
+    expect(compose(dated, { lang: 'NL' }).body).toMatch(/vernieuwen/);
+  });
+});
+
+/* Andy's own Realis templates (30 September 2026): two variants x three
+   languages, sent verbatim. */
+describe('Realis templates: subject, opening and sign-off per language and variant', () => {
+  const LEAD = { business: 'Plastic surgeons', name: 'Dr Y', country: 'Belgium' };
+  const noSiteLead = (lang) => row({ ...LEAD, languages: [lang], category: 'No site' });
+  const hasSiteLead = (lang) => row({ ...LEAD, languages: [lang], category: 'Clinics' });
+
+  const SUBJECT = {
+    FR: { no: 'Un premier site pour votre cabinet', has: 'Votre site \u2014 une remarque d\u2019un studio bruxellois' },
+    NL: { no: 'Een eerste website voor uw praktijk', has: 'Uw website \u2014 een opmerking van een Brussels studio' },
+    EN: { no: 'A first website for your practice', has: 'Your website \u2014 a note from a Brussels studio' },
+  };
+  const OPENING = {
+    FR: { no: /ne semblez pas encore avoir de site/, has: /apr\u00e8s avoir d\u00e9couvert votre site internet/ },
+    NL: { no: /geen duidelijke website lijkt te zijn/, has: /Ik kwam uw website tegen/ },
+    EN: { no: /there does not seem to be a dedicated website/, has: /I came across your website/ },
+  };
+  const SIGNOFF = {
+    FR: 'Bien \u00e0 vous,\nAndy\nRealis Studio\nBruxelles',
+    NL: 'Met vriendelijke groet,\nAndy\nRealis Studio\nBrussel',
+    EN: 'Kind regards,\nAndy\nRealis Studio\nBrussels',
+  };
+
+  for (const lang of ['FR', 'NL', 'EN']) {
+    for (const variant of ['no', 'has']) {
+      const lead = variant === 'no' ? noSiteLead(lang) : hasSiteLead(lang);
+
+      it(`${lang} / ${variant === 'no' ? 'no website' : 'has website'}: subject and opening`, () => {
+        const out = compose(lead, { lang, mode: 'email' });
+        expect(out.subject).toBe(SUBJECT[lang][variant]);
+        expect(out.body).toMatch(OPENING[lang][variant]);
+        // and never the other variant's opening
+        const other = variant === 'no' ? 'has' : 'no';
+        expect(out.body).not.toMatch(OPENING[lang][other]);
+      });
+
+      it(`${lang} / ${variant === 'no' ? 'no website' : 'has website'}: ends with the sign-off, carries the example and phone, no stray tokens`, () => {
+        const out = compose(lead, { lang, mode: 'email' });
+        expect(out.body.endsWith(SIGNOFF[lang])).toBe(true);
+        expect(out.body).toContain('https://www.docteuraubin.example');
+        expect(out.body).toContain('+32 400 00 00 00');
+        expect(out.body).toContain('Realis Studio');
+        expect(`${out.subject}\n${out.body}`).not.toContain('{{');
+        expect(out.body).not.toMatch(/\[[^\]]{10,}\]/);
+      });
+    }
+  }
+
+  it('picks the variant from the Need field as well as the category', () => {
+    const lead = row({ ...LEAD, languages: ['EN'], category: 'Clinics', extra: { Need: 'no website' } });
+    expect(compose(lead, { lang: 'EN' }).subject).toBe(SUBJECT.EN.no);
+  });
+
+  it('greets by the lead\'s name', () => {
+    expect(compose(hasSiteLead('EN'), { lang: 'EN' }).body.startsWith('Hi Dr Y,')).toBe(true);
+    expect(compose(hasSiteLead('FR'), { lang: 'FR' }).body.startsWith('Bonjour Dr Y,')).toBe(true);
+    expect(compose(hasSiteLead('NL'), { lang: 'NL' }).body.startsWith('Hallo Dr Y,')).toBe(true);
   });
 });

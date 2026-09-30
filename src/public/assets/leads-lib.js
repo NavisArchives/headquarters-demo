@@ -33,9 +33,29 @@ export const STAGE_STAMP_FIELD = Object.freeze({
 
 export const FOLLOW_UP_DAYS = 7;
 
-/** The five dropdown dimensions of the old toolbar, in order. */
+/** Days between sending and the next touch, written the moment a lead is
+ *  marked sent. Most replies to cold B2B arrive on the second or third
+ *  message, not the first, so a send that schedules nothing is a send that
+ *  ends the conversation. Four days is long enough not to nag and short
+ *  enough that the thread is still recent when it comes back up. */
+export const NEXT_TOUCH_DAYS = 4;
+
+/** `YYYY-MM-DD`, n days from the given day. Dates are handled as plain days
+ *  everywhere in the leads screen, never as instants. */
+export function dayPlus(days, from = new Date()) {
+  const date = new Date(from);
+  date.setDate(date.getDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** The dropdown dimensions of the toolbar, broad to narrow. Country came in
+ *  with the surgeon lists, which span four of them; Area stays because the
+ *  single-country lists group by province, canton or market instead. Options
+ *  are counted against the other selections, so choosing a country narrows the
+ *  Area list to that country's own regions. */
 export const DIMENSIONS = Object.freeze([
   { field: 'category', label: 'Category' },
+  { field: 'country', label: 'Country' },
   { field: 'area', label: 'Area' },
   { field: 'languages', label: 'Language', multi: true },
   { field: 'tier', label: 'Tier' },
@@ -59,6 +79,7 @@ export const SORTS = Object.freeze([
   { v: 'touched', label: 'Recently touched' },
   { v: 'name', label: 'Name' },
   { v: 'stage', label: 'Pipeline stage' },
+  { v: 'country', label: 'Country' },
   { v: 'area', label: 'Area' },
   { v: 'category', label: 'Category' },
 ]);
@@ -341,6 +362,8 @@ const COMPARATORS = {
   touched: (a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || b.score - a.score,
   stage: (a, b) => STAGE_BY[b.stage].idx - STAGE_BY[a.stage].idx || b.score - a.score,
   name: (a, b) => a.name.localeCompare(b.name),
+  country: (a, b) => (a.country || '').localeCompare(b.country || '')
+    || (a.area || '').localeCompare(b.area || '') || b.score - a.score,
   area: (a, b) => (a.area || '').localeCompare(b.area || '') || b.score - a.score,
   category: (a, b) => (a.category || '').localeCompare(b.category || '') || b.score - a.score,
 };
@@ -485,13 +508,44 @@ export function applyGreetingName(body, name, lang = 'EN') {
  * never empty even when the clipboard refuses; the designed HTML, when
  * there is one, is what the caller puts on the clipboard to paste over it.
  */
+/**
+ * A Gmail compose window with the message already in it.
+ *
+ * `fs=1&tf=cm` is the full-screen compose form, and it is what Gmail itself
+ * redirects `view=cm` to; using it directly saves the redirect. `/u/0/` picks
+ * the first signed-in account rather than whichever Gmail last used, which
+ * matters on a machine with four Google accounts signed in.
+ *
+ * What this CANNOT do is choose the send-as alias. Gmail ignores a `from`
+ * parameter, so the compose window always opens as the account's default
+ * address and the sender has to be switched by hand. Everything that calls
+ * this has to say so.
+ */
 export function gmailComposeUrl(email, subject, body) {
-  const params = new URLSearchParams({ view: 'cm' });
+  // `view=cm` is what actually opens the compose form. Without it Gmail
+  // ignores the rest and lands on the inbox, which is what "Open in Gmail"
+  // was doing: a tab opened, no message in it, and the lead marked sent.
+  const params = new URLSearchParams({ view: 'cm', fs: '1', tf: '1' });
   if (email) params.set('to', email);
   if (subject) params.set('su', subject);
   if (body) params.set('body', body);
-  return `https://mail.google.com/mail/?${params.toString()}`;
+  return `https://mail.google.com/mail/u/0/?${params.toString()}`;
 }
+
+/** Google for this lead by name, with the town and the trade to disambiguate:
+ *  the registers give initials and shared surnames, so a bare name search
+ *  lands on the wrong person often enough to be worth the extra words. */
+export function searchUrl(lead) {
+  const trade = String(lead?.business || '').toLowerCase().includes('surgeon')
+    ? 'plastic surgeon'
+    : '';
+  const words = [lead?.name, lead?.city, trade].filter(Boolean).join(' ');
+  return `https://www.google.com/search?q=${encodeURIComponent(words)}`;
+}
+
+/** Past roughly this length a browser or Gmail will truncate the URL, and a
+ *  half-delivered message is worse than one that asks to be pasted. */
+export const COMPOSE_URL_LIMIT = 7000;
 
 /* ---------------------------------------------------------------- *
  * Two rules the composer needs on screen before the worker answers:

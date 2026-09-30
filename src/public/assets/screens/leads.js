@@ -26,6 +26,7 @@ import { gmailStatus, fetchReplies, syncMailbox, forgetGmailStatus } from '../le
 import { openLeadPopup } from './leads-popup.js';
 import { fetchReviews, scanReplies } from '../replies-ui.js';
 import { loadProfile, openProfileEditor } from './leads-profile.js';
+import { openAddLead } from './add-lead.js';
 
 const TAB_KEY = 'hq.leads.business';
 const SORT_KEY = 'hq.leads.sort';
@@ -225,6 +226,20 @@ export async function renderLeads(ctx) {
   profileBtn.title = 'Name, portfolio, TikTok, phone — used in every draft';
   profileBtn.addEventListener('click', () => openProfile());
   actions.appendChild(profileBtn);
+
+  // Somebody found on a clinic page belongs in the pipeline before they are
+  // forgotten. Until now the only way in was a whole dataset import, and the
+  // empty state told you to run curl.
+  const addBtn = el('button', 'chip-btn', '+ Add lead');
+  addBtn.type = 'button';
+  addBtn.title = 'Put one person on a list by hand';
+  addBtn.addEventListener('click', () => openAddLead(datasetMeta, (lead) => {
+    // The screen builds its whole list once, so the honest refresh is to
+    // render the route again rather than patch a row into place.
+    toast(`${lead.name} is on the list`);
+    ctx.navigate('/leads');
+  }));
+  actions.appendChild(addBtn);
 
   const exportBtn = el('button', 'chip-btn', 'Export CSV');
   exportBtn.type = 'button';
@@ -552,7 +567,9 @@ export async function renderLeads(ctx) {
     row.appendChild(who);
 
     row.appendChild(el('td', null, lead.category));
-    row.appendChild(el('td', 'c-dim', lead.area));
+    const where = el('td', 'c-dim', lead.country || '');
+    if (lead.area && lead.area !== lead.country) where.appendChild(el('small', null, lead.area));
+    row.appendChild(where);
     row.appendChild(contactCell(lead));
 
     const fitCell = el('td');
@@ -618,7 +635,7 @@ export async function renderLeads(ctx) {
     const table = el('table');
     const thead = el('thead');
     const headRow = el('tr');
-    for (const column of ['', 'Status', 'Lead', 'Category', 'Area', 'Contact', 'Fit', 'Touched']) {
+    for (const column of ['', 'Status', 'Lead', 'Category', 'Country', 'Contact', 'Fit', 'Touched']) {
       headRow.appendChild(el('th', null, column));
     }
     thead.appendChild(headRow);

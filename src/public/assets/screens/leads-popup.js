@@ -20,7 +20,8 @@ import { reviewCard, ensureRepliesCss } from '../replies-ui.js';
 import {
   STAGES, STAGE_BY, MODES, SEGMENT_LABEL, VERIFIED, CONTACT_LABEL,
   normalizeLead, langsFor, segmentFor, stageStamp, relTime, formatDay, dueReason,
-  openInfo, tierClass, applyGreetingName, gmailComposeUrl, contactHref, isUrl, shortUrl, isWebLead } from '../leads-lib.js';
+  openInfo, tierClass, applyGreetingName, gmailComposeUrl, searchUrl, COMPOSE_URL_LIMIT, contactHref, isUrl, shortUrl, isWebLead,
+  NEXT_TOUCH_DAYS, dayPlus } from '../leads-lib.js';
 
 const DRAFT_DEBOUNCE_MS = 600;
 const NOTES_DEBOUNCE_MS = 400;
@@ -101,7 +102,7 @@ export function openLeadPopup(leads, startIndex, host) {
 
   // `toName` is the greeting name as typed, kept here so a re-render (a
   // stage change, a star) never throws away what is in the TO field.
-  const ui = { mode: 'email', lang: null, toName: null, tab: 'overview' };
+  const ui = { mode: 'email', lang: null, toName: null, tab: 'overview', hook: '' };
 
   /* ---------------- the wire ---------------- */
 
@@ -123,6 +124,10 @@ export function openLeadPopup(leads, startIndex, host) {
     const params = new URLSearchParams();
     if (lang) params.set('lang', lang);
     if (mode) params.set('mode', mode);
+    // The one sentence that is about this prospect and nobody else. It is
+    // kept in memory for the length of the pop-up: once the draft is saved
+    // the sentence is inside the text, which is where it belongs.
+    if (ui.hook) params.set('hook', ui.hook);
     return apiFetch(`/api/leads/${lead.uid}/compose?${params.toString()}`);
   }
 
@@ -267,6 +272,23 @@ export function openLeadPopup(leads, startIndex, host) {
       return wrap;
     }
 
+    // Why this one, in a sentence. The templates are built around this line
+    // and nothing ever filled it, so every website email went out identical
+    // but for the name. Typing here rewrites the draft; leaving it empty
+    // falls back to the line built from their town.
+    const why = el('input', 'subjbox why-line');
+    why.type = 'text';
+    why.value = ui.hook || '';
+    why.placeholder = 'Why them, in one sentence — leave empty for the default';
+    why.setAttribute('aria-label', 'Why this prospect');
+    why.addEventListener('change', () => {
+      const next = why.value.trim();
+      if (next === (ui.hook || '')) return;
+      ui.hook = next;
+      reload({ composeOnly: true });
+    });
+    wrap.appendChild(why);
+
     const subject = el('input', 'subjbox');
     subject.type = 'text';
     subject.value = composed.subject || '';
@@ -348,11 +370,26 @@ export function openLeadPopup(leads, startIndex, host) {
       };
     }
 
+    /** The lead has gone out: move it to sent, and schedule the next touch
+     *  in the same breath. Scheduling here rather than leaving it to the
+     *  owner is the whole point — before this, not one lead of 540 carried a
+     *  follow-up date, so every first email was also the last. An existing
+     *  date is never overwritten. */
+    async function markSent() {
+      const patch = {};
+      if (lead.stage !== 'sent') patch.stage = 'sent';
+      if (!lead.followUp) patch.follow_up = dayPlus(NEXT_TOUCH_DAYS);
+      if (!Object.keys(patch).length) return lead;
+      const updated = await patchState(patch);
+      if (patch.follow_up) toast(`Sent \u00b7 next touch ${patch.follow_up}`);
+      return updated;
+    }
+
     /** Write the draft, then move the lead on. A draft sitting in Gmail is
      *  outreach that has left, which is where the old app moved it too. */
     async function writeGmailDraft() {
       const result = await createGmailDraft(draftPayload());
-      if (lead.stage !== 'sent') await patchState({ stage: 'sent' });
+      await markSent();
       return result;
     }
 
@@ -365,20 +402,43 @@ export function openLeadPopup(leads, startIndex, host) {
     /** With no Gmail connection: the message goes on the clipboard (the
      *  designed email as rich text where there is one) and Gmail's compose
      *  window opens already holding the plain text. The old app's route. */
+    /**
+     * Open Gmail with the message already written: recipient, subject and
+     * body all carried in the URL.
+     *
+     * The one thing the URL cannot carry is the sender. Gmail ignores a
+     * `from` parameter, so the window opens as the account's default address
+     * and the alias has to be switched by hand. Since sending a Realis email
+     * from the personal address is exactly the mistake that must not happen,
+     * the message names the address to pick rather than leaving it implied.
+     */
     function pasteIntoCompose() {
       const html = designed ? composed.designedHtml : '';
-      const copied = html ? copyRichHtml(html) : copyText(body.value, 'Email');
-      const win = openTab(gmailComposeUrl(lead.email, subject.value, body.value));
+      const url = gmailComposeUrl(lead.email, subject.value, body.value);
+      // Past the URL limit the body would arrive truncated, which is worse
+      // than being asked to paste it, so that case falls back deliberately.
+      const tooLong = url.length > COMPOSE_URL_LIMIT;
+      const copied = html
+        ? copyRichHtml(html)
+        : (tooLong ? copyText(body.value, 'Email') : false);
+
+      const win = openTab(tooLong && !html
+        ? gmailComposeUrl(lead.email, subject.value, '')
+        : url);
       if (!win) {
         toast('Your browser blocked the Gmail window. Allow pop-ups for this page, then press Open in Gmail again.');
         return;
       }
+
+      const from = composed.from ? `Set From to ${composed.from}` : 'Check the From address';
       if (html) {
         toast(copied
-          ? `Opened with the plain text — press ${PASTE_KEYS} in Gmail to paste the designed version, then Send`
-          : 'Opened with the plain text. For the design, use Preview, select it all, copy, and paste over it.');
+          ? `Opened with the message ready. ${from}, press ${PASTE_KEYS} for the designed version, then Send.`
+          : `Opened with the plain text. ${from}. For the design, use Preview, select it all, copy, and paste over it.`);
+      } else if (tooLong) {
+        toast(`That message is too long for the link. ${from}, press ${PASTE_KEYS} to paste it, then Send.`);
       } else {
-        toast(`Opened in Gmail — press ${PASTE_KEYS} in the message, then Send`);
+        toast(`Opened in Gmail, ready to send. ${from}, then Send.`);
       }
     }
 
@@ -386,7 +446,14 @@ export function openLeadPopup(leads, startIndex, host) {
     openGmail.type = 'button';
     openGmail.addEventListener('click', async () => {
       if (openGmail.disabled) return;
-      if (!gmail.connected) { pasteIntoCompose(); return; }
+      if (!gmail.connected) {
+        pasteIntoCompose();
+        // Gmail's compose window is open with the message in it; as far as
+        // this pipeline is concerned the lead has been worked. Without this
+        // the whole disconnected route left every lead sitting on `new`.
+        markSent().catch(() => {});
+        return;
+      }
 
       // The tab has to be opened inside the click or the browser blocks it,
       // so it opens blank and is pointed at the draft once the bridge answers.
@@ -430,6 +497,10 @@ export function openLeadPopup(leads, startIndex, host) {
       }
     }, 'btn quiet');
     actions.appendChild(draftOnly);
+
+    // Look them up without leaving the lead: the registers are thin, and the
+    // fastest way to know whether someone really has a site is to search.
+    actions.appendChild(smallButton('Search', () => openTab(searchUrl(lead)), 'btn quiet'));
 
     const preview = smallButton('Preview', () => {
       if (!composed.designedHtml) { toast('Nothing to preview yet'); return; }
@@ -600,6 +671,17 @@ export function openLeadPopup(leads, startIndex, host) {
       .then(() => { toast(date.value ? `Follow-up set for ${date.value}` : 'Follow-up cleared'); render(); })));
     label.appendChild(date);
     follow.appendChild(label);
+
+    // Typing a date into a native picker for every lead is the kind of
+    // friction that quietly stops a follow-up ever being set. Three presets
+    // cover almost every case; the picker stays for the rest.
+    for (const [days, text] of [[3, '+3d'], [7, '+1w'], [14, '+2w']]) {
+      follow.appendChild(smallButton(text, () => {
+        const when = dayPlus(days);
+        return guard(() => patchState({ follow_up: when })
+          .then(() => { toast(`Follow-up set for ${when}`); render(); }));
+      }));
+    }
 
     if (lead.followUp) {
       follow.appendChild(smallButton('Clear', () => guard(() => patchState({ follow_up: null })

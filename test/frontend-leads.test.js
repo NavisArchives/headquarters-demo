@@ -8,6 +8,7 @@ import {
 import { STATE_STAGES } from '../src/worker/db.js';
 
 import {
+  COMPOSE_URL_LIMIT,
   STAGES, STAGE_BY, DIMENSIONS, CONTACT_LABEL, MODES, SEGMENT_LABEL, CSV_COLUMNS,
   normalizeLead, daysSince, relTime, formatDay, dayKey,
   isEmail, isUrl, shortUrl, tierClass, contactHref,
@@ -319,19 +320,23 @@ describe('search', () => {
   });
 });
 
+/** Dimensions are looked up by field, never by position: inserting one
+ *  (Country arrived with the surgeon lists) must not shift these tests. */
+const dim = (field) => DIMENSIONS.find((d) => d.field === field);
+
 describe('the dropdown dimensions', () => {
-  it('offers the five the old toolbar had', () => {
+  it('offers category, country, area, language, tier and contact', () => {
     expect(DIMENSIONS.map((d) => d.field))
-      .toEqual(['category', 'area', 'languages', 'tier', 'contactType']);
+      .toEqual(['category', 'country', 'area', 'languages', 'tier', 'contactType']);
   });
 
   it('reads a contact route through its label', () => {
-    expect(dimValues(lead(), DIMENSIONS[4])).toEqual([CONTACT_LABEL.email]);
-    expect(dimValues(lead({ contact_type: 'form' }), DIMENSIONS[4])).toEqual(['Form']);
+    expect(dimValues(lead(), dim('contactType'))).toEqual([CONTACT_LABEL.email]);
+    expect(dimValues(lead({ contact_type: 'form' }), dim('contactType'))).toEqual(['Form']);
   });
 
   it('spreads a multi-value dimension over each of its values', () => {
-    expect(dimValues(lead(), DIMENSIONS[2])).toEqual(['NL', 'EN']);
+    expect(dimValues(lead(), dim('languages'))).toEqual(['NL', 'EN']);
   });
 
   it('keeps a lead that matches any selected value of a dimension', () => {
@@ -340,7 +345,7 @@ describe('the dropdown dimensions', () => {
   });
 
   it('needs every dimension with a selection to match', () => {
-    expect(matchesDims(lead(), { category: ['Beauty'], area: ['Brussels'] })).toBe(false);
+    expect(matchesDims(lead(), { category: ['Beauty'], country: ['France'] })).toBe(false);
   });
 
   it('ignores the dimension whose own options are being counted', () => {
@@ -446,11 +451,11 @@ describe('roll-ups', () => {
 
 describe('dimOptions', () => {
   const leads = [
-    lead({ uid: 'a/a', category: 'Beauty', area: 'Flanders', tier: 'Hot' }),
-    lead({ uid: 'b/b', category: 'Beauty', area: 'Brussels', tier: 'Cool' }),
-    lead({ uid: 'c/c', category: 'Food', area: 'Flanders', tier: 'Warm' }),
+    lead({ uid: 'a/a', category: 'Beauty', country: 'Belgium', tier: 'Hot' }),
+    lead({ uid: 'b/b', category: 'Beauty', country: 'France', tier: 'Cool' }),
+    lead({ uid: 'c/c', category: 'Food', country: 'Belgium', tier: 'Warm' }),
   ];
-  const category = DIMENSIONS[0];
+  const category = dim('category');
 
   it('counts every option, commonest first', () => {
     expect(dimOptions(leads, category, { dims: {} })).toEqual([
@@ -459,7 +464,7 @@ describe('dimOptions', () => {
   });
 
   it('counts an option against the other filters, not its own', () => {
-    const options = dimOptions(leads, category, { dims: { area: ['Flanders'] } });
+    const options = dimOptions(leads, category, { dims: { country: ['Belgium'] } });
     expect(options).toEqual([{ value: 'Beauty', count: 1 }, { value: 'Food', count: 1 }]);
   });
 
@@ -469,7 +474,7 @@ describe('dimOptions', () => {
   });
 
   it('orders tiers hot, warm, cool rather than by count', () => {
-    expect(dimOptions(leads, DIMENSIONS[3], { dims: {} }).map((o) => o.value))
+    expect(dimOptions(leads, dim('tier'), { dims: {} }).map((o) => o.value))
       .toEqual(['Hot', 'Warm', 'Cool']);
   });
 });
@@ -516,13 +521,15 @@ describe('langsFor and segmentFor mirror the worker exactly', () => {
 });
 
 describe('signaturePreview mirrors the sign-off the worker writes', () => {
-  it('ends a real composed draft exactly', () => {
+  it('ends a real composed follow-up exactly', () => {
+    // Realis emails now carry Andy's fixed sign-off in every mode, so the
+    // generated block the Your details screen previews is only written for
+    // UGC leads. Test it where it is still used.
     const row = {
-      business: 'Web design', name: 'Studio X', category: 'Architecture',
-      country: 'Belgium', languages: ['NL'], openingLine: 'Your site is slow.',
+      business: 'UGC', name: 'Brand X', category: 'Beauty',
+      country: 'Belgium', languages: ['NL'],
     };
-    const { body } = compose(row, { lang: 'NL', mode: 'email', profile: DEFAULT_PROFILE });
-    // A website lead is signed as Realis Studio, whatever the saved profile says.
+    const { body } = compose(row, { lang: 'NL', mode: 'followup', profile: DEFAULT_PROFILE });
     expect(body.endsWith(signaturePreview(profileFor(row, DEFAULT_PROFILE)))).toBe(true);
   });
 
@@ -561,13 +568,24 @@ describe('applyGreetingName', () => {
 });
 
 describe('gmailComposeUrl', () => {
-  it('is the plain compose window, with no Gmail connection needed', () => {
+  it('opens the full-screen compose window with the message already in it', () => {
     const url = new URL(gmailComposeUrl('hello@acme.be', 'Subject line', 'Body text'));
-    expect(url.origin + url.pathname).toBe('https://mail.google.com/mail/');
+    // `/u/0/` picks the first signed-in account rather than whichever Gmail
+    // used last, which matters on a machine with four Google accounts on it.
+    expect(url.origin + url.pathname).toBe('https://mail.google.com/mail/u/0/');
+    // `view=cm` is what opens the compose form at all. Without it Gmail
+    // ignores the other parameters and shows the inbox, which is exactly what
+    // "Open in Gmail" used to do: a tab, no message, lead marked sent.
     expect(url.searchParams.get('view')).toBe('cm');
+    expect(url.searchParams.get('fs')).toBe('1');
     expect(url.searchParams.get('to')).toBe('hello@acme.be');
     expect(url.searchParams.get('su')).toBe('Subject line');
     expect(url.searchParams.get('body')).toBe('Body text');
+  });
+
+  it('carries a whole website email without coming near the URL limit', () => {
+    const body = 'x'.repeat(2000);
+    expect(gmailComposeUrl('a@b.be', 'Subject', body).length).toBeLessThan(COMPOSE_URL_LIMIT);
   });
 
   it('leaves out what it does not have', () => {

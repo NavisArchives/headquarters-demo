@@ -86,6 +86,30 @@ export function langsFor(row) {
   return out.length ? out : ["EN"];
 }
 
+/* A prospect with no website of their own is a different conversation from a
+   prospect with a dated one: you cannot say you came across their site, and
+   you are not offering a rebuild. The scrape already knows which is which —
+   `category` is "No site" and payload.extra.Need is "no website" for 238 of
+   the 326 surgeons — so the template asks rather than assuming. */
+export function hasSite(row) {
+  var need = row && row.extra && row.extra.Need;
+  if (typeof need === "string" && need.trim().toLowerCase() === "no website") return false;
+  var category = String((row && row.category) || "").trim().toLowerCase();
+  if (category === "no site") return false;
+  return true;
+}
+
+/* "LA LOUVIERE" is how the register writes it; nobody writes their own town
+   that way. Title-case it so a sentence built around it reads like a person
+   wrote it. */
+function townOf(row) {
+  var city = String((row && row.city) || "").trim();
+  if (!city) return "";
+  return city.toLowerCase().replace(/(^|[\s'\u2019-])([a-z\u00e0-\u00ff])/g, function (m, edge, ch) {
+    return edge + ch.toUpperCase();
+  });
+}
+
 export function segmentFor(row) {
   if (isWebLead(row)) return "webdesign";
   var c = (row.category || "").toLowerCase();
@@ -127,6 +151,13 @@ function hookFor(row, lang) {
      data.json carries it as openingLine: {nl: "...", fr: "..."}. */
   var own = row.openingLine && row.openingLine[String(lang).toLowerCase()];
   if (own) return own;
+  /* A website prospect with nothing online gets a line built from the town
+     the register gave, so it is true by construction. With no town there is
+     no sentence at all, rather than a sentence about nowhere. */
+  if (isWebLead(row) && !hasSite(row)) {
+    var l = WEB_NEW_HOOK[lang] ? lang : "EN";
+    return townOf(row) ? WEB_NEW_HOOK[l].replace(/\{\{town\}\}/g, townOf(row)) : "";
+  }
   var h = HOOK[lang] || HOOK.EN;
   var e = ((row.evidence || "") + " " + (row.research || "")).toLowerCase();
   if (/job ad|posting|casting|hiring|role|vacature|job board/.test(e)) return h.job;
@@ -180,12 +211,69 @@ var CLOSE_AGENCY = {
 var INTRO_WEB = {
   EN: "{{greeting}},\n\nI'm Andy from Realis Studio, a Brussels studio specialised in websites and social media for architects and plastic surgeons. I came across your website and wanted to flag one thing.\n",
   FR: "{{greeting}},\n\nJe suis Andy, de Realis Studio, un studio bruxellois spécialisé dans les sites web et les réseaux sociaux des architectes et des chirurgiens plasticiens. Je suis tombé sur votre site et je voulais relever un point.\n",
-  NL: "{{greeting}},\n\nIk ben Andy van Realis Studio, een Brussels studio gespecialiseerd in websites en social media voor architecten en plastisch chirurgen. Ik kwam jullie website tegen en wilde één ding aanstippen.\n"
+  NL: "{{greeting}},\n\nIk ben Andy van Realis Studio, een Brussels studio gespecialiseerd in websites en social media voor architecten en plastisch chirurgen. Ik kwam uw website tegen en wilde één ding aanstippen.\n"
 };
 var CLOSE_WEB = {
   EN: "Could I send you a short visual take — what your homepage would look like rebuilt? No obligation; if it isn't for you, you've lost nothing.\n\n" + SIGN.EN,
   FR: "Puis-je vous envoyer une courte proposition visuelle — à quoi ressemblerait votre page d'accueil reconstruite ? Sans engagement ; si cela ne vous parle pas, vous n'aurez rien perdu.\n\n" + SIGN.FR,
-  NL: "Mag ik jullie een korte visuele voorzet sturen — hoe de homepage er opnieuw opgebouwd uit zou zien? Vrijblijvend; als het niets voor jullie is, zijn jullie niets kwijt.\n\n" + SIGN.NL
+  NL: "Mag ik u een korte visuele voorzet sturen — hoe uw homepage er opnieuw opgebouwd uit zou zien? Vrijblijvend; als het niets voor u is, bent u niets kwijt.\n\n" + SIGN.NL
+};
+
+/* ---------- website prospects who have no website ----------
+   238 of the 326 surgeons on the list have no site of their own; the register
+   entry is all there is. The "I came across your website" opening is false for
+   them, and an offer to rebuild a homepage they do not have is worse than no
+   offer. So they get their own intro, their own ask, their own subject and
+   their own nudge. Nothing here is personal and nothing names a country: the
+   studio speaks, not the person. */
+var INTRO_WEB_NEW = {
+  EN: "{{greeting}},\n\nI'm Andy from Realis Studio. We design websites and run social media for architects and plastic surgeons, in Dutch, French and English.\n\nI went looking for your practice online and found your entry in the register, but no site of your own. That is why I'm writing.\n",
+  FR: "{{greeting}},\n\nJe suis Andy, de Realis Studio. Nous concevons les sites web et g\u00e9rons les r\u00e9seaux sociaux des architectes et des chirurgiens plasticiens, en n\u00e9erlandais, en fran\u00e7ais et en anglais.\n\nJ'ai cherch\u00e9 votre cabinet en ligne : j'ai trouv\u00e9 votre fiche au registre, mais aucun site qui vous appartienne. C'est la raison de ce message.\n",
+  NL: "{{greeting}},\n\nIk ben Andy van Realis Studio. Wij ontwerpen websites en verzorgen social media voor architecten en plastisch chirurgen, in het Nederlands, Frans en Engels.\n",
+};
+/* The Dutch intro's second paragraph is built separately: "praktijk" and the
+   register sentence read better after the greeting than inside it. */
+INTRO_WEB_NEW.NL += "\nIk zocht uw praktijk online en vond uw vermelding in het register, maar geen eigen site. Daarom schrijf ik u.\n";
+
+var CLOSE_WEB_NEW = {
+  EN: "If it is useful, I can put together a first page for your practice and send it to you: who you are, what you treat, where you consult and how someone reaches you. Looking at it costs nothing and commits you to nothing.\n\nShall I?\n\n" + SIGN.EN,
+  FR: "Si cela vous est utile, je peux pr\u00e9parer une premi\u00e8re page pour votre cabinet et vous l'envoyer : qui vous \u00eates, ce que vous traitez, o\u00f9 vous consultez et comment vous joindre. La regarder ne co\u00fbte rien et ne vous engage \u00e0 rien.\n\nJe la pr\u00e9pare ?\n\n" + SIGN.FR,
+  NL: "Als het u iets lijkt, maak ik een eerste pagina voor uw praktijk en stuur ik die door: wie u bent, wat u behandelt, waar u consulteert en hoe men u bereikt. Kijken kost niets en verplicht u tot niets.\n\nZal ik dat doen?\n\n" + SIGN.NL,
+};
+
+/* The one line that is about them and nobody else. Built from the town the
+   register gives, so it is true by construction; when there is no town the
+   paragraph simply does not appear. */
+var WEB_NEW_HOOK = {
+  EN: "Someone in {{town}} looking for a plastic surgeon searches before they call, and today what they find is the register rather than you.",
+  FR: "Quelqu'un \u00e0 {{town}} qui cherche un chirurgien plasticien commence par une recherche, et aujourd'hui il tombe sur le registre plut\u00f4t que sur vous.",
+  NL: "Wie in {{town}} een plastisch chirurg zoekt, zoekt eerst online \u2014 en vindt vandaag het register in plaats van u.",
+};
+
+var SUBJECT_WEB_NEW = {
+  EN: "A first website for your practice",
+  FR: "Un premier site pour votre cabinet",
+  NL: "Een eerste website voor uw praktijk",
+};
+
+var FOLLOWUP_WEB_NEW = {
+  EN: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nBringing this back up once in case it got buried \u2014 no pressure either way.\n\nIf a site for the practice is not something you want, say so and I will leave you be. If it is, I can have that first page with you this week.\n\n" + SIGN.EN },
+  FR: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nJe remonte ce message une fois, au cas o\u00f9 il serait pass\u00e9 inaper\u00e7u \u2014 sans insistance.\n\nSi un site pour le cabinet ne vous int\u00e9resse pas, dites-le et je n'y reviendrai plus. Si c'est le cas, je peux vous envoyer cette premi\u00e8re page cette semaine.\n\n" + SIGN.FR },
+  NL: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nIk breng dit \u00e9\u00e9n keer terug naar boven, voor het geval het ondergesneeuwd raakte \u2014 geen druk.\n\nAls een site voor de praktijk niets voor u is, laat het weten en ik val u niet meer lastig. Zo ja, dan stuur ik die eerste pagina deze week door.\n\n" + SIGN.NL },
+};
+
+var DM_WEB_NEW = {
+  EN: "{{greeting}}, I'm Andy from Realis Studio \u2014 we design websites and run social media for architects and plastic surgeons. I looked for your practice online and found the register entry but no site of your own. Would a first page be useful? Work: {{portfolio}}",
+  FR: "{{greeting}}, je suis Andy, de Realis Studio \u2014 nous concevons les sites web et g\u00e9rons les r\u00e9seaux sociaux des architectes et des chirurgiens plasticiens. J'ai cherch\u00e9 votre cabinet en ligne : j'ai trouv\u00e9 le registre, mais aucun site \u00e0 vous. Une premi\u00e8re page vous serait-elle utile ? R\u00e9alisations : {{portfolio}}",
+  NL: "{{greeting}}, ik ben Andy van Realis Studio \u2014 wij ontwerpen websites en verzorgen social media voor architecten en plastisch chirurgen. Ik zocht uw praktijk online en vond wel het register, maar geen eigen site. Zou een eerste pagina nuttig zijn? Werk: {{portfolio}}",
+};
+
+/* The pitch for a practice with nothing online yet: no "rebuild", no "dated",
+   and the proof point named rather than implied. */
+var WHY_WEB_NEW = {
+  EN: "We build the whole thing: the structure, the design, the text in all three languages, the photography if you want it, and the search setup that makes you findable. Recent work includes an architecture practice and a plastic surgeon in Brussels: {{portfolio}}",
+  FR: "Nous faisons l'ensemble : la structure, le design, les textes dans les trois langues, la photographie si vous le souhaitez, et le r\u00e9f\u00e9rencement qui vous rend trouvable. R\u00e9cemment : un bureau d'architectes et un chirurgien plasticien \u00e0 Bruxelles : {{portfolio}}",
+  NL: "Wij doen het geheel: de structuur, het ontwerp, de teksten in de drie talen, de fotografie als u dat wenst, en de vindbaarheid in de zoekmachines. Recent onder meer een architectenbureau en een plastisch chirurg in Brussel: {{portfolio}}",
 };
 
 /* block 2 — why you, per segment */
@@ -213,7 +301,7 @@ var WHY = {
   webdesign: {
     EN: "We design and build complete rebuilds: new structure, new design, fast on mobile, ready to be found. We can also run the social media that sends people to it. Recent work includes an architecture practice and a plastic surgeon in Brussels: {{portfolio}}",
     FR: "Nous concevons et réalisons des refontes complètes, avec une nouvelle structure, un nouveau design, rapide sur mobile, prêt à être trouvé. Nous pouvons aussi gérer les réseaux sociaux qui y amènent du monde. Récemment : un bureau d'architectes et un chirurgien plasticien à Bruxelles : {{portfolio}}",
-    NL: "We ontwerpen en bouwen volledige herbouwen: nieuwe structuur, nieuw ontwerp, snel op mobiel, klaar om gevonden te worden. We kunnen ook de social media doen die mensen naar de site brengt. Recent onder meer een architectenbureau en een plastisch chirurg in Brussel: {{portfolio}}"
+    NL: "Wij ontwerpen en bouwen volledige herbouwen: nieuwe structuur, nieuw ontwerp, snel op mobiel, klaar om gevonden te worden. Wij kunnen ook de social media verzorgen die mensen naar de site brengt. Recent onder meer een architectenbureau en een plastisch chirurg in Brussel: {{portfolio}}"
   }
 };
 
@@ -222,7 +310,7 @@ var SUBJECT = {
   tech:      { EN: "UGC creator who can actually demo the product — {{brand}}", FR: "Créateur UGC capable de vraiment démontrer le produit — {{brand}}", NL: "UGC-creator die het product echt kan demonstreren — {{brand}}" },
   food:      { EN: "Back in Europe — UGC and food video for {{brand}}", FR: "De retour en Europe — UGC et vidéo food pour {{brand}}", NL: "Terug in Europa — UGC en foodvideo voor {{brand}}" },
   agency:    { EN: "Creator application — EN/FR/NL, Berlin & Brussels", FR: "Candidature créateur — FR/NL/EN, Berlin & Bruxelles", NL: "Aanmelding als creator — NL/FR/EN, Berlijn & Brussel" },
-  webdesign: { EN: "Your website — a quick note from Realis Studio", FR: "Votre site — une remarque rapide de Realis Studio", NL: "Jullie website — korte opmerking van Realis Studio" }
+  webdesign: { EN: "Your website — a quick note from Realis Studio", FR: "Votre site — une remarque rapide de Realis Studio", NL: "Uw website — korte opmerking van Realis Studio" }
 };
 
 /* ---------- the soft introduction (default email) ----------
@@ -294,7 +382,7 @@ T.brand = T.beauty; PITCH.brand = PITCH.beauty;
 var DM = {
   EN: "{{greeting}}, I'm Andy from Realis Studio, a Brussels studio that designs and builds websites and runs social media for architects and plastic surgeons. I came across your site and have one concrete suggestion. Could I send you a short visual take on your homepage? Work: {{portfolio}}",
   FR: "{{greeting}}, je suis Andy, de Realis Studio, un studio bruxellois qui conçoit des sites web et gère les réseaux sociaux d'architectes et de chirurgiens plasticiens. Je suis tombé sur votre site et j'ai une suggestion concrète. Puis-je vous envoyer une courte proposition visuelle pour votre page d'accueil ? Réalisations : {{portfolio}}",
-  NL: "{{greeting}}, ik ben Andy van Realis Studio, een Brussels studio dat websites ontwerpt en bouwt en social media doet voor architecten en plastisch chirurgen. Ik kwam jullie site tegen en heb één concrete suggestie. Mag ik een korte visuele voorzet voor jullie homepage sturen? Werk: {{portfolio}}"
+  NL: "{{greeting}}, ik ben Andy van Realis Studio, een Brussels studio dat websites ontwerpt en bouwt en social media verzorgt voor architecten en plastisch chirurgen. Ik kwam uw site tegen en heb één concrete suggestie. Mag ik een korte visuele voorzet voor uw homepage sturen? Werk: {{portfolio}}"
 };
 
 /* --- follow-up (language only, no segment) --- */
@@ -309,7 +397,7 @@ var FOLLOWUP = {
 var FOLLOWUP_WEB = {
   EN: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nJust floating this back up in case it got buried — no pressure either way.\n\nIf a new website isn't on the agenda right now, tell me and I'll stop taking up your inbox. If it is, I can send the visual take on {{brand}}'s homepage this week.\n\n" + SIGN.EN },
   FR: { subject: "Re: {{subjectRef}}", body: "Bonjour {{name}},\n\nJe me permets de remonter ce message au cas où il serait passé inaperçu — sans insistance.\n\nSi un nouveau site n'est pas d'actualité pour le moment, dites-le-moi et je n'encombrerai plus votre boîte. Si ça l'est, je peux vous envoyer la proposition visuelle pour la page d'accueil de {{brand}} cette semaine.\n\n" + SIGN.FR },
-  NL: { subject: "Re: {{subjectRef}}", body: "Hallo {{name}},\n\nIk breng dit even terug naar boven voor het geval het ondergesneeuwd raakte — geen druk.\n\nAls een nieuwe website nu niet aan de orde is, laat het weten en ik stop met je inbox vullen. Zo ja, dan stuur ik deze week de visuele voorzet voor de homepage van {{brand}}.\n\n" + SIGN.NL }
+  NL: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nIk breng dit één keer terug naar boven voor het geval het ondergesneeuwd raakte — geen druk.\n\nAls een nieuwe website nu niet aan de orde is, laat het weten en ik val u niet meer lastig. Zo ja, dan stuur ik deze week de visuele voorzet voor de homepage van {{brand}}.\n\n" + SIGN.NL }
 };
 
 /* ---------- assembly ---------- */
@@ -364,6 +452,7 @@ function fill(s, row, lang, extra, profile) {
           .replace(/\{\{studio\}\}/g, p.studio || "Andy’s Archive")
           .replace(/\{\{phone\}\}/g, p.phone || "[phone number]")
           .replace(/\{\{social\}\}/g, p.social || "[TikTok handle]")
+          .replace(/\{\{town\}\}/g, townOf(row))
           .replace(/\{\{subjectRef\}\}/g, (extra && extra.subjectRef) || row.name);
 }
 
@@ -374,10 +463,89 @@ function personalizeGreeting(body, row, lang, extra) {
   return name && bare ? body.replace(bare, function () { return GREET[lang].named + name; }) : body;
 }
 
+/* A website prospect with nothing online yet gets its own spine. It is built
+   here rather than in the T table because the table is static and this one
+   depends on the row: the town paragraph is only written when the register
+   gave a town, so the email never carries a sentence about nowhere. */
+function webNewTemplate(row, lang) {
+  var l = INTRO_WEB_NEW[lang] ? lang : "EN";
+  return {
+    subject: SUBJECT_WEB_NEW[l],
+    body: INTRO_WEB_NEW[l] + "\n{{hook}}\n\n" + WHY_WEB_NEW[l] + "\n\n" + CLOSE_WEB_NEW[l],
+  };
+}
+
+
+/* ---------- Andy's own Realis templates (30 September 2026) ----------
+   Written by him, kept verbatim: two variants, three languages. The only
+   tokens are the greeting, which carries the lead's name, and nothing else —
+   no hook paragraph, no portfolio slot, no generated sentence about their
+   town. The example link is the Aubin site because it is the one finished
+   surgeon build. The phone number sits in the body on purpose: these go to
+   people who pick up a phone faster than they answer an email. */
+var REALIS_CITY = { EN: "Brussels", FR: "Bruxelles", NL: "Brussel" };
+var REALIS_SIGN = {
+  EN: "Kind regards,\nAndy\nRealis Studio\n" + REALIS_CITY.EN,
+  FR: "Bien \u00e0 vous,\nAndy\nRealis Studio\n" + REALIS_CITY.FR,
+  NL: "Met vriendelijke groet,\nAndy\nRealis Studio\n" + REALIS_CITY.NL
+};
+var REALIS_EXAMPLE = {
+  EN: "You can see a recent example of our work here:\nDr. Marc Aubin \u2014 https://www.docteuraubin.example",
+  FR: "Vous pouvez voir ici un exemple r\u00e9cent de notre travail :\nDr Marc Aubin \u2014 https://www.docteuraubin.example",
+  NL: "Een recent voorbeeld van ons werk vindt u hier:\nDr. Marc Aubin \u2014 https://www.docteuraubin.example"
+};
+
+var REALIS_NO_SITE = {
+  FR: {
+    subject: "Un premier site pour votre cabinet",
+    body: "{{greeting}},\n\nJe me permets de vous contacter apr\u00e8s avoir fait quelques recherches sur votre activit\u00e9. J\u2019ai remarqu\u00e9 que vous ne semblez pas encore avoir de site d\u00e9di\u00e9 pr\u00e9sentant clairement votre expertise, vos interventions et votre pratique.\n\nJe dirige Realis Studio, un studio bas\u00e9 \u00e0 Bruxelles sp\u00e9cialis\u00e9 dans la cr\u00e9ation de sites web multilingues pour m\u00e9decins, chirurgiens et cliniques.\n\nJe me demandais simplement si la cr\u00e9ation d\u2019un site professionnel pourrait vous int\u00e9resser.\n\n" + REALIS_EXAMPLE.FR + "\n\nSi le sujet vous int\u00e9resse, n\u2019h\u00e9sitez pas \u00e0 me r\u00e9pondre directement ou \u00e0 m\u2019appeler au +32 400 00 00 00.\n\n" + REALIS_SIGN.FR
+  },
+  NL: {
+    subject: "Een eerste website voor uw praktijk",
+    body: "{{greeting}},\n\nIk kwam uw praktijk tegen tijdens wat onderzoek en merkte dat er momenteel geen duidelijke website lijkt te zijn waarop uw expertise, behandelingen en praktijk worden voorgesteld.\n\nIk run Realis Studio, een webstudio in Brussel die gespecialiseerd is in meertalige websites voor artsen, chirurgen en klinieken.\n\nIk vroeg me daarom af of er interesse zou zijn om een professionele website voor uw praktijk te laten ontwikkelen.\n\n" + REALIS_EXAMPLE.NL + "\n\nAls dit interessant klinkt, mag u gerust op deze mail antwoorden of mij rechtstreeks bellen op +32 400 00 00 00.\n\n" + REALIS_SIGN.NL
+  },
+  EN: {
+    subject: "A first website for your practice",
+    body: "{{greeting}},\n\nI came across your practice while doing some research and noticed that there does not seem to be a dedicated website clearly presenting your expertise, treatments, and practice.\n\nI run Realis Studio, a Brussels-based web studio specialising in multilingual websites for doctors, surgeons, and clinics.\n\nI was wondering whether you might be interested in creating a professional website for your practice.\n\n" + REALIS_EXAMPLE.EN + "\n\nIf this could be of interest, feel free to reply directly to this email or call me on +32 400 00 00 00.\n\n" + REALIS_SIGN.EN
+  }
+};
+
+var REALIS_HAS_SITE = {
+  FR: {
+    subject: "Votre site \u2014 une remarque d\u2019un studio bruxellois",
+    body: "{{greeting}},\n\nJe me permets de vous contacter apr\u00e8s avoir d\u00e9couvert votre site internet en faisant quelques recherches sur votre pratique.\n\nJe dirige Realis Studio, un studio web bas\u00e9 \u00e0 Bruxelles, sp\u00e9cialis\u00e9 dans les sites multilingues pour m\u00e9decins, chirurgiens et cliniques.\n\nJe voulais simplement savoir si vous envisageriez, \u00e0 un moment donn\u00e9, de moderniser ou de reconstruire votre site actuel \u2014 avec un design plus contemporain, une meilleure exp\u00e9rience mobile, de meilleures performances et une structure plus claire pour vos patients.\n\n" + REALIS_EXAMPLE.FR + "\n\nSi cela peut vous int\u00e9resser, je serais ravi d\u2019en discuter avec vous, sans engagement.\n\nVous pouvez simplement r\u00e9pondre \u00e0 cet email ou me joindre au +32 400 00 00 00.\n\n" + REALIS_SIGN.FR
+  },
+  NL: {
+    subject: "Uw website \u2014 een opmerking van een Brussels studio",
+    body: "{{greeting}},\n\nIk kwam uw website tegen tijdens wat onderzoek naar uw praktijk en wilde u daarom even contacteren.\n\nIk run Realis Studio, een webstudio in Brussel die gespecialiseerd is in meertalige websites voor artsen, chirurgen en klinieken.\n\nIk vroeg me af of u ervoor openstaat om uw huidige website op termijn te vernieuwen \u2014 met een modernere uitstraling, een betere mobiele ervaring, hogere snelheid en een duidelijkere structuur voor pati\u00ebnten.\n\n" + REALIS_EXAMPLE.NL + "\n\nAls dit iets is wat u zou overwegen, bespreek ik het graag vrijblijvend met u.\n\nU mag gerust op deze mail antwoorden of mij rechtstreeks bellen op +32 400 00 00 00.\n\n" + REALIS_SIGN.NL
+  },
+  EN: {
+    subject: "Your website \u2014 a note from a Brussels studio",
+    body: "{{greeting}},\n\nI came across your website while researching your practice and wanted to reach out.\n\nI run Realis Studio, a Brussels-based web studio specialising in multilingual websites for doctors, surgeons, and clinics.\n\nI was wondering whether you would be open to modernising or rebuilding your current website \u2014 with a more contemporary design, a stronger mobile experience, improved performance, and a clearer structure for patients.\n\n" + REALIS_EXAMPLE.EN + "\n\nIf this is something you might consider, I would be happy to discuss it with you without any obligation.\n\nFeel free to reply directly to this email or call me on +32 400 00 00 00.\n\n" + REALIS_SIGN.EN
+  }
+};
+
+/* The nudge, in the same voice as the first email and with the same three-line
+   sign-off. Before this the follow-up fell back to the generated block, so the
+   second message introduced a studio address and a portfolio link the first
+   one never mentioned. */
+var REALIS_FOLLOWUP = {
+  FR: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nJe me permets de revenir vers vous une seule fois, au cas o\u00f9 mon message serait pass\u00e9 inaper\u00e7u.\n\nSi le sujet ne vous int\u00e9resse pas, dites-le moi simplement et je n\u2019insisterai pas. Si c\u2019est le cas, je reste disponible pour en discuter sans engagement.\n\nVous pouvez r\u00e9pondre \u00e0 cet email ou m\u2019appeler au +32 400 00 00 00.\n\n" + REALIS_SIGN.FR },
+  NL: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nIk kom hier \u00e9\u00e9n keer op terug, voor het geval mijn bericht ondergesneeuwd raakte.\n\nAls dit niets voor u is, laat het gerust weten en ik val u niet meer lastig. Zo ja, dan bespreek ik het graag vrijblijvend met u.\n\nU mag op deze mail antwoorden of mij bellen op +32 400 00 00 00.\n\n" + REALIS_SIGN.NL },
+  EN: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nI am following up once, in case my message got buried.\n\nIf this is not of interest, just say so and I will not press. If it is, I am happy to discuss it without any obligation.\n\nFeel free to reply to this email or call me on +32 400 00 00 00.\n\n" + REALIS_SIGN.EN }
+};
+
 function tplFor(row, lang) {
   var seg = segmentFor(row);
-  var set = T[seg] || T.brand;
-  return set[lang] || set.EN || T.brand.EN;
+  /* Every Realis lead now gets Andy's own copy, picked on the one thing that
+     changes the opening sentence: whether they already have a site. The older
+     generated variants are kept below for reference but no longer sent. */
+  if (seg === "webdesign") {
+    var set = hasSite(row) ? REALIS_HAS_SITE : REALIS_NO_SITE;
+    return set[lang] || set.EN;
+  }
+  var t = T[seg] || T.brand;
+  return t[lang] || t.EN || T.brand.EN;
 }
 
 function draft(row, lang, extra, profile) {
@@ -390,13 +558,26 @@ function draft(row, lang, extra, profile) {
 function noPlaceholders(body) {
   return String(body).split(/\n{2,}/)
     .filter(function (para) { return !/^\s*\[[^\]]{10,}\]\s*$/.test(para); })
+    /* A slot that resolved to nothing leaves an empty paragraph, and an empty
+       paragraph reads as a formatting mistake. Drop it. */
+    .filter(function (para) { return para.trim() !== ""; })
     .join("\n\n");
 }
-function dmDraft(row, lang, extra, profile) { var set = isWebLead(row) ? DM : SOFT_DM; return fill(set[lang] || set.EN, row, lang, extra, profile); }
+function dmDraft(row, lang, extra, profile) {
+  var set = SOFT_DM;
+  if (isWebLead(row)) set = hasSite(row) ? DM : DM_WEB_NEW;
+  return fill(set[lang] || set.EN, row, lang, extra, profile);
+}
 function followUp(row, lang, extra, profile) {
-  var set = isWebLead(row) ? FOLLOWUP_WEB : FOLLOWUP;
+  var set = FOLLOWUP;
+  if (isWebLead(row)) set = REALIS_FOLLOWUP;
   var f = set[lang] || set.EN;
-  return { subject: fill(f.subject, row, lang, extra, profile), body: fill(f.body, row, lang, extra, profile) };
+  /* "Re: " must quote the subject the first email actually carried. Without
+     this it quoted the lead's own name, so a reply thread read
+     "Re: Karim Saleh" — a line no human would ever have typed. */
+  var ref = Object.assign({}, extra);
+  if (!ref.subjectRef) ref.subjectRef = fill(tplFor(row, lang).subject, row, lang, extra, profile);
+  return { subject: fill(f.subject, row, lang, ref, profile), body: fill(f.body, row, lang, ref, profile) };
 }
 
 /* ---------- compose: the one entry point the API/UI needs ----------
@@ -418,9 +599,14 @@ export function compose(row, opts) {
     return { subject: saved.subject || "", body: body, toName: nameFor(row, extraSaved) };
   }
 
+  /* The one line that is about this prospect and nobody else. The templates
+     have always had a slot for it — `{{hook}}` — and nothing ever filled it,
+     so `noPlaceholders` quietly deleted the paragraph and every website email
+     went out identical but for the greeting. Now the caller can supply it. */
   var extra = {};
+  if (typeof opts.hook === "string" && opts.hook.trim()) extra.hook = opts.hook.trim();
   if (mode === "dm") {
-    return { subject: "", body: dmDraft(row, lang, extra, profile), toName: nameFor(row, extra) };
+    return { subject: "", body: noPlaceholders(dmDraft(row, lang, extra, profile)), toName: nameFor(row, extra) };
   }
   if (mode === "followup") {
     var f = followUp(row, lang, extra, profile);
