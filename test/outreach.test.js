@@ -427,7 +427,7 @@ describe('Realis templates: subject, opening and sign-off per language and varia
     EN: { no: 'A first website for your practice', has: 'Your website \u2014 a note from a Brussels studio' },
   };
   const OPENING = {
-    FR: { no: /envisagiez actuellement la cr\u00e9ation d\u2019un site/, has: /j\u2019ai d\u00e9couvert votre site internet/ },
+    FR: { no: /envisagiez actuellement de cr\u00e9er ou de faire \u00e9voluer/, has: /j\u2019ai d\u00e9couvert votre site internet/ },
     NL: { no: /geen duidelijke website lijkt te zijn/, has: /kwam ik uw website tegen/ },
     EN: { no: /there does not seem to be a dedicated website/, has: /I came across your website/ },
   };
@@ -453,7 +453,7 @@ describe('Realis templates: subject, opening and sign-off per language and varia
       it(`${lang} / ${variant === 'no' ? 'no website' : 'has website'}: ends with the sign-off, carries the example and phone, no stray tokens`, () => {
         const out = compose(lead, { lang, mode: 'email' });
         const signoff = lang === 'FR' && variant === 'no'
-          ? 'Bien \u00e0 vous,\nAndy\nRealis Studio \u2014 Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com'
+          ? 'Bien cordialement,\n\nAndy\nRealis Studio \u2014 Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com'
           : SIGNOFF[lang];
         expect(out.body.endsWith(signoff)).toBe(true);
         expect(out.body).toContain('https://www.docteuraubin.example');
