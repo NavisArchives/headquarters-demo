@@ -499,13 +499,15 @@ var REALIS_SIGN = {
   FR: "Bien \u00e0 vous,\nAndy\nRealis Studio\n" + REALIS_CITY.FR,
   NL: "Met vriendelijke groet,\nAndy\nRealis Studio\n" + REALIS_CITY.NL
 };
-/* Andy's own French and Dutch first emails, word for word. Each is written
+/* Andy's own French and Dutch first emails, word for word, and the English
+   one written to match them. Each is written
    for both cases ("créer ou faire évoluer", "nieuwe ... of bestaande"), so a
    surgeon with a site and one without get the same letter; only the subject
    differs. {{surname}} is the doctor's family name. */
 var REALIS_LETTER = {
   FR: "Bonjour Docteur {{surname}},\n\nJ\u2019esp\u00e8re que vous allez bien.\n\nJe me permets de vous contacter au nom de Realis Studio, un studio bruxellois sp\u00e9cialis\u00e9 dans la conception et le d\u00e9veloppement de sites internet pour les chirurgiens plasticiens et les professionnels de la m\u00e9decine esth\u00e9tique.\n\nNous avons r\u00e9cemment r\u00e9alis\u00e9 le site du Dr Marc Aubin, en accordant une attention particuli\u00e8re \u00e0 la pr\u00e9sentation de son expertise et \u00e0 l\u2019exp\u00e9rience des patients.\n\nVous pouvez d\u00e9couvrir notre travail ici :\nhttps://www.docteuraubin.example\n\nJe souhaitais savoir si vous envisagiez actuellement de cr\u00e9er ou de faire \u00e9voluer le site internet de votre cabinet.\n\nSi tel est le cas, je serais ravi d\u2019\u00e9changer avec vous afin de mieux comprendre vos besoins et de vous soumettre une proposition adapt\u00e9e.\n\nJe vous remercie pour votre attention.\n\nBien cordialement,\n\nAndy\nRealis Studio, Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com",
-  NL: "Beste dokter {{surname}},\n\nMijn naam is Andy en ik neem contact met u op namens Realis Studio, een Brusselse studio gespecialiseerd in het ontwerpen en ontwikkelen van websites voor plastisch chirurgen en esthetische praktijken.\n\nOnlangs realiseerden we de website van Dr. Marc Aubin, met bijzondere aandacht voor de presentatie van zijn expertise en de gebruikservaring van pati\u00ebnten.\n\nU kunt ons werk hier bekijken:\nhttps://www.docteuraubin.example\n\nIk vroeg me af of u momenteel overweegt om een nieuwe website te laten ontwikkelen of uw bestaande website te vernieuwen.\n\nMocht u interesse hebben, dan bespreek ik graag kort uw wensen om u vervolgens een voorstel op maat te kunnen bezorgen.\n\nMet vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\n+32 400 00 00 00\nhttps://realisstudio.com"
+  NL: "Beste dokter {{surname}},\n\nMijn naam is Andy en ik neem contact met u op namens Realis Studio, een Brusselse studio gespecialiseerd in het ontwerpen en ontwikkelen van websites voor plastisch chirurgen en esthetische praktijken.\n\nOnlangs realiseerden we de website van Dr. Marc Aubin, met bijzondere aandacht voor de presentatie van zijn expertise en de gebruikservaring van pati\u00ebnten.\n\nU kunt ons werk hier bekijken:\nhttps://www.docteuraubin.example\n\nIk vroeg me af of u momenteel overweegt om een nieuwe website te laten ontwikkelen of uw bestaande website te vernieuwen.\n\nMocht u interesse hebben, dan bespreek ik graag kort uw wensen om u vervolgens een voorstel op maat te kunnen bezorgen.\n\nMet vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\n+32 400 00 00 00\nhttps://realisstudio.com",
+  EN: "Dear Dr {{surname}},\n\nI hope you are well.\n\nI am writing on behalf of Realis Studio, a Brussels-based studio specialising in the design and development of websites for plastic surgeons and aesthetic medicine professionals.\n\nWe recently created the website of Dr Marc Aubin, with particular attention to the presentation of his expertise and to the patient experience.\n\nYou can see our work here:\nhttps://www.docteuraubin.example\n\nI wanted to ask whether you are currently considering creating a new website for your practice or updating your existing one.\n\nIf so, I would be glad to speak with you to better understand your needs and send you a tailored proposal.\n\nThank you for your attention.\n\nKind regards,\n\nAndy\nRealis Studio, Brussels\n+32 400 00 00 00\nhttps://realisstudio.com"
 };
 
 var REALIS_NO_SITE = {
@@ -519,7 +521,7 @@ var REALIS_NO_SITE = {
   },
   EN: {
     subject: "For the attention of Dr {{surname}}",
-    body: "{{greeting}},\n\n" + "While researching your practice, I noticed that there does not seem to be a dedicated website clearly presenting your expertise, treatments and practice.\n\nThrough Realis Studio, a Brussels-based web studio, I build multilingual websites for doctors, surgeons and clinics. A recent example of our work:\nDr. Marc Aubin \u2014 https://www.docteuraubin.example\n\nWould a professional website for your practice be of interest? If so, simply reply to this email or call me on +32 400 00 00 00." + "\n\n" + REALIS_SIGN.EN
+    body: REALIS_LETTER.EN
   }
 };
 
@@ -534,7 +536,7 @@ var REALIS_HAS_SITE = {
   },
   EN: {
     subject: "For the attention of Dr {{surname}}",
-    body: "{{greeting}},\n\n" + "While researching your practice, I came across your website.\n\nThrough Realis Studio, a Brussels-based web studio, I build multilingual websites for doctors, surgeons and clinics. A recent example of our work:\nDr. Marc Aubin \u2014 https://www.docteuraubin.example\n\nWould you be open to modernising your current website, with a more contemporary design, a stronger mobile experience and a clearer structure for patients? If so, I would be happy to discuss it without any obligation \u2014 simply reply to this email or call me on +32 400 00 00 00." + "\n\n" + REALIS_SIGN.EN
+    body: REALIS_LETTER.EN
   }
 };
 

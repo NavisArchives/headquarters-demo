@@ -284,7 +284,7 @@ describe('two brands, never mixed', () => {
   const CITY = { EN: 'Brussels', FR: 'Bruxelles', NL: 'Brussel' };
   // Andy's French and Dutch first emails end with his full four-line sign-off;
   // English, and every follow-up, keep the three-line one.
-  const LETTER_END = { FR: 'Bien cordialement,\n\nAndy\nRealis Studio, Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\n+32 400 00 00 00\nhttps://realisstudio.com' };
+  const LETTER_END = { EN: 'Kind regards,\n\nAndy\nRealis Studio, Brussels\n+32 400 00 00 00\nhttps://realisstudio.com', FR: 'Bien cordialement,\n\nAndy\nRealis Studio, Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\n+32 400 00 00 00\nhttps://realisstudio.com' };
 
   for (const lang of ['EN', 'FR', 'NL']) {
     for (const mode of ['email', 'dm', 'followup']) {
@@ -334,7 +334,7 @@ describe('two brands, never mixed', () => {
 
   it('Realis email says what the studio is for', () => {
     const en = compose(web, { lang: 'EN' }).body;
-    expect(en).toMatch(/multilingual websites for doctors, surgeons and clinics/);
+    expect(en).toMatch(/websites for plastic surgeons and aesthetic medicine professionals/);
     expect(en).not.toMatch(/architects and plastic surgeons/);
   });
 
@@ -430,7 +430,7 @@ describe('Realis templates: subject, opening and sign-off per language and varia
     // FR and NL are one letter for both cases; only the subject tells them apart.
     FR: { no: /^Bonjour Docteur Y,/, has: /^Bonjour Docteur Y,/ },
     NL: { no: /^Beste dokter Y,/, has: /^Beste dokter Y,/ },
-    EN: { no: /there does not seem to be a dedicated website/, has: /I came across your website/ },
+    EN: { no: /^Dear Dr Y,/, has: /^Dear Dr Y,/ },
   };
   const SIGNOFF = {
     FR: 'Bien \u00e0 vous,\nAndy\nRealis Studio\nBruxelles',
@@ -447,13 +447,11 @@ describe('Realis templates: subject, opening and sign-off per language and varia
         expect(out.subject).toBe(SUBJECT[lang][variant]);
         expect(out.body).toMatch(OPENING[lang][variant]);
         // and never the other variant's opening
-        const other = variant === 'no' ? 'has' : 'no';
-        if (lang === 'EN') expect(out.body).not.toMatch(OPENING[lang][other]);
       });
 
       it(`${lang} / ${variant === 'no' ? 'no website' : 'has website'}: ends with the sign-off, carries the example and phone, no stray tokens`, () => {
         const out = compose(lead, { lang, mode: 'email' });
-        const signoff = { FR: 'Bien cordialement,\n\nAndy\nRealis Studio, Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\n+32 400 00 00 00\nhttps://realisstudio.com' }[lang] || SIGNOFF[lang];
+        const signoff = { EN: 'Kind regards,\n\nAndy\nRealis Studio, Brussels\n+32 400 00 00 00\nhttps://realisstudio.com', FR: 'Bien cordialement,\n\nAndy\nRealis Studio, Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\n+32 400 00 00 00\nhttps://realisstudio.com' }[lang] || SIGNOFF[lang];
         expect(out.body.endsWith(signoff)).toBe(true);
         expect(out.body).toContain('https://www.docteuraubin.example');
         expect(out.body).toContain('+32 400 00 00 00');
@@ -470,7 +468,7 @@ describe('Realis templates: subject, opening and sign-off per language and varia
   });
 
   it('greets by the lead\'s name', () => {
-    expect(compose(hasSiteLead('EN'), { lang: 'EN' }).body.startsWith('Hi Dr Y,')).toBe(true);
+    expect(compose(hasSiteLead('EN'), { lang: 'EN' }).body.startsWith('Dear Dr Y,')).toBe(true);
     expect(compose(hasSiteLead('FR'), { lang: 'FR' }).body.startsWith('Bonjour Docteur Y,')).toBe(true);
     expect(compose(hasSiteLead('NL'), { lang: 'NL' }).body.startsWith('Beste dokter Y,')).toBe(true);
   });
