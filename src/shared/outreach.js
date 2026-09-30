@@ -504,13 +504,13 @@ var REALIS_SIGN = {
    surgeon with a site and one without get the same letter; only the subject
    differs. {{surname}} is the doctor's family name. */
 var REALIS_LETTER = {
-  FR: "Bonjour Docteur {{surname}},\n\nJe suis Andy, de Realis Studio, un studio bruxellois sp\u00e9cialis\u00e9 dans la conception de sites web pour les chirurgiens plasticiens et les professionnels de la m\u00e9decine esth\u00e9tique.\n\nNous avons r\u00e9cemment r\u00e9alis\u00e9 le site du Dr Marc Aubin, en mettant l\u2019accent sur la pr\u00e9sentation de son expertise et l\u2019exp\u00e9rience des patients.\n\nVous pouvez d\u00e9couvrir notre travail ici :\nhttps://www.docteuraubin.example\n\nJe souhaitais savoir si vous envisagiez actuellement de cr\u00e9er ou de faire \u00e9voluer votre site internet.\n\nSi cela vous int\u00e9resse, je serais ravi d\u2019\u00e9changer bri\u00e8vement avec vous afin de comprendre vos besoins et de vous adresser une proposition adapt\u00e9e.\n\nBien cordialement,\n\nAndy\nRealis Studio \u2014 Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com",
+  FR: "Bonjour Docteur {{surname}},\n\nJe suis Andy, de Realis Studio, un studio bruxellois sp\u00e9cialis\u00e9 dans la conception de sites web pour les chirurgiens plasticiens et les professionnels de la m\u00e9decine esth\u00e9tique.\n\nNous avons r\u00e9cemment r\u00e9alis\u00e9 le site du Dr Marc Aubin, en mettant l\u2019accent sur la pr\u00e9sentation de son expertise et l\u2019exp\u00e9rience des patients.\n\nVous pouvez d\u00e9couvrir notre travail ici :\nhttps://www.docteuraubin.example\n\nJe souhaitais savoir si vous envisagiez actuellement de cr\u00e9er ou de faire \u00e9voluer votre site internet.\n\nSi cela vous int\u00e9resse, je serais ravi d\u2019\u00e9changer bri\u00e8vement avec vous afin de comprendre vos besoins et de vous adresser une proposition adapt\u00e9e.\n\nBien cordialement,\n\nAndy\nRealis Studio, Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com",
   NL: "Beste dokter {{surname}},\n\nMijn naam is Andy en ik neem contact met u op namens Realis Studio, een Brusselse studio gespecialiseerd in het ontwerpen en ontwikkelen van websites voor plastisch chirurgen en esthetische praktijken.\n\nOnlangs realiseerden we de website van Dr. Marc Aubin, met bijzondere aandacht voor de presentatie van zijn expertise en de gebruikservaring van pati\u00ebnten.\n\nU kunt ons werk hier bekijken:\nhttps://www.docteuraubin.example\n\nIk vroeg me af of u momenteel overweegt om een nieuwe website te laten ontwikkelen of uw bestaande website te vernieuwen.\n\nMocht u interesse hebben, dan bespreek ik graag kort uw wensen om u vervolgens een voorstel op maat te kunnen bezorgen.\n\nMet vriendelijke groeten,\n\nAndy\nRealis Studio \u2014 Brussel\n+32 400 00 00 00\nhttps://realisstudio.com"
 };
 
 var REALIS_NO_SITE = {
   FR: {
-    subject: "Un premier site pour votre cabinet",
+    subject: "\u00c0 l\u2019attention du Dr {{surname}}",
     body: REALIS_LETTER.FR
   },
   NL: {
@@ -525,7 +525,7 @@ var REALIS_NO_SITE = {
 
 var REALIS_HAS_SITE = {
   FR: {
-    subject: "Votre site \u2014 une remarque d\u2019un studio bruxellois",
+    subject: "\u00c0 l\u2019attention du Dr {{surname}}",
     body: REALIS_LETTER.FR
   },
   NL: {
