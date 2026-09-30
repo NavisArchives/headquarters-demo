@@ -67,7 +67,7 @@ export async function handleFinance(request, env, url, projects) {
   // the screen tells them apart.
   const knownPath = path === '/api/finance/overview' || path === '/api/finance/issuer'
     || path === '/api/finance/clients' || path === '/api/finance/invoices'
-    || path === '/api/finance/orders'
+    || path === '/api/finance/orders' || path === '/api/finance/packages'
     || !!client || !!item || !!project || !!order;
 
   try {
@@ -134,6 +134,40 @@ export async function handleFinance(request, env, url, projects) {
         }
         await db.setSetting(env.DB, 'issuer', issuer);
         return json({ issuer });
+      }
+    }
+    // What you sell, priced once. A package is a named set of order lines —
+    // "Website build", "Care", "Shoot day" — so a new client is picked rather
+    // than typed, and the same work costs the same thing twice running.
+    if (path === '/api/finance/packages') {
+      if (method === 'GET') return json({ packages: (await db.getSetting(env.DB, 'packages')) ?? [] });
+      if (method === 'PUT') {
+        const sent = await body(request);
+        const list = Array.isArray(sent) ? sent : sent.packages;
+        if (!Array.isArray(list)) throw new db.ValidationError('send a list of packages', 'packages');
+        if (list.length > 40) throw new db.ValidationError('that is more packages than HQ will hold', 'packages');
+        const clean = list.map((pack, index) => {
+          const name = typeof pack?.name === 'string' ? pack.name.trim() : '';
+          if (!name) throw new db.ValidationError(`package ${index + 1} needs a name`, 'name');
+          const lines = Array.isArray(pack.lines) ? pack.lines : [];
+          if (!lines.length) throw new db.ValidationError(`"${name}" has nothing in it`, 'lines');
+          return {
+            name,
+            brand: pack.brand === 'realis' || pack.brand === 'andyssarchives' ? pack.brand : null,
+            lines: lines.map((line) => {
+              const kind = ['once', 'monthly', 'daily', 'hourly'].includes(line?.kind) ? line.kind : null;
+              if (!kind) throw new db.ValidationError(`"${name}" has a charge with no rhythm`, 'kind');
+              const description = typeof line.description === 'string' ? line.description.trim() : '';
+              if (!description) throw new db.ValidationError(`"${name}" has a charge with no name`, 'description');
+              const unitCents = Number(line.unit_cents);
+              if (!Number.isInteger(unitCents) || unitCents < 0) throw new db.ValidationError(`"${description}" has no price`, 'unit_cents');
+              const quantity = Number(line.quantity);
+              return { kind, description, unit_cents: unitCents, quantity: Number.isFinite(quantity) && quantity > 0 ? quantity : 1 };
+            }),
+          };
+        });
+        await db.setSetting(env.DB, 'packages', clean);
+        return json({ packages: clean });
       }
     }
     if (path === '/api/finance/clients') {

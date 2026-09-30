@@ -18,6 +18,23 @@ const UNIT = {
   hourly: { one: 'hour', many: 'hours', title: 'Log hours', button: '+ Hours worked', step: '0.25', preset: 1 },
 };
 const countOf = (kind, n) => `${n} ${n === 1 ? UNIT[kind].one : UNIT[kind].many}`;
+
+/**
+ * The order card's styles live in projects.css, which the projects screen
+ * loads lazily. Finance shows orders too and must not depend on the owner
+ * having visited a project first, so this card loads them as well. It is the
+ * same `projects-css` element id, so whichever screen renders first wins and
+ * the second is a no-op — and it is written out here rather than imported
+ * from the projects screen, which already imports this file.
+ */
+function ensureOrderStyles() {
+  if (document.getElementById('projects-css')) return;
+  const link = document.createElement('link');
+  link.id = 'projects-css';
+  link.rel = 'stylesheet';
+  link.href = '/assets/projects.css';
+  document.head.appendChild(link);
+}
 const day = (value) => (value ? new Date(`${value}T00:00:00`).toLocaleDateString('en', { day: 'numeric', month: 'short' }) : '');
 
 function rateLine(line) {
@@ -94,12 +111,39 @@ function ask(title, fields, onSubmit) {
   if (first) first.focus();
 }
 
+/* ---- packages: what you sell, priced once -----------------------------
+   A package is a named set of order lines. It is not made in a form: it is
+   made from an order you already built properly, which is how a price list
+   actually comes about. Applying one turns a new client's order from six
+   fields of typing into one choice, and it is what stops the same work
+   costing different money from one client to the next. */
+
+export async function loadPackages() {
+  return apiFetch('/api/finance/packages').then((b) => b?.packages ?? []).catch(() => []);
+}
+
+export async function savePackages(list) {
+  return apiFetch('/api/finance/packages', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ packages: list }),
+  });
+}
+
+/** What a package charges, in one line of prose, for a picker. */
+export function packageSummary(pack) {
+  return (pack.lines ?? [])
+    .map((line) => `${line.description} ${money(line.unit_cents)}${line.kind === 'once' ? '' : ` ${KIND_LABEL[line.kind]}`}`)
+    .join(' · ');
+}
+
 /**
  * The card. `slug` is the project; `clients` is the list the picker offers
  * when there is no order yet. Re-renders itself in place after every change,
  * so the figures on screen are always the ones in the database.
  */
 export async function orderCard(slug, { navigate, clients = [], orderId = null, onChange } = {}) {
+  ensureOrderStyles();
   const card = el('section', 'card ord-card');
 
   async function load() {
@@ -215,6 +259,119 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
       await refresh();
     }));
     actions.append(addLine);
+
+    // Editing and ending an order have been routed since the day orders
+    // shipped; nothing in the browser ever called them. A monthly line
+    // therefore accrued forever, because `ended_on` could only be set when
+    // the order was created and the form never asked for it.
+    // Apply a package, or make one from what is already here.
+    const fromPackage = el('button', 'btn small', '+ Package');
+    fromPackage.type = 'button';
+    fromPackage.title = 'Add everything in one of your packages at once';
+    fromPackage.addEventListener('click', async () => {
+      const packs = await loadPackages();
+      if (!packs.length) {
+        toast('No packages yet — build an order, then press "Save as package"');
+        return;
+      }
+      ask('Add a package', [
+        { name: 'which', label: 'Package', type: 'select', options: packs.map((pack, i) => [String(i), `${pack.name} · ${packageSummary(pack)}`]) },
+      ], async (values) => {
+        const pack = packs[Number(values.which)] ?? packs[0];
+        for (const line of pack.lines) {
+          // Sequential on purpose: each line takes the next position, and
+          // the order they were priced in is the order they should read in.
+          // eslint-disable-next-line no-await-in-loop
+          await apiFetch(`/api/finance/orders/${order.id}/lines`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(line),
+          });
+        }
+        toast(`${pack.name} added — ${pack.lines.length} charge${pack.lines.length === 1 ? '' : 's'}`);
+        await refresh();
+      });
+    });
+    actions.append(fromPackage);
+
+    if (order.lines.length) {
+      const asPackage = el('button', 'btn small', 'Save as package');
+      asPackage.type = 'button';
+      asPackage.title = 'Keep these charges and their prices, to reuse on the next client';
+      asPackage.addEventListener('click', () => ask('Save as a package', [
+        { name: 'name', label: 'Call it', placeholder: 'Website and care' },
+        { name: 'brand', label: 'Which business', type: 'select', options: [
+          ['', 'Either'], ['realis', 'Realis Studio'], ['andyssarchives', 'andyssarchives'],
+        ] },
+      ], async (values) => {
+        const name = String(values.name || '').trim();
+        if (!name) throw new Error('Give the package a name');
+        const packs = await loadPackages();
+        const lines = order.lines.map((line) => ({
+          kind: line.kind, description: line.description,
+          unit_cents: line.unit_cents, quantity: line.quantity,
+        }));
+        const next = packs.filter((pack) => pack.name !== name)
+          .concat([{ name, brand: values.brand || null, lines }]);
+        await savePackages(next);
+        toast(`Saved "${name}" — it is on every order now`);
+      }));
+      actions.append(asPackage);
+    }
+
+    const edit = el('button', 'btn small', 'Edit');
+    edit.type = 'button';
+    edit.title = 'Change what this order is, when it started, or what it says';
+    edit.addEventListener('click', () => ask('Edit order', [
+      { name: 'title', label: 'What this order is', value: order.title || '' },
+      { name: 'started_on', label: 'Starts on', type: 'date', value: order.started_on || '' },
+      { name: 'notes', label: 'Note', value: order.notes || '' },
+    ], async (values) => {
+      await apiFetch(`/api/finance/orders/${order.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(values),
+      });
+      toast('Order updated');
+      await refresh();
+    }));
+    actions.append(edit);
+
+    if (order.status !== 'ended') {
+      const end = el('button', 'btn small', 'End order');
+      end.type = 'button';
+      end.title = 'Stop the monthly charges from the date you give';
+      end.addEventListener('click', () => ask('End this order', [
+        { name: 'ended_on', label: 'Last day it runs', type: 'date', value: new Date().toISOString().slice(0, 10) },
+      ], async (values) => {
+        await apiFetch(`/api/finance/orders/${order.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'ended', ended_on: values.ended_on }),
+        });
+        // Ending an order stops money accruing, so it says so plainly rather
+        // than closing in silence.
+        toast(`Ended on ${values.ended_on} — no month after that is charged`);
+        await refresh();
+      }));
+      actions.append(end);
+    } else {
+      const reopen = el('button', 'btn small', 'Reopen');
+      reopen.type = 'button';
+      reopen.title = 'Start charging again from the month you reopen it';
+      reopen.addEventListener('click', async () => {
+        try {
+          await apiFetch(`/api/finance/orders/${order.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: 'active', ended_on: '' }),
+          });
+          toast('Order reopened');
+          await refresh();
+        } catch (error) { toast(error?.message || 'That could not be reopened'); }
+      });
+      actions.append(reopen);
+    }
 
     for (const kind of ['daily', 'hourly']) {
       const logged = order.lines.filter((l) => l.kind === kind);
@@ -402,8 +559,67 @@ export async function missionToProject(mission, { navigate, onChange } = {}) {
   });
 }
 
+/**
+ * Start an order from nothing — no lead, no mission, no project page.
+ *
+ * This is what makes Finance self-sufficient: a client who arrives by phone,
+ * by a friend or by an offer over a coffee can be put into HQ in one pop-up,
+ * a new client created on the spot if there is not one yet, and the charges
+ * added immediately afterwards on the order that opens.
+ */
+export async function newOrder({ navigate, onChange } = {}) {
+  const [clients, projects] = await Promise.all([
+    apiFetch('/api/finance/clients').then((b) => b?.clients ?? []).catch(() => []),
+    apiFetch('/api/projects').then((b) => b?.projects ?? []).catch(() => []),
+  ]);
+
+  ask('New order', [
+    { name: 'client', label: 'Client', type: 'select', options: [
+      ...clients.map((c) => [String(c.id), c.name]),
+      ['new', clients.length ? 'A new client…' : 'A new client'],
+    ] },
+    { name: 'client_name', label: 'New client\u2019s name (only if new)', placeholder: 'Frost Studio' },
+    { name: 'title', label: 'What this order is', placeholder: 'Ice bath treatments' },
+    { name: 'started_on', label: 'Starts on', type: 'date', value: new Date().toISOString().slice(0, 10) },
+    { name: 'slug', label: 'Project (optional)', type: 'select', options: [
+      ['', 'No project'],
+      ...projects.map((project) => [project.slug, project.name]),
+    ] },
+    { name: 'notes', label: 'Note (optional)', placeholder: 'What was agreed' },
+  ], async (values) => {
+    let clientId = Number(values.client);
+    if (values.client === 'new') {
+      const name = String(values.client_name || '').trim();
+      if (!name) throw new Error('Give the new client a name');
+      const made = await apiFetch('/api/finance/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, initials: initialsFrom(name), country: 'BE' }),
+      });
+      clientId = made?.client?.id;
+    }
+    if (!clientId) throw new Error('Pick a client, or create one');
+
+    const order = await apiFetch('/api/finance/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: clientId,
+        slug: values.slug || null,
+        title: String(values.title || '').trim() || 'Untitled order',
+        started_on: values.started_on,
+        notes: values.notes || '',
+      }),
+    });
+    toast('Order started — add what they are charged for');
+    onChange?.();
+    await openOrderPopup(order?.order?.id, { navigate });
+  });
+}
+
 /** Every order, for the Finance screen: one row each, newest first. */
 export async function ordersSection(navigate) {
+  ensureOrderStyles();
   const card = el('section', 'card');
   const eyebrow = el('p', 'eyebrow');
   eyebrow.append(document.createTextNode('Orders'));
@@ -412,13 +628,22 @@ export async function ordersSection(navigate) {
   const body = el('div', 'ord-list');
   card.append(body);
 
+  // The same actions row the order card uses, so the button sits where every
+  // other action in this design sits: under what it acts on.
+  const actions = el('div', 'ord-actions');
+  const start = el('button', 'btn small', '+ New order');
+  start.type = 'button';
+  start.title = 'Start an order for any client, with or without a project';
+  actions.append(start);
+  card.append(actions);
+
   async function paint() {
     body.replaceChildren();
     const list = await apiFetch('/api/finance/orders').then((b) => b?.orders ?? []).catch(() => []);
     eyebrow.querySelectorAll('.n').forEach((n) => n.remove());
     eyebrow.append(el('span', 'n', `${list.length}`));
     if (!list.length) {
-      body.append(el('p', 'hint', 'An order says what a client is charged for on one project — a build, a monthly fee, a day rate. Start one from a project page, a lead or a mission.'));
+      body.append(el('p', 'hint', 'An order says what a client is charged for — a build, a monthly fee, a day rate, an hourly rate. Start one here, or from a project page, a lead or a mission.'));
       return;
     }
     for (const order of list) {
@@ -433,6 +658,8 @@ export async function ordersSection(navigate) {
       body.append(row);
     }
   }
+  start.addEventListener('click', () => newOrder({ navigate, onChange: paint }));
+
   await paint();
   return card;
 }
