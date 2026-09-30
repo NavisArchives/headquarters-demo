@@ -1,6 +1,6 @@
 import {
   listLeads, getLead, patchLeadState, getDraft, saveDraft, clearDraft,
-  getSetting, setSetting, nowIso, ValidationError,
+  getSetting, setSetting, nowIso, ValidationError, upsertLead,
 } from '../db.js';
 import { DEFAULT_PROFILE, compose, profileFor } from '../../shared/outreach.js';
 import { buildDesignedEmail } from '../../shared/email-template.js';
@@ -196,6 +196,9 @@ async function handleCompose(env, uid, url) {
     throw new ValidationError(`mode must be one of ${COMPOSE_MODES.join(', ')}`, 'mode');
   }
   const lang = url.searchParams.get('lang') ?? undefined;
+  // One sentence about this prospect, typed in the pop-up. It only shapes a
+  // freshly composed draft; once a draft is saved the sentence is inside it.
+  const hook = url.searchParams.get('hook') ?? undefined;
 
   const storedProfile = await getSetting(env.DB, 'profile');
   const profile = storedProfile ?? DEFAULT_PROFILE;
@@ -203,7 +206,7 @@ async function handleCompose(env, uid, url) {
   const mappedDraft = savedDraft ? { ...savedDraft, toName: savedDraft.to_name } : null;
 
   const row = buildComposeRow(lead);
-  const composed = compose(row, { lang, mode, profile, draft: mappedDraft ?? undefined });
+  const composed = compose(row, { lang, mode, profile, hook, draft: mappedDraft ?? undefined });
 
   const token = randomToken();
   if (env.OPENS) {
@@ -213,7 +216,12 @@ async function handleCompose(env, uid, url) {
   // The brand signs the email: Realis Studio for a website lead, andyssarchives
   // for UGC. Its address becomes the draft's From, whatever Gmail is connected.
   const signedAs = profileFor(row, profile);
-  const designedHtml = buildDesignedEmail({ body: composed.body, profile: signedAs, pixelUrl });
+  // Only UGC emails are designed. Realis emails go out as Andy's plain text,
+  // so no banner image, no layout: building one anyway is what put the
+  // "A refined website built to convert" picture into the preview.
+  const designedHtml = row.business === 'UGC'
+    ? buildDesignedEmail({ body: composed.body, profile: signedAs, pixelUrl })
+    : '';
 
   return json({
     subject: composed.subject, body: composed.body, toName: composed.toName ?? '', designedHtml,
@@ -235,6 +243,116 @@ async function handleImport(env, request) {
 }
 
 /**
+ * One lead, added by hand.
+ *
+ * The only way into the leads table used to be a full dataset import, and the
+ * empty state literally told the owner to run curl. That is no use to someone
+ * who has just found a surgeon's number on a clinic page and wants it in the
+ * pipeline before he forgets.
+ *
+ * Two things are deliberately NOT taken from the caller:
+ *   - the id, which is derived from the name, because a colliding or
+ *     non-kebab id silently detaches a lead's state or makes it unreachable;
+ *   - the tier, which comes from the dataset's own stored thresholds, so a
+ *     hand-added lead is scored by the same rules as an imported one.
+ * And `business` decides which brand writes to this person, so it is taken
+ * from the dataset rather than typed.
+ */
+async function handleLeadCreate(env, request) {
+  const body = await readJsonObject(request);
+
+  const datasetKey = typeof body.dataset === 'string' ? body.dataset.trim() : '';
+  if (!datasetKey) throw new ValidationError('which list does this lead belong to?', 'dataset');
+  const dataset = await env.DB.prepare(
+    'SELECT key, business, tier_hot, tier_warm FROM datasets WHERE key = ?',
+  ).bind(datasetKey).first();
+  if (!dataset) throw new ValidationError('that list does not exist', 'dataset');
+
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  if (!name) throw new ValidationError('a name is required', 'name');
+
+  const base = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  if (!base) throw new ValidationError('that name has no letters in it', 'name');
+
+  // A name someone already added gets a numbered neighbour rather than
+  // overwriting them. Silently replacing a lead would take its notes,
+  // its drafts and its whole history with it.
+  let id = base;
+  for (let n = 2; n < 50; n += 1) {
+    // eslint-disable-next-line no-await-in-loop -- one probe per collision
+    const taken = await env.DB.prepare('SELECT uid FROM leads WHERE uid = ?').bind(`${datasetKey}/${id}`).first();
+    if (!taken) break;
+    id = `${base}-${n}`;
+  }
+
+  const score = Number.isInteger(body.score) ? body.score : 50;
+  const tier = score >= dataset.tier_hot ? 'Hot' : (score >= dataset.tier_warm ? 'Warm' : 'Cool');
+
+  const email = typeof body.email === 'string' && body.email.trim() ? body.email.trim() : null;
+  const phone = typeof body.phone === 'string' && body.phone.trim() ? body.phone.trim() : null;
+  // A surgeon with no site is the commonest lead worth adding by hand, and
+  // the leads table has always insisted on something in this column. Rather
+  // than invent a URL, it says what is true — and the category says it too,
+  // which is what makes the outreach template pick the "no website" wording
+  // instead of claiming to have come across a site that does not exist.
+  const given = typeof body.website === 'string' ? body.website.trim() : '';
+  const website = given || 'No website found';
+  const hasSite = Boolean(given);
+  const contactType = email ? 'email' : (phone ? 'phone' : 'other');
+
+  const languages = Array.isArray(body.languages)
+    ? body.languages.filter((l) => ['NL', 'FR', 'EN', 'DE'].includes(l))
+    : [];
+
+  const row = {
+    dataset: datasetKey,
+    id,
+    business: dataset.business,
+    name,
+    website,
+    category: typeof body.category === 'string' && body.category.trim()
+      ? body.category.trim()
+      : (hasSite ? 'Own practice site' : 'No site'),
+    subcategory: typeof body.subcategory === 'string' && body.subcategory.trim() ? body.subcategory.trim() : null,
+    city: typeof body.city === 'string' && body.city.trim() ? body.city.trim() : null,
+    area: typeof body.area === 'string' && body.area.trim() ? body.area.trim() : null,
+    region: typeof body.region === 'string' && body.region.trim() ? body.region.trim() : null,
+    country: typeof body.country === 'string' && body.country.trim() ? body.country.trim() : 'Belgium',
+    languages,
+    email,
+    phone,
+    contact: email ?? phone ?? null,
+    contact_type: contactType,
+    score,
+    tier,
+    verified: null,
+  };
+  // The payload is what the outreach templates read for the things that never
+  // became columns. A hand-added lead says plainly where it came from.
+  row.payload = JSON.stringify({
+    ...row,
+    languages,
+    evidence: typeof body.why === 'string' && body.why.trim() ? body.why.trim() : 'Added by hand in HQ.',
+    research: '',
+    extra: {
+      Presence: hasSite ? 'Own practice site' : 'No site',
+      Need: hasSite ? 'unknown' : 'no website',
+      Source: 'added by hand',
+    },
+    contactType,
+  });
+
+  const lead = await upsertLead(env.DB, row);
+  // The list's count is the number of rows it actually has, never a number
+  // a caller supplied.
+  await env.DB.prepare(
+    'UPDATE datasets SET row_count = (SELECT COUNT(*) FROM leads WHERE dataset = ?) WHERE key = ?',
+  ).bind(datasetKey, datasetKey).run();
+  return json({ lead: lead ?? { uid: `${datasetKey}/${id}` } }, 201);
+}
+
+/**
  * Handle the leads and profile-settings routes. Returns null when the path
  * belongs to someone else, so the Worker can carry on matching.
  */
@@ -243,8 +361,9 @@ export async function handleLeads(request, env, url) {
 
   try {
     if (pathname === COLLECTION) {
-      if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405);
-      return await handleList(env, url);
+      if (request.method === 'GET') return await handleList(env, url);
+      if (request.method === 'POST') return await handleLeadCreate(env, request);
+      return json({ error: 'method not allowed' }, 405);
     }
 
     if (pathname === `${COLLECTION}/import`) {

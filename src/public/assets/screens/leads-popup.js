@@ -506,7 +506,8 @@ export function openLeadPopup(leads, startIndex, host) {
       if (!composed.designedHtml) { toast('Nothing to preview yet'); return; }
       openHtmlTab(composed.designedHtml);
     }, 'btn quiet');
-    actions.appendChild(preview);
+    // Plain-text leads have no designed version to preview.
+    if (designed) actions.appendChild(preview);
 
     actions.appendChild(smallButton(
       'Copy',
