@@ -156,7 +156,7 @@ describe('compose', () => {
 
   it('produces subject and body in the requested language', () => {
     const nl = compose(webRow, { lang: 'NL', mode: 'email' });
-    expect(nl.subject).toContain('Uw website');
+    expect(nl.subject).toContain('Ter attentie van Dr');
     const fr = compose(webRow, { lang: 'FR', mode: 'email' });
     expect(fr.subject).toContain('attention du Dr');
   });
@@ -284,7 +284,7 @@ describe('two brands, never mixed', () => {
   const CITY = { EN: 'Brussels', FR: 'Bruxelles', NL: 'Brussel' };
   // Andy's French and Dutch first emails end with his full four-line sign-off;
   // English, and every follow-up, keep the three-line one.
-  const LETTER_END = { FR: 'Bien cordialement,\n\nAndy\nRealis Studio, Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio \u2014 Brussel\n+32 400 00 00 00\nhttps://realisstudio.com' };
+  const LETTER_END = { FR: 'Bien cordialement,\n\nAndy\nRealis Studio, Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\n+32 400 00 00 00\nhttps://realisstudio.com' };
 
   for (const lang of ['EN', 'FR', 'NL']) {
     for (const mode of ['email', 'dm', 'followup']) {
@@ -395,8 +395,8 @@ describe('a website prospect who has no website', () => {
   });
 
   it('offers a first site rather than a redesign', () => {
-    expect(compose(noSite(), { lang: 'EN' }).subject).toMatch(/first website/i);
-    expect(compose(noSite({ languages: ['NL'] }), { lang: 'NL' }).subject).toMatch(/eerste website/i);
+    expect(compose(noSite(), { lang: 'EN' }).subject).toBe('For the attention of Dr A');
+    expect(compose(noSite({ languages: ['NL'] }), { lang: 'NL' }).subject).toBe('Ter attentie van Dr A');
     expect(compose(noSite(), { lang: 'FR' }).subject).toBe('\u00c0 l\u2019attention du Dr A');
   });
 
@@ -409,7 +409,7 @@ describe('a website prospect who has no website', () => {
 
   it('a prospect who does have a site keeps the rebuild pitch', () => {
     const dated = noSite({ category: 'Clinics', extra: { Need: 'dated site' }, languages: ['NL'] });
-    expect(compose(dated, { lang: 'NL' }).subject).toMatch(/Uw website/);
+    expect(compose(dated, { lang: 'NL' }).subject).toBe('Ter attentie van Dr A');
     expect(compose(dated, { lang: 'NL' }).body).toMatch(/bestaande website te vernieuwen/);
   });
 });
@@ -423,8 +423,8 @@ describe('Realis templates: subject, opening and sign-off per language and varia
 
   const SUBJECT = {
     FR: { no: '\u00c0 l\u2019attention du Dr Y', has: '\u00c0 l\u2019attention du Dr Y' },
-    NL: { no: 'Een eerste website voor uw praktijk', has: 'Uw website \u2014 een opmerking van een Brussels studio' },
-    EN: { no: 'A first website for your practice', has: 'Your website \u2014 a note from a Brussels studio' },
+    NL: { no: 'Ter attentie van Dr Y', has: 'Ter attentie van Dr Y' },
+    EN: { no: 'For the attention of Dr Y', has: 'For the attention of Dr Y' },
   };
   const OPENING = {
     // FR and NL are one letter for both cases; only the subject tells them apart.
@@ -453,7 +453,7 @@ describe('Realis templates: subject, opening and sign-off per language and varia
 
       it(`${lang} / ${variant === 'no' ? 'no website' : 'has website'}: ends with the sign-off, carries the example and phone, no stray tokens`, () => {
         const out = compose(lead, { lang, mode: 'email' });
-        const signoff = { FR: 'Bien cordialement,\n\nAndy\nRealis Studio, Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio \u2014 Brussel\n+32 400 00 00 00\nhttps://realisstudio.com' }[lang] || SIGNOFF[lang];
+        const signoff = { FR: 'Bien cordialement,\n\nAndy\nRealis Studio, Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\n+32 400 00 00 00\nhttps://realisstudio.com' }[lang] || SIGNOFF[lang];
         expect(out.body.endsWith(signoff)).toBe(true);
         expect(out.body).toContain('https://www.docteuraubin.example');
         expect(out.body).toContain('+32 400 00 00 00');

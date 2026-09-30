@@ -671,3 +671,12 @@ describe('doctor greeting', async () => {
     expect(applyGreetingName('Beste dokter Haddad,', '', 'NL')).toBe('Beste dokter,');
   });
 });
+
+describe('letterHtml postscript', async () => {
+  const { letterHtml } = await import('../src/public/assets/leads-lib.js');
+  it('keeps the signature intact and sets the P.-S. under it', () => {
+    const html = letterHtml('Bonjour,\n\nTexte.\n\nBien cordialement,\n\nAndy\nRealis Studio, Bruxelles\n+32 400 00 00 00\n\nP.-S. Dites-le-moi.');
+    expect(html).toContain('<div style="font-size:15px;color:#1a1a1a">Andy</div>');
+    expect(html.indexOf('P.-S.')).toBeGreaterThan(html.indexOf('Realis Studio, Bruxelles'));
+  });
+});

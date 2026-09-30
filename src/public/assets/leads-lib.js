@@ -705,6 +705,7 @@ export function letterHtml(body) {
     .replace(/\+\d[\d ]{7,}\d/g, (t) => `<a href="tel:${t.replace(/ /g, '')}" style="color:${color};text-decoration:none;white-space:nowrap">${t}</a>`)
     .replace(/\n/g, '<br>');
   const blocks = String(body || '').trim().split(/\n{2,}/);
+  const postscript = /^P\.?-?S\b/i.test(blocks[blocks.length - 1] || '') && blocks.length > 2 ? blocks.pop() : '';
   // The sign-off is the last block: "Bien à vous,\nAndy\n…", or just
   // "Andy\n…" when the closing words sit in their own paragraph above it.
   let sign = blocks.length > 1 ? blocks.pop().split('\n') : [];
@@ -719,6 +720,7 @@ export function letterHtml(body) {
       + `<div style="font-size:15px;color:#1a1a1a">${esc(name)}</div>`
       + (studio ? `<div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#1a1a1a;margin-top:4px">${esc(studio)}</div>` : '')
       + `<div style="font-size:12px;line-height:1.7;color:#8a8a8a;margin-top:4px">${details.map((line) => live(line, '#8a8a8a')).join('<br>')}</div>`
-      + `</div>` : '');
+      + `</div>` : '')
+    + (postscript ? `<p style="margin:20px 0 0;font-size:12px;color:#8a8a8a">${live(postscript, '#8a8a8a')}</p>` : '');
   return `<div style="font-family:Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1a1a1a;max-width:560px">${paras}${signature}</div>`;
 }
