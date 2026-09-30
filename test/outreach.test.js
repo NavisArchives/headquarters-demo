@@ -282,6 +282,9 @@ describe('two brands, never mixed', () => {
   const PERSONAL = /andyssarchives|contact@andyssarchives\.com|@fieldnote.studio|fieldnote.studio|creator|travel|voyag|gereisd|reis(?:de|d)?\b|UGC|Huizenga/i;
   const PHONE = '+32 400 00 00 00';
   const CITY = { EN: 'Brussels', FR: 'Bruxelles', NL: 'Brussel' };
+  // Andy's French and Dutch first emails end with his full four-line sign-off;
+  // English, and every follow-up, keep the three-line one.
+  const LETTER_END = { FR: 'Bien cordialement,\n\nAndy\nRealis Studio \u2014 Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio \u2014 Brussel\n+32 400 00 00 00\nhttps://realisstudio.com' };
 
   for (const lang of ['EN', 'FR', 'NL']) {
     for (const mode of ['email', 'dm', 'followup']) {
@@ -294,9 +297,8 @@ describe('two brands, never mixed', () => {
           // Andy's own voice for both the first email and the nudge: hardcoded
           // studio, city sign-off and phone. The studio address is deliberately
           // absent; the mail is sent from it.
-          expect(out.body.endsWith(lang === 'FR' && out.subject === 'Un premier site pour votre cabinet'
-            ? 'Andy\nRealis Studio \u2014 Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com'
-            : `Andy\nRealis Studio\n${CITY[lang]}`)).toBe(true);
+          expect(out.body.endsWith(mode === 'email' && LETTER_END[lang]
+            ? LETTER_END[lang] : `Andy\nRealis Studio\n${CITY[lang]}`)).toBe(true);
           expect(out.body).toContain(PHONE);
           expect(out.body).not.toContain('hello@realisstudio.com');
         }
@@ -324,9 +326,7 @@ describe('two brands, never mixed', () => {
           expect(text).not.toMatch(PERSONAL);
           expect(text).toContain('Realis Studio');
           expect(text).toContain(PHONE);
-          expect(out.body.endsWith(lang === 'FR' && variant === 'no site'
-            ? 'Andy\nRealis Studio \u2014 Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com'
-            : `Andy\nRealis Studio\n${CITY[lang]}`)).toBe(true);
+          expect(out.body.endsWith(LETTER_END[lang] || `Andy\nRealis Studio\n${CITY[lang]}`)).toBe(true);
         }
       });
     }
@@ -409,8 +409,8 @@ describe('a website prospect who has no website', () => {
 
   it('a prospect who does have a site keeps the rebuild pitch', () => {
     const dated = noSite({ category: 'Clinics', extra: { Need: 'dated site' }, languages: ['NL'] });
-    expect(compose(dated, { lang: 'NL' }).body).toMatch(/kwam ik uw website tegen/);
-    expect(compose(dated, { lang: 'NL' }).body).toMatch(/vernieuwen/);
+    expect(compose(dated, { lang: 'NL' }).subject).toMatch(/Uw website/);
+    expect(compose(dated, { lang: 'NL' }).body).toMatch(/bestaande website te vernieuwen/);
   });
 });
 
@@ -427,8 +427,9 @@ describe('Realis templates: subject, opening and sign-off per language and varia
     EN: { no: 'A first website for your practice', has: 'Your website \u2014 a note from a Brussels studio' },
   };
   const OPENING = {
-    FR: { no: /envisagiez actuellement de cr\u00e9er ou de faire \u00e9voluer/, has: /j\u2019ai d\u00e9couvert votre site internet/ },
-    NL: { no: /geen duidelijke website lijkt te zijn/, has: /kwam ik uw website tegen/ },
+    // FR and NL are one letter for both cases; only the subject tells them apart.
+    FR: { no: /^Bonjour Docteur Y,/, has: /^Bonjour Docteur Y,/ },
+    NL: { no: /^Beste dokter Y,/, has: /^Beste dokter Y,/ },
     EN: { no: /there does not seem to be a dedicated website/, has: /I came across your website/ },
   };
   const SIGNOFF = {
@@ -447,14 +448,12 @@ describe('Realis templates: subject, opening and sign-off per language and varia
         expect(out.body).toMatch(OPENING[lang][variant]);
         // and never the other variant's opening
         const other = variant === 'no' ? 'has' : 'no';
-        expect(out.body).not.toMatch(OPENING[lang][other]);
+        if (lang === 'EN') expect(out.body).not.toMatch(OPENING[lang][other]);
       });
 
       it(`${lang} / ${variant === 'no' ? 'no website' : 'has website'}: ends with the sign-off, carries the example and phone, no stray tokens`, () => {
         const out = compose(lead, { lang, mode: 'email' });
-        const signoff = lang === 'FR' && variant === 'no'
-          ? 'Bien cordialement,\n\nAndy\nRealis Studio \u2014 Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com'
-          : SIGNOFF[lang];
+        const signoff = { FR: 'Bien cordialement,\n\nAndy\nRealis Studio \u2014 Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio \u2014 Brussel\n+32 400 00 00 00\nhttps://realisstudio.com' }[lang] || SIGNOFF[lang];
         expect(out.body.endsWith(signoff)).toBe(true);
         expect(out.body).toContain('https://www.docteuraubin.example');
         expect(out.body).toContain('+32 400 00 00 00');
@@ -472,7 +471,7 @@ describe('Realis templates: subject, opening and sign-off per language and varia
 
   it('greets by the lead\'s name', () => {
     expect(compose(hasSiteLead('EN'), { lang: 'EN' }).body.startsWith('Hi Dr Y,')).toBe(true);
-    expect(compose(hasSiteLead('FR'), { lang: 'FR' }).body.startsWith('Bonjour Dr Y,')).toBe(true);
-    expect(compose(hasSiteLead('NL'), { lang: 'NL' }).body.startsWith('Hallo Dr Y,')).toBe(true);
+    expect(compose(hasSiteLead('FR'), { lang: 'FR' }).body.startsWith('Bonjour Docteur Y,')).toBe(true);
+    expect(compose(hasSiteLead('NL'), { lang: 'NL' }).body.startsWith('Beste dokter Y,')).toBe(true);
   });
 });

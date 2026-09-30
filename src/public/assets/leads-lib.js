@@ -492,14 +492,24 @@ const GREETING_LINE = /^(Hi there|Hi|Hallo|Hello|Bonjour|Beste)([^\n,!]*)([,!])/
  * line is rewritten in place and the rest of the body left exactly as typed.
  * A body that does not open with a greeting is returned untouched.
  */
+/** Mirrors `surnameOf` in src/shared/outreach.js: everything after the first name. */
+export function surnameOf(name) {
+  const words = String(name || '').trim().replace(/^(?:dr\.?|docteur|dokter|prof\.?)\s+/i, '').split(/\s+/).filter(Boolean);
+  return words.length > 1 ? words.slice(1).join(' ') : (words[0] || '');
+}
+
 export function applyGreetingName(body, name, lang = 'EN') {
   const greeting = GREETINGS[lang] || GREETINGS.EN;
   const text = String(body ?? '');
   const clean = String(name ?? '').trim();
   if (!GREETING_LINE.test(text)) return text;
-  return text.replace(GREETING_LINE, (match, word, rest, punctuation) => (
-    (clean ? greeting.named + clean : greeting.bare) + punctuation
-  ));
+  return text.replace(GREETING_LINE, (match, word, rest, punctuation) => {
+    // "Bonjour Docteur Haddad," / "Beste dokter Haddad,": keep the
+    // title and the greeting word, swap in the new name's surname.
+    const title = rest.match(/^\s+(Docteur|dokter)\b/i);
+    if (title) return `${word} ${title[1]}${clean ? ` ${surnameOf(clean)}` : ''}${punctuation}`;
+    return (clean ? greeting.named + clean : greeting.bare) + punctuation;
+  });
 }
 
 /**

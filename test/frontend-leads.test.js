@@ -657,3 +657,17 @@ describe('letterHtml', async () => {
     expect(letterHtml('a <b>\n\nx\nAndy')).toContain('a &lt;b&gt;');
   });
 });
+
+describe('doctor greeting', async () => {
+  const { applyGreetingName, surnameOf } = await import('../src/public/assets/leads-lib.js');
+  it('takes the family name', () => {
+    expect(surnameOf('Yanis Haddad')).toBe('Haddad');
+    expect(surnameOf('Dr. Pieter Van den Berg')).toBe('Van den Berg');
+    expect(surnameOf('Haddad')).toBe('Haddad');
+  });
+  it('keeps Docteur / dokter when the name is edited', () => {
+    expect(applyGreetingName('Bonjour Docteur Haddad,\n\nx', 'Karim Saleh', 'FR')).toBe('Bonjour Docteur Saleh,\n\nx');
+    expect(applyGreetingName('Beste dokter Haddad,\n\nx', 'Karim Saleh', 'NL')).toBe('Beste dokter Saleh,\n\nx');
+    expect(applyGreetingName('Beste dokter Haddad,', '', 'NL')).toBe('Beste dokter,');
+  });
+});

@@ -436,12 +436,22 @@ function nameFor(row, extra) {
   return ((extra && extra.name) || "").trim() || (row.name || "").trim();
 }
 
+/* "Yanis Haddad" -> "Haddad", for "Bonjour Docteur Haddad". The
+   registers give first name then family name, so everything after the first
+   word is the family name ("Jean Dupuis", "Pieter Van den Berg"). */
+export function surnameOf(name) {
+  var words = String(name || "").trim().replace(/^(?:dr\.?|docteur|dokter|prof\.?)\s+/i, "").split(/\s+/).filter(Boolean);
+  return words.length > 1 ? words.slice(1).join(" ") : (words[0] || "");
+}
+
 function fill(s, row, lang, extra, profile) {
   var p = profile;
   var g = GREET[lang] || GREET.EN;
   /* greet the contact by first name when you have one, otherwise the company itself. */
   var name = nameFor(row, extra);
+  var surname = surnameOf(name);
   return s.replace(/\{\{greeting\}\}/g, name ? g.named + name : g.bare)
+          .replace(/ \{\{surname\}\}/g, surname ? " " + surname : "")
           .replace(/\{\{name\}\}/g, name || (lang === "EN" ? "there" : ""))
           .replace(/\{\{brand\}\}/g, row.name)
           .replace(/\{\{hook\}\}/g, (extra && extra.hook) || hookFor(row, lang))
@@ -489,15 +499,23 @@ var REALIS_SIGN = {
   FR: "Bien \u00e0 vous,\nAndy\nRealis Studio\n" + REALIS_CITY.FR,
   NL: "Met vriendelijke groet,\nAndy\nRealis Studio\n" + REALIS_CITY.NL
 };
+/* Andy's own French and Dutch first emails, word for word. Each is written
+   for both cases ("créer ou faire évoluer", "nieuwe ... of bestaande"), so a
+   surgeon with a site and one without get the same letter; only the subject
+   differs. {{surname}} is the doctor's family name. */
+var REALIS_LETTER = {
+  FR: "Bonjour Docteur {{surname}},\n\nJe suis Andy, de Realis Studio, un studio bruxellois sp\u00e9cialis\u00e9 dans la conception de sites web pour les chirurgiens plasticiens et les professionnels de la m\u00e9decine esth\u00e9tique.\n\nNous avons r\u00e9cemment r\u00e9alis\u00e9 le site du Dr Marc Aubin, en mettant l\u2019accent sur la pr\u00e9sentation de son expertise et l\u2019exp\u00e9rience des patients.\n\nVous pouvez d\u00e9couvrir notre travail ici :\nhttps://www.docteuraubin.example\n\nJe souhaitais savoir si vous envisagiez actuellement de cr\u00e9er ou de faire \u00e9voluer votre site internet.\n\nSi cela vous int\u00e9resse, je serais ravi d\u2019\u00e9changer bri\u00e8vement avec vous afin de comprendre vos besoins et de vous adresser une proposition adapt\u00e9e.\n\nBien cordialement,\n\nAndy\nRealis Studio \u2014 Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com",
+  NL: "Beste dokter {{surname}},\n\nMijn naam is Andy en ik neem contact met u op namens Realis Studio, een Brusselse studio gespecialiseerd in het ontwerpen en ontwikkelen van websites voor plastisch chirurgen en esthetische praktijken.\n\nOnlangs realiseerden we de website van Dr. Marc Aubin, met bijzondere aandacht voor de presentatie van zijn expertise en de gebruikservaring van pati\u00ebnten.\n\nU kunt ons werk hier bekijken:\nhttps://www.docteuraubin.example\n\nIk vroeg me af of u momenteel overweegt om een nieuwe website te laten ontwikkelen of uw bestaande website te vernieuwen.\n\nMocht u interesse hebben, dan bespreek ik graag kort uw wensen om u vervolgens een voorstel op maat te kunnen bezorgen.\n\nMet vriendelijke groeten,\n\nAndy\nRealis Studio \u2014 Brussel\n+32 400 00 00 00\nhttps://realisstudio.com"
+};
+
 var REALIS_NO_SITE = {
   FR: {
     subject: "Un premier site pour votre cabinet",
-    // Andy's own French text, word for word, sign-off included.
-    body: "{{greeting}},\n\n" + "Je suis Andy, de Realis Studio, un studio bruxellois sp\u00e9cialis\u00e9 dans la conception de sites web pour les chirurgiens plasticiens et les professionnels de la m\u00e9decine esth\u00e9tique.\n\nNous avons r\u00e9cemment r\u00e9alis\u00e9 le site du Dr Marc Aubin, en mettant l\u2019accent sur la pr\u00e9sentation de son expertise et l\u2019exp\u00e9rience des patients.\n\nVous pouvez d\u00e9couvrir notre travail ici :\nhttps://www.docteuraubin.example\n\nJe souhaitais savoir si vous envisagiez actuellement de cr\u00e9er ou de faire \u00e9voluer votre site internet.\n\nSi cela vous int\u00e9resse, je serais ravi d\u2019\u00e9changer bri\u00e8vement avec vous afin de comprendre vos besoins et de vous adresser une proposition adapt\u00e9e.\n\nBien cordialement,\n\nAndy\nRealis Studio \u2014 Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com"
+    body: REALIS_LETTER.FR
   },
   NL: {
     subject: "Een eerste website voor uw praktijk",
-    body: "{{greeting}},\n\n" + "Tijdens wat onderzoek naar uw praktijk merkte ik dat er momenteel geen duidelijke website lijkt te zijn waarop uw expertise, behandelingen en praktijk worden voorgesteld.\n\nMet Realis Studio, een webstudio in Brussel, bouw ik meertalige websites voor artsen, chirurgen en klinieken. Een recent voorbeeld van ons werk:\nDr. Marc Aubin \u2014 https://www.docteuraubin.example\n\nZou een professionele website voor uw praktijk u interesseren? Antwoord dan gerust op deze mail of bel me op +32 400 00 00 00." + "\n\n" + REALIS_SIGN.NL
+    body: REALIS_LETTER.NL
   },
   EN: {
     subject: "A first website for your practice",
@@ -508,11 +526,11 @@ var REALIS_NO_SITE = {
 var REALIS_HAS_SITE = {
   FR: {
     subject: "Votre site \u2014 une remarque d\u2019un studio bruxellois",
-    body: "{{greeting}},\n\n" + "En faisant quelques recherches sur votre pratique, j\u2019ai d\u00e9couvert votre site internet.\n\n\u00c0 la t\u00eate de Realis Studio, un studio web bas\u00e9 \u00e0 Bruxelles, je cr\u00e9e des sites multilingues pour m\u00e9decins, chirurgiens et cliniques. Un exemple r\u00e9cent de notre travail :\nDr Marc Aubin \u2014 https://www.docteuraubin.example\n\nJe voulais simplement savoir si vous envisageriez de moderniser votre site actuel : un design plus contemporain, une meilleure exp\u00e9rience mobile et une structure plus claire pour vos patients. Si c\u2019est le cas, j\u2019en discuterais volontiers, sans engagement \u2014 r\u00e9pondez-moi directement ou appelez-moi au +32 400 00 00 00." + "\n\n" + REALIS_SIGN.FR
+    body: REALIS_LETTER.FR
   },
   NL: {
     subject: "Uw website \u2014 een opmerking van een Brussels studio",
-    body: "{{greeting}},\n\n" + "Tijdens wat onderzoek naar uw praktijk kwam ik uw website tegen.\n\nMet Realis Studio, een webstudio in Brussel, bouw ik meertalige websites voor artsen, chirurgen en klinieken. Een recent voorbeeld van ons werk:\nDr. Marc Aubin \u2014 https://www.docteuraubin.example\n\nStaat u ervoor open om uw huidige website te vernieuwen, met een modernere uitstraling, een betere mobiele ervaring en een duidelijkere structuur voor pati\u00ebnten? Dan bespreek ik het graag vrijblijvend \u2014 antwoord gerust op deze mail of bel me op +32 400 00 00 00." + "\n\n" + REALIS_SIGN.NL
+    body: REALIS_LETTER.NL
   },
   EN: {
     subject: "Your website \u2014 a note from a Brussels studio",
