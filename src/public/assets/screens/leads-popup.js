@@ -459,7 +459,7 @@ export function openLeadPopup(leads, startIndex, host) {
     copyTemplate.type = 'button';
     copyTemplate.addEventListener('click', () => {
       if (copyTemplate.disabled) return;
-      const copied = copyRichHtml(letterHtml(body.value));
+      const copied = copyRichHtml(letterHtml(body.value, composed.pixelUrl));
       const win = openTab(gmailComposeUrl(lead.email, subject.value, ''));
       if (!win) {
         toast('Your browser blocked the Gmail window. Allow pop-ups for this page, then press Copy template again.');

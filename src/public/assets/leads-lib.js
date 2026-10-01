@@ -698,7 +698,7 @@ export function csvFilename(business, now = Date.now()) {
  * set in clean type, links live, and the sign-off under a thin rule. No
  * images and no layout tables, so it reads like a person wrote it.
  */
-export function letterHtml(body) {
+export function letterHtml(body, pixelUrl = '') {
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const live = (s, color = '#1a1a1a') => esc(s)
     .replace(/https?:\/\/[^\s<]+[^\s<.,:;!?)]/g, (u) => `<a href="${u}" style="color:${color};text-decoration:underline;text-underline-offset:2px">${u.replace(/^https?:\/\/(www\.)?/, '')}</a>`)
@@ -722,5 +722,9 @@ export function letterHtml(body) {
       + `<div style="font-size:12px;line-height:1.7;color:#8a8a8a;margin-top:4px">${details.map((line) => live(line, '#8a8a8a')).join('<br>')}</div>`
       + `</div>` : '')
     + (postscript ? `<p style="margin:20px 0 0;font-size:12px;color:#8a8a8a">${live(postscript, '#8a8a8a')}</p>` : '');
-  return `<div style="font-family:Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1a1a1a;max-width:560px">${paras}${signature}</div>`;
+  // The open pixel: 1x1, no alt text, so it never shows or reads aloud.
+  const pixel = /^https:\/\/[^\s"<>]+\.gif$/.test(pixelUrl)
+    ? `<img src="${pixelUrl}" width="1" height="1" alt="" style="display:block;border:0;width:1px;height:1px">`
+    : '';
+  return `<div style="font-family:Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1a1a1a;max-width:560px">${paras}${signature}${pixel}</div>`;
 }

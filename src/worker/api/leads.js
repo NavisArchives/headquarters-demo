@@ -60,6 +60,15 @@ async function readJsonObject(request) {
   return body;
 }
 
+const PUBLIC_ORIGIN = 'https://hq.example.com';
+
+/** Where the open pixel is served from: the request's own origin when that is
+ *  the public HQ, otherwise the deployed one (env.PUBLIC_ORIGIN overrides). */
+function pixelOrigin(env, url) {
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname) || url.hostname.endsWith('.localhost');
+  return local ? (env.PUBLIC_ORIGIN || PUBLIC_ORIGIN) : url.origin;
+}
+
 function randomToken() {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -212,7 +221,9 @@ async function handleCompose(env, uid, url) {
   if (env.OPENS) {
     await env.OPENS.put(`token:${token}`, JSON.stringify({ uid, sentAt: nowIso() }));
   }
-  const pixelUrl = `${url.origin}/px/${token}.gif`;
+  // The recipient's mail client fetches this, so it must be a public address:
+  // HQ usually runs on localhost, which nobody outside this Mac can reach.
+  const pixelUrl = `${pixelOrigin(env, url)}/px/${token}.gif`;
   // The brand signs the email: Realis Studio for a website lead, andyssarchives
   // for UGC. Its address becomes the draft's From, whatever Gmail is connected.
   const signedAs = profileFor(row, profile);
@@ -225,7 +236,7 @@ async function handleCompose(env, uid, url) {
 
   return json({
     subject: composed.subject, body: composed.body, toName: composed.toName ?? '', designedHtml,
-    from: signedAs.email, brand: signedAs.studio,
+    from: signedAs.email, brand: signedAs.studio, pixelUrl,
   });
 }
 

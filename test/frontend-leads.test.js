@@ -680,3 +680,12 @@ describe('letterHtml postscript', async () => {
     expect(html.indexOf('P.-S.')).toBeGreaterThan(html.indexOf('Realis Studio, Bruxelles'));
   });
 });
+
+describe('letterHtml open pixel', async () => {
+  const { letterHtml } = await import('../src/public/assets/leads-lib.js');
+  it('adds a 1x1 pixel only for a public https gif', () => {
+    expect(letterHtml('Hi,\n\nText.\n\nThanks,\nAndy', 'https://hq.example.com/px/abc.gif')).toContain('<img src="https://hq.example.com/px/abc.gif" width="1" height="1" alt=""');
+    expect(letterHtml('Hi,\n\nText.\n\nThanks,\nAndy', 'http://localhost:8787/px/abc.gif')).not.toContain('<img');
+    expect(letterHtml('Hi,\n\nText.\n\nThanks,\nAndy')).not.toContain('<img');
+  });
+});
