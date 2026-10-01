@@ -749,3 +749,21 @@ describe('naming a follow-up invoice', () => {
     expect(db.projectSubject('Brand film')).toBe('Brand film');
   });
 });
+
+describe('a void that was never sent', () => {
+  it('can be undone and deleted, freeing the client index for part 2', async () => {
+    await withDatabase(async (database) => {
+      const { issued: parent, client } = await seedRunningInvoice(database);
+      const stray = await db.createInvoice(database, { client_id: client.id, subject: 'Stray', vat_treatment: 'exempt_small' });
+      await db.setInvoiceLines(database, stray.id, [{ description: 'Website', quantity: 1, unit_cents: 130000 }]);
+      await db.issueInvoice(database, stray.id, '2026-10-01');
+      await db.voidInvoice(database, stray.id, 'made by mistake');
+
+      await db.unissueInvoice(database, stray.id);
+      expect(await db.deleteDraft(database, stray.id)).toBe(true);
+
+      const part = await db.createPartInvoice(database, parent.id);
+      expect((await db.issueInvoice(database, part.id, '2026-10-01')).number).toBe('5.R.A.L.02');
+    });
+  }, 30000);
+});

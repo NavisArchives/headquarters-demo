@@ -1760,7 +1760,8 @@ export async function unissueInvoice(db, id) {
   if (!current) return null;
 
   if (current.number === null) throw new ValidationError('this invoice is still a draft', 'status');
-  if (current.status === 'void') throw new ValidationError('a void invoice cannot be undone', 'status');
+  // A void that never left the building is a mistake like any other; it can
+  // go back too. One that was sent is caught just below.
   if (current.sent_on) {
     throw new ValidationError('this invoice was sent to the client — void it or issue a credit note instead', 'status');
   }
@@ -1782,7 +1783,7 @@ export async function unissueInvoice(db, id) {
      SET number = NULL, seq = NULL, year = NULL, status = 'draft', issued_on = NULL, due_on = NULL,
          notes = TRIM(notes || CHAR(10) || 'Issue undone on ' || ? || ' (was ' || number || ', never sent).'),
          updated_at = ?
-     WHERE id = ? AND number IS NOT NULL AND sent_on IS NULL AND status = 'issued'
+     WHERE id = ? AND number IS NOT NULL AND sent_on IS NULL AND status IN ('issued', 'void')
      RETURNING ${INVOICE_COLUMNS}`,
   ).bind(at.slice(0, 10), at, id).first());
 }

@@ -872,13 +872,22 @@ function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
   // Numbered by mistake and never sent: it can go back to being a draft (and
   // then be fixed or deleted) as long as no newer number follows it — the
   // server checks that and says which invoice to undo first.
-  if (invoice.status === 'issued' && !invoice.sent_on && !invoice.payments?.length) {
+  if (invoice.number && !invoice.sent_on && !invoice.payments?.length) {
     const undo = el('div', 'sub-form');
     undo.append(el('p', 'label', 'Not sent yet?'));
-    undo.append(el('p', null, `Undo the issue to turn ${invoice.number} back into a draft and free its number. You can then correct it or delete it. Only the newest invoice can be undone, so the numbering never has a gap.`));
+    undo.append(el('p', null, `${invoice.number} was never sent. Undo the issue to turn it back into a draft, or delete it outright. Either way its number is freed. Only the newest invoice can be undone, so the numbering never has a gap.`));
     undo.append(action('Undo issue', async () => {
       await send(`${base}/invoices/${invoice.id}/unissue`, 'POST', {});
       await reopen();
+    }, opts));
+    // Made by mistake and never sent: gone in one click. Same guard as above —
+    // the number is freed first, so nothing is left with a gap.
+    undo.append(action('Delete invoice', async () => {
+      if (!window.confirm(`Delete ${invoice.number} for good? It was never sent, so its number is freed for the next invoice.`)) return;
+      await send(`${base}/invoices/${invoice.id}/unissue`, 'POST', {});
+      await send(`${base}/invoices/${invoice.id}`, 'DELETE', {});
+      await refresh();
+      dialog.close();
     }, opts));
     wrap.append(undo);
   }
