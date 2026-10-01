@@ -368,11 +368,11 @@ describe('part 2 of the prepayment', () => {
       const { issued: parent } = await seedRunningInvoice(database);
 
       const part = await db.createPartInvoice(database, parent.id);
-      expect(part.subject).toBe('Visual creation package - Prepayment - Part 2');
+      expect(part.subject).toBe('Visual creation package - Part 2 (final invoice)');
       expect(part.parent_id).toBe(parent.id);
       expect(part.total_cents).toBe(130000);
       expect(part.lines).toHaveLength(1);
-      expect(part.lines[0].description).toBe('Balance of Visual creation package - Prepayment');
+      expect(part.lines[0].description).toBe('Balance of Visual creation package — project total €3,000.00, prepayment €1,700.00 invoiced on 5.R.A.L.01');
       expect(part.computed_status).toBe('draft');
 
       // A draft is not an invoice anyone has been sent: the parent still
@@ -507,7 +507,7 @@ describe('the guards, on the engine that enforces them', () => {
 
       const again = await db.createPartInvoice(database, parent.id);
       expect(again.total_cents).toBe(130000);
-      expect(again.subject).toBe('Visual creation package - Prepayment - Part 2');
+      expect(again.subject).toBe('Visual creation package - Part 2 (final invoice)');
     });
   }, 30000);
 
@@ -683,4 +683,62 @@ describe('saveInvoice writes the header and the lines atomically', () => {
       expect(await db.saveInvoice(database, 999999, {}, [{ description: 'X', quantity: 1, unit_cents: 100 }])).toBeNull();
     });
   }, 30000);
+});
+
+describe('undoing an issue that never left the building', () => {
+  /** The 1 Oct 2026 situation: a stray second prepayment was numbered
+   *  1.R.A.L.02, then part 2 was numbered 2.R.A.L.03. Neither was sent. */
+  async function strayThenPart(database) {
+    const { issued: parent, client } = await seedRunningInvoice(database);
+    const stray = await db.createInvoice(database, {
+      client_id: client.id, subject: 'Visual creation package - Prepayment', kind: 'prepayment', request_cents: 130000,
+    });
+    await db.setInvoiceLines(database, stray.id, [{ description: 'Website', quantity: 1, unit_cents: 300000 }]);
+    const strayIssued = await db.issueInvoice(database, stray.id, '2026-10-01');
+    const part = await db.createPartInvoice(database, parent.id);
+    const partIssued = await db.issueInvoice(database, part.id, '2026-10-01');
+    return { parent, strayIssued, partIssued };
+  }
+
+  it('refuses the older one while a newer number follows, then lets both unwind with no gap', async () => {
+    await withDatabase(async (database) => {
+      const { strayIssued, partIssued } = await strayThenPart(database);
+      expect(strayIssued.number).toBe('1.R.A.L.02');
+      expect(partIssued.number).toBe('2.R.A.L.03');
+
+      await expect(db.unissueInvoice(database, strayIssued.id))
+        .rejects.toMatchObject({ field: 'number', message: expect.stringContaining('2.R.A.L.03') });
+
+      const partDraft = await db.unissueInvoice(database, partIssued.id);
+      expect(partDraft.number).toBeNull();
+      expect(partDraft.status).toBe('draft');
+
+      await db.unissueInvoice(database, strayIssued.id);
+      expect(await db.deleteDraft(database, strayIssued.id)).toBe(true);
+
+      // Re-issued, part 2 takes the number the stray had: no gap.
+      const again = await db.issueInvoice(database, partIssued.id, '2026-10-01');
+      expect(again.number).toBe('1.R.A.L.02');
+    });
+  }, 30000);
+
+  it('refuses a sent invoice, a paid one, and a parent with a live part', async () => {
+    await withDatabase(async (database) => {
+      const { parent, partIssued } = await strayThenPart(database);
+      await expect(db.unissueInvoice(database, parent.id)).rejects.toMatchObject({ field: 'status' });
+
+      await db.markSent(database, partIssued.id);
+      await expect(db.unissueInvoice(database, partIssued.id))
+        .rejects.toMatchObject({ message: expect.stringContaining('credit note') });
+    });
+  }, 30000);
+});
+
+describe('naming a follow-up invoice', () => {
+  it('drops the parent role from the subject', () => {
+    expect(db.projectSubject('Visual creation package - Prepayment')).toBe('Visual creation package');
+    expect(db.projectSubject('Visual creation package - Prepayment - Part 2')).toBe('Visual creation package');
+    expect(db.projectSubject('Website — Deposit')).toBe('Website');
+    expect(db.projectSubject('Brand film')).toBe('Brand film');
+  });
 });

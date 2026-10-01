@@ -18,7 +18,7 @@ const result = (key, value, status = 200) => (value ? json({ [key]: value }, sta
  *  which is a 400 where the honest answer is 404. */
 const ID = '([1-9]\\d*)';
 const CLIENT_PATH = new RegExp(`^/api/finance/clients/${ID}$`);
-const INVOICE_PATH = new RegExp(`^/api/finance/invoices/${ID}(?:/(lines|issue|sent|paid|void|part|payments))?$`);
+const INVOICE_PATH = new RegExp(`^/api/finance/invoices/${ID}(?:/(lines|issue|unissue|sent|paid|void|part|payments))?$`);
 const PROJECT_PATH = /^\/api\/finance\/projects\/([^/]+)$/;
 // `days` and `hours` are the same action under two honest names: the line's
 // kind decides which unit is written, so the path only has to read true.
@@ -226,6 +226,7 @@ export async function handleFinance(request, env, url, projects) {
         if (action === 'paid') return invoiceResult(await db.markPaid(env.DB, id));
         if (action === 'void') return invoiceResult(await db.voidInvoice(env.DB, id, input.reason));
         if (action === 'part') return invoiceResult(await db.createPartInvoice(env.DB, id), 201);
+        if (action === 'unissue') return invoiceResult(await db.unissueInvoice(env.DB, id));
       }
     }
     return json({ error: knownPath ? 'Method or route not available' : 'Not found' }, knownPath ? 405 : 404);

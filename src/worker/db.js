@@ -1607,6 +1607,22 @@ export async function voidInvoice(db, id, reason) {
   ).bind(reasonText, at, id).first());
 }
 
+/** "Visual creation package - Prepayment" -> "Visual creation package".
+ *  Strips a trailing role (prepayment, deposit, part N) so a follow-up
+ *  invoice can name the project without inheriting the parent's role. */
+export function projectSubject(subject) {
+  let out = String(subject ?? '').trim();
+  const role = /\s*[-–—:]\s*(?:prepayment|pre-payment|deposit|advance|acompte|voorschot|part\s*\d+(?:\s*\([^)]*\))?)\s*$/i;
+  while (role.test(out)) out = out.replace(role, '').trim();
+  return out;
+}
+
+/** €1,700.00 — for text that is printed on an invoice line. */
+function euros(cents) {
+  const value = (Number(cents) || 0) / 100;
+  return `€${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 /** Part 2: the rest of a prepayment's project, as its own draft invoice
  *  pointing back at the invoice that asked for part 1.
  *
@@ -1656,7 +1672,9 @@ export async function createPartInvoice(db, parentId) {
   );
   if (remaining <= 0) throw new ValidationError('nothing is left to invoice on this project', 'request_cents');
 
-  const subject = parent.subject || 'Project';
+  // The parent's subject carries its own role ("… - Prepayment"); part 2 is
+  // not a prepayment, so it gets the project's name and its own role.
+  const subject = projectSubject(parent.subject) || 'Project';
   const at = nowIso();
 
   const draft = await db.prepare(
@@ -1671,7 +1689,7 @@ export async function createPartInvoice(db, parentId) {
   ).bind(
     parent.client_id,
     parent.slug,
-    `${subject} - Part ${part}`,
+    `${subject} - Part ${part} (final invoice)`,
     parent.po_number,
     parent.currency,
     parent.vat_treatment,
@@ -1682,10 +1700,68 @@ export async function createPartInvoice(db, parentId) {
   ).first();
 
   await setInvoiceLines(db, draft.id, [
-    { description: `Balance of ${subject}`, quantity: 1, unit_cents: remaining },
+    // The final invoice names the whole and what was already asked for, so
+    // the two documents reconcile on their own (deposit, then balance).
+    {
+      description: `Balance of ${subject} — project total ${euros(parent.total_cents)}, `
+        + `prepayment ${euros(Number(parent.requested_cents) + Number(parent.in_flight_cents ?? 0))} invoiced on ${parent.number}`,
+      quantity: 1,
+      unit_cents: remaining,
+    },
   ]);
 
   return getInvoice(db, draft.id);
+}
+
+/** Undo an issue: an invoice that was numbered but never left the building
+ *  goes back to being a draft, and its number is freed.
+ *
+ *  Belgian numbering may not have gaps, so this is only allowed where it
+ *  cannot leave one: the invoice must be the newest in its series and year,
+ *  hold its client's newest index, never have been sent, carry no payments,
+ *  and have no live part invoice hanging off it. Anything that was sent is
+ *  corrected the legal way instead (void it, or a credit note). Each refusal
+ *  says what stands in the way, so the screen can tell the owner what to undo
+ *  first. */
+export async function unissueInvoice(db, id) {
+  assertId(id);
+  const current = await db.prepare(
+    `SELECT i.id, i.number, i.status, i.sent_on, i.series, i.year, i.seq, i.client_id,
+            (SELECT COUNT(*) FROM payments p WHERE p.invoice_id = i.id) AS payment_count,
+            (SELECT COUNT(*) FROM invoices c WHERE c.parent_id = i.id AND c.status != 'void') AS live_children,
+            (SELECT v.number FROM invoices v WHERE v.series = i.series AND v.year = i.year AND v.seq > i.seq
+              ORDER BY v.seq DESC LIMIT 1) AS newer_number,
+            (SELECT COUNT(*) FROM invoices w WHERE w.client_id = i.client_id AND w.number IS NOT NULL) AS client_numbered
+     FROM invoices i WHERE i.id = ?`,
+  ).bind(id).first();
+  if (!current) return null;
+
+  if (current.number === null) throw new ValidationError('this invoice is still a draft', 'status');
+  if (current.status === 'void') throw new ValidationError('a void invoice cannot be undone', 'status');
+  if (current.sent_on) {
+    throw new ValidationError('this invoice was sent to the client — void it or issue a credit note instead', 'status');
+  }
+  if (Number(current.payment_count) > 0) throw new ValidationError('this invoice has payments recorded against it', 'status');
+  if (Number(current.live_children) > 0) {
+    throw new ValidationError('a part invoice is linked to this one — undo or delete that part first', 'parent_id');
+  }
+  if (current.newer_number) {
+    throw new ValidationError(`${current.newer_number} was issued after this one — undo that invoice first`, 'number');
+  }
+  const clientIndex = Number(String(current.number).split('.').pop());
+  if (clientIndex !== Number(current.client_numbered)) {
+    throw new ValidationError("this is not the client's newest invoice — undo the newer one first", 'number');
+  }
+
+  const at = nowIso();
+  return withBalance(db, await db.prepare(
+    `UPDATE invoices
+     SET number = NULL, seq = NULL, year = NULL, status = 'draft', issued_on = NULL, due_on = NULL,
+         notes = TRIM(notes || CHAR(10) || 'Issue undone on ' || ? || ' (was ' || number || ', never sent).'),
+         updated_at = ?
+     WHERE id = ? AND number IS NOT NULL AND sent_on IS NULL AND status = 'issued'
+     RETURNING ${INVOICE_COLUMNS}`,
+  ).bind(at.slice(0, 10), at, id).first());
 }
 
 /** Drafts only — an issued invoice's number must never disappear. */

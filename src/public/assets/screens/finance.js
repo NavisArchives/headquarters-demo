@@ -869,6 +869,20 @@ function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
     wrap.append(part);
   }
 
+  // Numbered by mistake and never sent: it can go back to being a draft (and
+  // then be fixed or deleted) as long as no newer number follows it — the
+  // server checks that and says which invoice to undo first.
+  if (invoice.status === 'issued' && !invoice.sent_on && !invoice.payments?.length) {
+    const undo = el('div', 'sub-form');
+    undo.append(el('p', 'label', 'Not sent yet?'));
+    undo.append(el('p', null, `Undo the issue to turn ${invoice.number} back into a draft and free its number. You can then correct it or delete it. Only the newest invoice can be undone, so the numbering never has a gap.`));
+    undo.append(action('Undo issue', async () => {
+      await send(`${base}/invoices/${invoice.id}/unissue`, 'POST', {});
+      await reopen();
+    }, opts));
+    wrap.append(undo);
+  }
+
   if (invoice.status !== 'void') {
     const voidBox = el('div', 'sub-form');
     voidBox.append(el('p', 'label', 'Void'));

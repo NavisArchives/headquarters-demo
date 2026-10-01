@@ -1245,10 +1245,10 @@ describe('createPartInvoice — part 2 of a prepayment', () => {
     await createPartInvoice(db, 1);
 
     const insert = db.calls.find((c) => c.sql.includes('INSERT INTO invoices'));
-    expect(insert.args).toContain('Visual creation package - Prepayment - Part 2');
+    expect(insert.args).toContain('Visual creation package - Part 2 (final invoice)');
     expect(insert.args).toContain(1); // parent_id, bound
     const line = db.calls.find((c) => c.sql.includes('INSERT INTO invoice_lines'));
-    expect(line.args).toContain('Balance of Visual creation package - Prepayment');
+    expect(line.args.some((arg) => String(arg).startsWith('Balance of Visual creation package — project total'))).toBe(true);
     expect(line.args).toContain(130000);
   });
 
