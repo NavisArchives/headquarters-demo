@@ -150,7 +150,9 @@ describe('turning an order into an invoice', () => {
       await orders.logOrderWork(database, order.id, { line_id: day.id, happened_on: '2026-09-11', quantity: 0.5 });
       await orders.getOrder(database, order.id, { today: '2026-09-22' });
 
-      const made = await orders.invoiceOrder(database, order.id);
+      // Pinned like the reads around it: on the real date a new month's Care
+      // charge is accrued and the total moves.
+      const made = await orders.invoiceOrder(database, order.id, { today: '2026-09-22' });
       const descriptions = made.invoice.lines.map((l) => l.description);
       expect(descriptions).toContain('Website build');
       expect(descriptions.some((d) => d.startsWith('Care · 2026-07'))).toBe(true);
