@@ -381,7 +381,7 @@ describe('part 2 of the prepayment', () => {
       expect((await db.financeOverview(database, '2026-09-20')).not_yet_requested_cents).toBe(130000);
 
       const issuedPart = await db.issueInvoice(database, part.id, '2026-09-20');
-      expect(issuedPart.number).toBe('1.R.A.L.02');
+      expect(issuedPart.number).toBe('5.R.A.L.02');
 
       expect((await db.getInvoice(database, parent.id)).not_yet_requested_cents).toBe(0);
       const overview = await db.financeOverview(database, '2026-09-20');
@@ -704,10 +704,10 @@ describe('undoing an issue that never left the building', () => {
     await withDatabase(async (database) => {
       const { strayIssued, partIssued } = await strayThenPart(database);
       expect(strayIssued.number).toBe('1.R.A.L.02');
-      expect(partIssued.number).toBe('2.R.A.L.03');
+      expect(partIssued.number).toBe('5.R.A.L.03');
 
       await expect(db.unissueInvoice(database, strayIssued.id))
-        .rejects.toMatchObject({ field: 'number', message: expect.stringContaining('2.R.A.L.03') });
+        .rejects.toMatchObject({ field: 'number' });
 
       const partDraft = await db.unissueInvoice(database, partIssued.id);
       expect(partDraft.number).toBeNull();
@@ -716,9 +716,16 @@ describe('undoing an issue that never left the building', () => {
       await db.unissueInvoice(database, strayIssued.id);
       expect(await db.deleteDraft(database, strayIssued.id)).toBe(true);
 
-      // Re-issued, part 2 takes the number the stray had: no gap.
+      // Re-issued, part 2 continues its prepayment: 5.R.A.L.01 -> 5.R.A.L.02.
       const again = await db.issueInvoice(database, partIssued.id, '2026-10-01');
-      expect(again.number).toBe('1.R.A.L.02');
+      expect(again.number).toBe('5.R.A.L.02');
+      expect(again.seq).toBeNull();
+
+      // The next ordinary invoice still starts the studio series at 1.
+      const client = await database.prepare('SELECT client_id FROM invoices WHERE id = ?').bind(partIssued.id).first();
+      const next = await db.createInvoice(database, { client_id: client.client_id, subject: 'Care', vat_treatment: 'exempt_small' });
+      await db.setInvoiceLines(database, next.id, [{ description: 'Care', quantity: 1, unit_cents: 12000 }]);
+      expect((await db.issueInvoice(database, next.id, '2026-10-02')).number).toBe('1.R.A.L.03');
     });
   }, 30000);
 

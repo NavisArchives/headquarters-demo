@@ -1364,7 +1364,8 @@ export async function issueInvoice(db, id, on) {
   if (on !== undefined && on !== null) requireDate(on, 'on');
 
   const current = await db.prepare(
-    `SELECT i.id, i.client_id, i.vat_treatment, c.initials, c.vat_number
+    `SELECT i.id, i.client_id, i.vat_treatment, c.initials, c.vat_number,
+            (SELECT p.number FROM invoices p WHERE p.id = i.parent_id AND p.number IS NOT NULL) AS parent_number
      FROM invoices i JOIN clients c ON c.id = i.client_id
      WHERE i.id = ?`,
   ).bind(id).first();
@@ -1389,6 +1390,28 @@ export async function issueInvoice(db, id, on) {
   // request.
   const nextSeq = "(SELECT COALESCE(MAX(v.seq), 0) + 1 FROM invoices v WHERE v.series = invoices.series AND v.year = ?)";
   const nextForClient = "(SELECT COUNT(*) + 1 FROM invoices WHERE client_id = ? AND number IS NOT NULL)";
+
+  // A part invoice continues its prepayment's number rather than starting a
+  // new one: part 2 of 5.R.A.L.01 is 5.R.A.L.02 — same `n`, the client's next
+  // index. It takes no `seq`, so the series counter is not consumed, and the
+  // client index alone keeps the number unique.
+  if (current.parent_number) {
+    const n = String(current.parent_number).split('.')[0];
+    const part = await db.prepare(
+      `UPDATE invoices
+       SET seq = NULL,
+           year = ?,
+           number = ? || '.R.A.' || ? || '.' || printf('%02d', ${nextForClient}),
+           status = 'issued',
+           issued_on = ?,
+           due_on = ?,
+           updated_at = ?
+       WHERE id = ? AND number IS NULL
+       RETURNING ${INVOICE_COLUMNS}`,
+    ).bind(year, n, initials, current.client_id, issuedOn, dueOn, at, id).first();
+    if (!part) throw new ValidationError('invoice is already issued', 'status');
+    return withBalance(db, part);
+  }
 
   const updated = await db.prepare(
     `UPDATE invoices
