@@ -216,7 +216,7 @@ describe('compose', () => {
     const result = compose(webRow, { lang: 'EN', mode: 'email', profile: { name: 'Someone Else', phone: '+99 999' } });
     expect(result.body).not.toContain('Someone Else');
     expect(result.body).not.toContain('+99 999');
-    expect(result.body).toContain('+32 400 00 00 00');
+    expect(result.body).not.toContain('+32 400 00 00 00');
   });
 
   it('defaults to the first language langsFor would pick when none is given', () => {
@@ -284,7 +284,7 @@ describe('two brands, never mixed', () => {
   const CITY = { EN: 'Brussels', FR: 'Bruxelles', NL: 'Brussel' };
   // Andy's French and Dutch first emails end with his full four-line sign-off;
   // English, and every follow-up, keep the three-line one.
-  const LETTER_END = { EN: 'Kind regards,\n\nAndy\nRealis Studio, Brussels\n+32 400 00 00 00\nhttps://realisstudio.com', FR: 'Bien cordialement,\n\nAndy\nRealis Studio, Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\n+32 400 00 00 00\nhttps://realisstudio.com' };
+  const LETTER_END = { EN: 'Kind regards,\n\nAndy\nRealis Studio, Brussels\nhttps://realisstudio.com', FR: 'Bien cordialement,\n\nAndy\nRealis Studio, Bruxelles\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\nhttps://realisstudio.com' };
 
   for (const lang of ['EN', 'FR', 'NL']) {
     for (const mode of ['email', 'dm', 'followup']) {
@@ -295,11 +295,11 @@ describe('two brands, never mixed', () => {
         expect(text).not.toMatch(PERSONAL);
         if (mode === 'email' || mode === 'followup') {
           // Andy's own voice for both the first email and the nudge: hardcoded
-          // studio, city sign-off and phone. The studio address is deliberately
+          // studio, city sign-off, no phone. The studio address is deliberately
           // absent; the mail is sent from it.
           expect(out.body.endsWith((mode === 'email' || mode === 'followup') && LETTER_END[lang]
             ? LETTER_END[lang] : `Andy\nRealis Studio\n${CITY[lang]}`)).toBe(true);
-          expect(out.body).toContain(PHONE);
+          expect(out.body).not.toContain(PHONE);
           expect(out.body).not.toContain('hello@realisstudio.com');
         }
         expect(text).not.toMatch(/Belgium|Belgique|Belgi\u00eb/);
@@ -325,7 +325,7 @@ describe('two brands, never mixed', () => {
           const text = `${out.subject}\n${out.body}`;
           expect(text).not.toMatch(PERSONAL);
           expect(text).toContain('Realis Studio');
-          expect(text).toContain(PHONE);
+          expect(text).not.toContain(PHONE);
           expect(out.body.endsWith(LETTER_END[lang] || `Andy\nRealis Studio\n${CITY[lang]}`)).toBe(true);
         }
       });
@@ -449,12 +449,12 @@ describe('Realis templates: subject, opening and sign-off per language and varia
         // and never the other variant's opening
       });
 
-      it(`${lang} / ${variant === 'no' ? 'no website' : 'has website'}: ends with the sign-off, carries the example and phone, no stray tokens`, () => {
+      it(`${lang} / ${variant === 'no' ? 'no website' : 'has website'}: ends with the sign-off, carries the example and no phone, no stray tokens`, () => {
         const out = compose(lead, { lang, mode: 'email' });
-        const signoff = { EN: 'Kind regards,\n\nAndy\nRealis Studio, Brussels\n+32 400 00 00 00\nhttps://realisstudio.com', FR: 'Bien cordialement,\n\nAndy\nRealis Studio, Bruxelles\n+32 400 00 00 00\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\n+32 400 00 00 00\nhttps://realisstudio.com' }[lang] || SIGNOFF[lang];
+        const signoff = { EN: 'Kind regards,\n\nAndy\nRealis Studio, Brussels\nhttps://realisstudio.com', FR: 'Bien cordialement,\n\nAndy\nRealis Studio, Bruxelles\nhttps://realisstudio.com', NL: 'Met vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\nhttps://realisstudio.com' }[lang] || SIGNOFF[lang];
         expect(out.body.endsWith(signoff)).toBe(true);
         expect(out.body).toContain('https://www.docteuraubin.example');
-        expect(out.body).toContain('+32 400 00 00 00');
+        expect(out.body).not.toContain('+32 400 00 00 00');
         expect(out.body).toContain('Realis Studio');
         expect(`${out.subject}\n${out.body}`).not.toContain('{{');
         expect(out.body).not.toMatch(/\[[^\]]{10,}\]/);
