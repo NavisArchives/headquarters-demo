@@ -16,6 +16,7 @@ import { handleRegistry } from './api/registry.js';
 import { effectiveRegistry } from './registry-store.js';
 import { liveOnly } from '../shared/registry.js';
 import { handlePixel } from './px.js';
+import { handleBrevoHook } from './brevo-hook.js';
 
 const keyCache = createKeyCache();
 
@@ -51,6 +52,11 @@ export default {
     // Access header at all.
     const pixel = await handlePixel(request, env, url);
     if (pixel) return pixel;
+
+    // Brevo's webhook, for the same reason: Brevo calls in with no session.
+    // A secret in the path is its only gate (see brevo-hook.js).
+    const brevo = await handleBrevoHook(request, env, url);
+    if (brevo) return brevo;
 
     // The install manifest and its icons are public by design: Chrome fetches
     // them without cookies when it offers "Install Headquarters". They carry
