@@ -304,3 +304,18 @@
 @media (max-width:480px) {
   .money-link, .money-open { display:inline-flex; align-items:center; min-height:40px; }
 }
+
+/* The one sentence that is about this prospect. It sits above the subject,
+   reads as a prompt rather than a field, and is never part of the message. */
+.why-line {
+  font-style: italic;
+  border-style: dashed;
+}
+.why-line::placeholder { font-style: normal; }
+
+/* Picking the languages a lead is written to. */
+.langpick { display: flex; flex-wrap: wrap; gap: 12px; padding: 6px 0; }
+.langpick__one { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); cursor: pointer; }
+
+/* A hint under a field, inside a pop-up — never beside a control on the page. */
+.field-hint { display: block; margin-top: 4px; font-size: 12px; line-height: 1.4; color: var(--muted); }
