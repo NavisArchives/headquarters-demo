@@ -946,13 +946,19 @@
      The pills keep scrolling inside themselves (min-width: 0 is what lets
      them: a grid item's default min-width: auto would otherwise refuse to
      shrink below its content and push the page sideways at 360). */
-  @media (max-width: 900px) {
+  @media (max-width: 1000px) {
+    /* Every child names an area that exists. The pills used to ask for a
+       `nav` area the template never defined, and the base rule's
+       `grid-column: 3` for the controls outranked their area here — so at
+       700–900 px the tabs and the Mac online / HQ group were auto-placed on
+       top of the wordmark. */
     .topbar-inner {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-columns: minmax(0, 1fr) auto;
       grid-template-areas:
-        "brand brand-end brand-end"
-        "mail  mail      mail";
+        "brand end"
+        "nav   nav"
+        "mail  mail";
       align-items: center;
       column-gap: 10px;
       row-gap: 10px;
@@ -962,8 +968,8 @@
     /* One line, always: at 360 the domain is within a few pixels of the
        column, and a wrap would put "COM" on a line of its own. */
     .brand i { white-space: nowrap; font-size: var(--micro); }
-    .topbar-end { grid-area: brand-end; justify-self: end; }
-    nav.pills { grid-area: nav; margin-inline: 0; min-width: 0; justify-self: stretch; }
+    .topbar-inner > .topbar-end { grid-area: end; grid-column: auto; justify-self: end; }
+    .topbar-inner > nav.pills { grid-area: nav; margin-inline: 0; min-width: 0; justify-self: start; }
     /* The status chip rides the right end of the pills row, spanning the two
        narrow columns so neither the avatar's nor Sign out's column has to be
        as wide as the chip — which is what squeezed the domain into two lines. */

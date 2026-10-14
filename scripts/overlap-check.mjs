@@ -34,7 +34,9 @@ const ROUTES = [
   '/', '/projects', '/p/andyssarchives', '/p/marc-aubin',
   '/missions', '/leads', '/finance', '/finance/1', '/admin',
 ];
-const WIDTHS = [1280, 390];
+// 1024 and 768 as well: the top bar changes layout at 900 px, and nothing
+// between the desktop and the phone width was being looked at.
+const WIDTHS = [1280, 1024, 768, 390];
 
 // Runs in the page. Collects boxes for the target selector set, then reports
 // every intersecting pair where neither box's element is an ancestor of the
@@ -65,16 +67,36 @@ const AUDIT = `(() => {
     return false;
   };
 
+  // What of an element can actually be seen: its box cut down by every
+  // ancestor that clips (overflow other than visible — a scroll list, a
+  // cropped frame). A row scrolled out of view inside a scroll box is not on
+  // top of the card below it; measuring its unclipped box called the Home
+  // "needs attention" list (20 rows in a 193 px scroller) an overlap.
+  const visibleRect = (n) => {
+    const r = n.getBoundingClientRect();
+    let left = r.left; let top = r.top; let right = r.right; let bottom = r.bottom;
+    for (let cur = n.parentElement; cur && cur !== document.body; cur = cur.parentElement) {
+      const cs = getComputedStyle(cur);
+      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+      const c = cur.getBoundingClientRect();
+      // The padding box: inside the borders, where the content is clipped.
+      const cl = c.left + cur.clientLeft; const ct = c.top + cur.clientTop;
+      if (cs.overflowX !== 'visible') { left = Math.max(left, cl); right = Math.min(right, cl + cur.clientWidth); }
+      if (cs.overflowY !== 'visible') { top = Math.max(top, ct); bottom = Math.min(bottom, ct + cur.clientHeight); }
+    }
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
+  };
+
   const nodes = [...document.querySelectorAll('body *')].filter((n) => {
     if (!matches(n)) return false;
     const cs = getComputedStyle(n);
     if (cs.display === 'none' || cs.visibility === 'hidden') return false;
     if (floats(n)) return false;
-    const r = n.getBoundingClientRect();
+    const r = visibleRect(n);
     return r.width > 0 && r.height > 0;
   });
 
-  const boxes = nodes.map((n) => ({ n, sel: sel(n), r: n.getBoundingClientRect() }));
+  const boxes = nodes.map((n) => ({ n, sel: sel(n), r: visibleRect(n) }));
   const findings = [];
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
