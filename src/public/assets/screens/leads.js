@@ -22,7 +22,9 @@ import {
   dimOptions, visibleLeads, hasFilters, dueReason, relTime, openInfo, openedToday,
   tierClass, isUrl, shortUrl, toCsv, csvFilename,
 } from '../leads-lib.js';
-import { gmailStatus, fetchReplies, syncMailbox, forgetGmailStatus } from '../leads-gmail.js';
+import {
+  gmailStatus, fetchReplies, syncMailbox, forgetGmailStatus, autoSyncMailbox,
+} from '../leads-gmail.js';
 import { openLeadPopup } from './leads-popup.js';
 import { fetchReviews, scanReplies } from '../replies-ui.js';
 import { loadProfile, openProfileEditor } from './leads-profile.js';
@@ -793,6 +795,15 @@ export async function renderLeads(ctx) {
       if (at !== -1 && root.isConnected) openPopup(at);
     }, 0);
   }
+
+  // The mailbox, read on its own every ten minutes at most: when it moved a
+  // stage or a follow-up date, the list is fetched and drawn again.
+  autoSyncMailbox().then(async (result) => {
+    if (!result || !(result.applied || result.updated) || !root.isConnected) return;
+    const again = await apiFetch('/api/leads');
+    leads.splice(0, leads.length, ...(again?.leads ?? []).map(normalizeLead));
+    refresh();
+  }).catch(() => {});
 
   // The pixel's timestamps are per lead, so only the leads that could have
   // been opened are asked about — everything from `sent` onwards, most

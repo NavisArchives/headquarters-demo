@@ -304,6 +304,20 @@ describe('the mailbox sync writes to HQ', () => {
     expect(lookup.sql).toContain('?');
   });
 
+  it('records the newest send for a lead even when its stage does not move, and schedules the follow-up', async () => {
+    const db = fakeDb([
+      { match: STAGE_LOOKUP, first: { stage: 'talks' } },
+      { match: EMAIL_LOOKUP, first: { uid: UID } },
+      { match: /SELECT last_sent_at, last_reply_at, follow_up FROM lead_state/, first: { last_sent_at: null, last_reply_at: '2026-10-12T09:00:00Z', follow_up: null } },
+      { match: /UPDATE lead_state SET last_sent_at/, changes: 1 },
+    ]);
+    const fetchImpl = activity({ sent: { 'social@lingo.example': '2026-10-14T14:11:00Z' } });
+    const body = await (await call('POST', '/api/gmail/activity', { env: { DB: db, GMAIL_BRIDGE: BRIDGE }, fetchImpl })).json();
+    expect(body).toMatchObject({ applied: 0, skipped: 1, updated: 1 });
+    const write = db.calls.find((c) => /UPDATE lead_state SET last_sent_at/.test(c.sql));
+    expect(write.args.slice(0, 3)).toEqual(['2026-10-14T14:11:00Z', '2026-10-12T09:00:00Z', '2026-10-18']);
+  });
+
   it('refuses to drag a lead in talks back to replied', async () => {
     const db = dbWithLead('talks');
     const fetchImpl = activity({ replied: { 'social@lingo.example': '2026-09-19T11:00:00Z' } });

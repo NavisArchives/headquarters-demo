@@ -81,9 +81,34 @@ export async function syncMailbox() {
   const body = await apiFetch('/api/gmail/activity', { method: 'POST' });
   return {
     applied: Number(body?.applied) || 0,
+    updated: Number(body?.updated) || 0,
     skipped: Number(body?.skipped) || 0,
     unmatched: Number(body?.unmatched) || 0,
   };
+}
+
+const AUTO_SYNC_KEY = 'hq.mailboxSyncedAt';
+export const AUTO_SYNC_EVERY_MS = 10 * 60 * 1000;
+
+/**
+ * The same sync, on its own: when HQ runs on the Mac with Gmail connected,
+ * opening Home or Leads reads the mailbox at most every ten minutes, so who
+ * wrote last and every follow-up date stay current without pressing a button
+ * ("keep following up", Andy 14 Oct). Quiet: no toast, never a throw.
+ * Returns the result, or null when it did not run.
+ */
+export async function autoSyncMailbox(now = Date.now()) {
+  let last = 0;
+  try { last = Number(localStorage.getItem(AUTO_SYNC_KEY)) || 0; } catch { /* private mode: run anyway */ }
+  if (now - last < AUTO_SYNC_EVERY_MS) return null;
+  const status = await gmailStatus();
+  if (!status?.connected) return null;
+  try { localStorage.setItem(AUTO_SYNC_KEY, String(now)); } catch { /* fine */ }
+  try {
+    return await syncMailbox();
+  } catch {
+    return null;
+  }
 }
 
 /**

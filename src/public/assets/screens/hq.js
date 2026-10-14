@@ -2,6 +2,7 @@
 // "missions" data; "recent activity" stays an honest empty state because
 // there is no activity source yet.
 
+import { autoSyncMailbox } from '../leads-gmail.js';
 import { relativeTime } from '../lib.js';
 import {
   el, hero, emptyState, attentionRow, missionRow,
@@ -517,5 +518,13 @@ export async function renderHQ(ctx) {
   };
   window.addEventListener('resize', measure);
   requestAnimationFrame(measure);
+
+  // Read the mailbox in the background; if it moved anything, draw Home again
+  // so "Needs attention" and the missions show who wrote last.
+  autoSyncMailbox().then((result) => {
+    if (result && (result.applied || result.updated) && root.isConnected) {
+      ctx.navigate?.(window.location.pathname, { replace: true });
+    }
+  }).catch(() => {});
   return root;
 }

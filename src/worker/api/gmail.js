@@ -1,5 +1,5 @@
 import {
-  findLeadUidByEmail, findLeadUidByEmailDomain, getLeadStage, patchLeadState,
+  findLeadUidByEmail, findLeadUidByEmailDomain, getLeadStage, patchLeadState, recordMailTimes,
   STATE_STAGES, nowIso, ValidationError,
 } from '../db.js';
 
@@ -228,6 +228,9 @@ async function syncActivity(base, env, deps) {
   let applied = 0;
   let skipped = 0;
   const unmatched = new Set();
+  // The newest send and the newest reply per lead, gathered across all of
+  // that lead's addresses, then written once per lead below.
+  const times = new Map();
 
   for (const event of eventsOf(result.data)) {
     // eslint-disable-next-line no-await-in-loop -- a handful of addresses, and each write depends on the read before it
@@ -235,6 +238,13 @@ async function syncActivity(base, env, deps) {
     if (!uid) {
       unmatched.add(event.address);
       continue;
+    }
+
+    if (event.at) {
+      const entry = times.get(uid) ?? {};
+      const key = event.stage === 'sent' ? 'sentAt' : 'repliedAt';
+      if (!entry[key] || event.at > entry[key]) entry[key] = event.at;
+      times.set(uid, entry);
     }
 
     // eslint-disable-next-line no-await-in-loop -- see above
@@ -249,8 +259,17 @@ async function syncActivity(base, env, deps) {
     applied += 1;
   }
 
+  // Whose turn it is, and the follow-up date, for every lead the mailbox
+  // mentions — not only the ones whose stage moved.
+  let updated = 0;
+  for (const [uid, entry] of times) {
+    // eslint-disable-next-line no-await-in-loop -- one small write per lead
+    if (await recordMailTimes(db, uid, entry)) updated += 1;
+  }
+
   return json({
     applied,
+    updated,
     skipped,
     unmatched: [...unmatched],
     unmatchedCount: unmatched.size,
