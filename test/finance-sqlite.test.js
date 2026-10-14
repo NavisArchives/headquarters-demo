@@ -768,3 +768,45 @@ describe('a void that was never sent', () => {
     });
   }, 30000);
 });
+
+describe('the bank account on an invoice', () => {
+  async function draftFor(database) {
+    const client = await db.createClient(database, { name: 'Klant', initials: 'K', country: 'BE', vat_number: 'BE1' });
+    const invoice = await db.createInvoice(database, { client_id: client.id, subject: 'Work', vat_treatment: 'exempt_small' });
+    return invoice;
+  }
+  const line = [{ description: 'Work', quantity: 1, unit_cents: 10000 }];
+
+  it('seeds Wise and Second Bank, both in the studio\'s name', async () => {
+    await withDatabase(async (database) => {
+      const accounts = await db.getBankAccounts(database);
+      expect(accounts.map((a) => a.id)).toEqual(['wise', 'bog']);
+      expect(accounts.every((a) => a.payment_name === 'Realis Studio')).toBe(true);
+      expect(accounts.find((a) => a.id === 'bog').iban).toBe('GE00 BG00 0000 0000 0000 00');
+    });
+  }, 30000);
+
+  it('a draft stores the chosen account; an unknown one is refused by name', async () => {
+    await withDatabase(async (database) => {
+      const draft = await draftFor(database);
+      const saved = await db.saveInvoice(database, draft.id, { bank_account: 'bog' }, line);
+      expect(saved.bank_account).toBe('bog');
+      await expect(db.saveInvoice(database, draft.id, { bank_account: 'paypal' }, line))
+        .rejects.toMatchObject({ field: 'bank_account' });
+      await expect(db.updateInvoice(database, draft.id, { bank_account: 'DROP TABLE' }))
+        .rejects.toMatchObject({ field: 'bank_account' });
+    });
+  }, 30000);
+
+  it('can still change on an issued invoice until it is sent, never after', async () => {
+    await withDatabase(async (database) => {
+      const draft = await draftFor(database);
+      await db.saveInvoice(database, draft.id, { bank_account: 'wise' }, line);
+      const issued = await db.issueInvoice(database, draft.id, '2026-10-14');
+      expect((await db.setInvoiceBankAccount(database, issued.id, 'bog')).bank_account).toBe('bog');
+      await db.markSent(database, issued.id, '2026-10-14');
+      await expect(db.setInvoiceBankAccount(database, issued.id, 'wise')).rejects.toMatchObject({ field: 'bank_account' });
+      expect((await db.getInvoice(database, issued.id)).bank_account).toBe('bog');
+    });
+  }, 30000);
+});

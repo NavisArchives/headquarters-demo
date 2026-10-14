@@ -18,7 +18,7 @@ const result = (key, value, status = 200) => (value ? json({ [key]: value }, sta
  *  which is a 400 where the honest answer is 404. */
 const ID = '([1-9]\\d*)';
 const CLIENT_PATH = new RegExp(`^/api/finance/clients/${ID}$`);
-const INVOICE_PATH = new RegExp(`^/api/finance/invoices/${ID}(?:/(lines|issue|unissue|sent|paid|void|part|payments))?$`);
+const INVOICE_PATH = new RegExp(`^/api/finance/invoices/${ID}(?:/(lines|issue|unissue|sent|paid|void|part|payments|bank))?$`);
 const PROJECT_PATH = /^\/api\/finance\/projects\/([^/]+)$/;
 // `days` and `hours` are the same action under two honest names: the line's
 // kind decides which unit is written, so the path only has to read true.
@@ -126,7 +126,7 @@ export async function handleFinance(request, env, url, projects) {
       }
     }
     if (path === '/api/finance/issuer') {
-      if (method === 'GET') return json({ issuer: await db.getIssuer(env.DB) });
+      if (method === 'GET') return json({ issuer: await db.getIssuer(env.DB), bank_accounts: await db.getBankAccounts(env.DB) });
       if (method === 'PUT') {
         const issuer = await body(request);
         for (const field of ['name', 'address', 'vat_number', 'email', 'iban']) {
@@ -208,6 +208,10 @@ export async function handleFinance(request, env, url, projects) {
       }
       if (!action && method === 'DELETE') return result('deleted', await db.deleteDraft(env.DB, id));
       if (action === 'lines' && method === 'PUT') return invoiceResult(await db.setInvoiceLines(env.DB, id, (await body(request)).lines));
+      // Which account it asks to be paid into: a draft, or issued but not yet sent.
+      if (action === 'bank' && method === 'PUT') {
+        return invoiceResult(await db.setInvoiceBankAccount(env.DB, id, (await body(request)).bank_account));
+      }
       if (action === 'payments' && method === 'GET') return result('payments', await db.listPayments(env.DB, id));
       if (action === 'payments' && method === 'POST') {
         const payment = await db.recordPayment(env.DB, id, await body(request));

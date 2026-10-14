@@ -117,7 +117,8 @@ export async function updateMission(db, id, patch = {}) {
   for (const field of WRITABLE) {
     if (patch[field] === undefined) continue;
 
-    if (field === 'title') { sets.push('title = ?'); args.push(cleanTitle(patch.title)); continue; }
+    // A title Andy writes himself is his: HQ stops keeping it up to date.
+    if (field === 'title') { sets.push('title = ?', 'auto_title = 0'); args.push(cleanTitle(patch.title)); continue; }
     if (field === 'status') continue; // handled below, with done_at and blocked_on
     if (field === 'blocked_on') continue;
 
@@ -447,6 +448,49 @@ export async function findLeadUidByEmailDomain(db, domain) {
   return rows.length === 1 ? rows[0].uid : null;
 }
 
+/** Days between a send and the follow-up HQ schedules for it — the same
+ *  four days the Leads screen sets when Andy marks a lead as sent. */
+export const FOLLOW_UP_DAYS = 4;
+
+/**
+ * What the mailbox says about one lead: the newest time Andy wrote to them
+ * and the newest time they wrote back. Times only ever move forward.
+ *
+ * Follow-ups keep themselves current ("keep following up", Andy 14 Oct):
+ *   - Andy wrote again and they have not answered since: the follow-up moves
+ *     to FOLLOW_UP_DAYS after that email.
+ *   - They answered after Andy's last email: a follow-up date already in the
+ *     past is cleared, because it is now Andy's turn, not a chase.
+ * Returns true when anything changed.
+ */
+export async function recordMailTimes(db, uid, { sentAt = null, repliedAt = null } = {}, today = nowIso().slice(0, 10)) {
+  const row = await db.prepare(
+    'SELECT last_sent_at, last_reply_at, follow_up FROM lead_state WHERE uid = ?',
+  ).bind(uid).first();
+  if (!row) return false;
+
+  const later = (a, b) => (a && (!b || a > b) ? a : b);
+  const lastSent = later(sentAt, row.last_sent_at) ?? null;
+  const lastReply = later(repliedAt, row.last_reply_at) ?? null;
+  const theirTurn = Boolean(lastSent && (!lastReply || lastSent > lastReply));
+
+  let followUp = row.follow_up ?? null;
+  if (lastSent !== (row.last_sent_at ?? null) && theirTurn) {
+    const d = new Date(lastSent);
+    d.setUTCDate(d.getUTCDate() + FOLLOW_UP_DAYS);
+    followUp = d.toISOString().slice(0, 10);
+  }
+  if (lastReply !== (row.last_reply_at ?? null) && !theirTurn && followUp && followUp <= today) followUp = null;
+
+  if (lastSent === (row.last_sent_at ?? null) && lastReply === (row.last_reply_at ?? null) && followUp === (row.follow_up ?? null)) {
+    return false;
+  }
+  await db.prepare(
+    'UPDATE lead_state SET last_sent_at = ?, last_reply_at = ?, follow_up = ?, updated_at = ? WHERE uid = ?',
+  ).bind(lastSent, lastReply, followUp, nowIso(), uid).run();
+  return true;
+}
+
 /** Where a lead stands right now, without the detail view's event query.
  *  Null means there is no such lead; a lead with no state row reads 'new'. */
 export async function getLeadStage(db, uid) {
@@ -641,6 +685,54 @@ export async function getIssuer(db) {
   return ISSUER_DEFAULTS;
 }
 
+/** The accounts an invoice can ask to be paid into, both in the studio's
+ *  name (Andy, 6 Oct: "I don't want my name to be anywhere"). Seeded into
+ *  settings.bank_accounts on first read; each invoice stores the id of the
+ *  one it was sent with (invoices.bank_account), so changing the default
+ *  never rewrites an invoice that already went out. */
+const BANK_ACCOUNT_DEFAULTS = Object.freeze([
+  Object.freeze({ id: 'wise', label: 'Wise (Belgium)', payment_name: 'Realis Studio', iban: 'BE00 0000 0000 0001', bic: 'TRWIBEB1XXX' }),
+  Object.freeze({ id: 'bog', label: 'Second Bank', payment_name: 'Realis Studio', iban: 'GE00 BG00 0000 0000 0000 00', bic: 'DEMOGE22XXX' }),
+]);
+
+export async function getBankAccounts(db) {
+  const existing = await getSetting(db, 'bank_accounts');
+  if (Array.isArray(existing) && existing.length) return existing;
+  await setSetting(db, 'bank_accounts', BANK_ACCOUNT_DEFAULTS);
+  return BANK_ACCOUNT_DEFAULTS;
+}
+
+function assertBankAccountId(value) {
+  if (value === null) return null;
+  if (typeof value !== 'string' || !/^[a-z0-9_-]{1,20}$/.test(value)) {
+    throw new ValidationError('bank_account must be the id of one of your accounts', 'bank_account');
+  }
+  return value;
+}
+
+async function assertBankAccountKnown(db, value) {
+  if (value === undefined || value === null) return;
+  assertBankAccountId(value);
+  const accounts = await getBankAccounts(db);
+  if (!accounts.some((a) => a.id === value)) throw new ValidationError(`no bank account "${value}"`, 'bank_account');
+}
+
+/** Which account an invoice asks to be paid into — on a draft, or on an
+ *  issued invoice that has not been sent yet. Once it is sent, the client
+ *  holds a copy with that account on it, and HQ's copy must not differ. */
+export async function setInvoiceBankAccount(db, id, accountId) {
+  assertId(id);
+  if (accountId === undefined) throw new ValidationError('bank_account is required', 'bank_account');
+  await assertBankAccountKnown(db, accountId);
+  const current = await db.prepare('SELECT id, sent_on, status FROM invoices WHERE id = ?').bind(id).first();
+  if (!current) return null;
+  if (current.sent_on) throw new ValidationError('this invoice was already sent with its account on it', 'bank_account');
+  if (current.status === 'void') throw new ValidationError('this invoice is void', 'status');
+  return withBalance(db, await db.prepare(
+    `UPDATE invoices SET bank_account = ?, updated_at = ? WHERE id = ? RETURNING ${INVOICE_COLUMNS}`,
+  ).bind(assertBankAccountId(accountId), nowIso(), id).first());
+}
+
 function assertVatTreatment(value) {
   if (!Object.prototype.hasOwnProperty.call(VAT_TREATMENTS, value)) {
     throw new ValidationError(`vat_treatment must be one of ${Object.keys(VAT_TREATMENTS).join(', ')}`, 'vat_treatment');
@@ -797,12 +889,12 @@ const INVOICE_COLUMNS = [
   'id', 'number', 'series', 'seq', 'year', 'client_id', 'slug', 'subject', 'po_number', 'status',
   'issued_on', 'due_on', 'sent_on', 'paid_on', 'currency', 'vat_treatment',
   'subtotal_cents', 'vat_cents', 'total_cents', 'kind', 'request_cents', 'parent_id',
-  'notes', 'created_at', 'updated_at',
+  'notes', 'bank_account', 'created_at', 'updated_at',
 ].join(', ');
 
 const INVOICE_WRITABLE = Object.freeze([
   'client_id', 'slug', 'subject', 'po_number', 'vat_treatment', 'currency',
-  'kind', 'request_cents', 'notes',
+  'kind', 'request_cents', 'notes', 'bank_account',
 ]);
 
 const INVOICE_KINDS = Object.freeze(['invoice', 'prepayment']);
@@ -1097,6 +1189,7 @@ function invoiceHeaderSets(patch, current) {
     if (field === 'vat_treatment') { sets.push('vat_treatment = ?'); args.push(assertVatTreatment(patch.vat_treatment)); continue; }
     if (field === 'kind') { sets.push('kind = ?'); args.push(kind); continue; }
     if (field === 'request_cents') { sets.push('request_cents = ?'); args.push(assertRequestCents(patch.request_cents, kind)); continue; }
+    if (field === 'bank_account') { sets.push('bank_account = ?'); args.push(assertBankAccountId(patch.bank_account)); continue; }
     // NOT NULL in 0003/0005: an explicit null is refused by name here rather
     // than reaching SQLite as a constraint failure.
     if (field === 'subject' || field === 'currency' || field === 'notes') {
@@ -1123,6 +1216,7 @@ export async function updateInvoice(db, id, patch = {}) {
   const current = await db.prepare('SELECT id, number, kind, request_cents FROM invoices WHERE id = ?').bind(id).first();
   if (!current) return null;
   if (current.number !== null) throw new ValidationError('only a draft invoice can be edited', 'status');
+  await assertBankAccountKnown(db, patch.bank_account);
 
   const { sets, args } = invoiceHeaderSets(patch, current);
 
@@ -1309,6 +1403,7 @@ export async function saveInvoice(db, id, patch = {}, lines) {
   ).bind(id).first();
   if (!current) return null;
   if (current.number !== null) throw new ValidationError('only a draft invoice can be edited', 'status');
+  await assertBankAccountKnown(db, patch.bank_account);
 
   const { sets, args } = invoiceHeaderSets(patch, current);
   const clean = lines.map((line, index) => assertInvoiceLine(line, index));

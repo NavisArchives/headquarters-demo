@@ -244,6 +244,21 @@ function party(className, label, name, lines) {
  *
  * Exported so the render test can assert on the whole sheet without a browser.
  */
+/** The account an invoice prints: its own choice, else the issuer's default. */
+export function bankFor(invoice, issuer = {}) {
+  const chosen = (issuer.bank_accounts ?? []).find((account) => account.id === invoice?.bank_account);
+  return chosen ?? { payment_name: issuer.payment_name, iban: issuer.iban, bic: issuer.bic };
+}
+
+/** [id, label] pairs for the account select. */
+const bankChoices = (accounts) => accounts.map((a) => [a.id, `${a.label} · ${a.iban}`]);
+
+/** The account a new draft starts on: the one that matches the default in
+ *  Your invoice details, else the first. */
+function defaultBank(accounts, issuer) {
+  return (accounts.find((a) => a.iban === issuer?.iban) ?? accounts[0])?.id ?? '';
+}
+
 export function paperDoc(invoice, issuer = {}) {
   const paper = el('article', 'paper');
 
@@ -347,8 +362,11 @@ export function paperDoc(invoice, issuer = {}) {
   const foot = el('div', 'foot');
   const pay = el('div', 'pay');
   pay.append(el('div', 'label', 'Payment details'));
-  if (issuer.payment_name) pay.append(el('div', 'name', issuer.payment_name));
-  for (const value of [issuer.iban, issuer.bic]) {
+  // The account this invoice asks to be paid into; an invoice from before the
+  // choice existed (bank_account null) prints the default from Your invoice details.
+  const bank = bankFor(invoice, issuer);
+  if (bank.payment_name) pay.append(el('div', 'name', bank.payment_name));
+  for (const value of [bank.iban, bank.bic]) {
     if (value) pay.append(el('div', 'acct', value));
   }
   const terms = el('div', 'terms');
@@ -444,7 +462,9 @@ export async function renderInvoicePage(ctx, id) {
   }
 
   const invoice = invoiceResult.value.invoice;
-  const issuer = issuerResult.status === 'fulfilled' ? (issuerResult.value.issuer ?? {}) : {};
+  const issuer = issuerResult.status === 'fulfilled'
+    ? { ...(issuerResult.value.issuer ?? {}), bank_accounts: issuerResult.value.bank_accounts ?? [] }
+    : {};
   if (issuerResult.status !== 'fulfilled') {
     // The paper renders — but without the issuer block it is missing the name,
     // the address, the tax ID and the IBAN, so it must not be printed as is.
@@ -627,13 +647,15 @@ async function openInvoice(ctx, id, state, refresh) {
   fields.subject = input('Subject', invoice.subject ?? '');
   fields.po_number = input('PO number', invoice.po_number ?? '');
   fields.vat_treatment = select('VAT treatment', TREATMENTS, invoice.vat_treatment);
+  const { issuer: issuerNow, bank_accounts: accounts = [] } = await apiFetch(`${base}/issuer`).catch(() => ({}));
+  fields.bank_account = select('Bank account', bankChoices(accounts), invoice.bank_account ?? defaultBank(accounts, issuerNow));
   fields.request_cents = input('Requested now (€)', eurosFromCents(invoice.request_cents ?? 0), 'number');
   fields.request_cents.control.step = '0.01';
   fields.request_cents.control.min = '0';
 
   dialog.append(
     fields.client_id.wrap, fields.slug.wrap, fields.kind.wrap,
-    fields.subject.wrap, fields.po_number.wrap, fields.vat_treatment.wrap,
+    fields.subject.wrap, fields.po_number.wrap, fields.vat_treatment.wrap, fields.bank_account.wrap,
   );
 
   const prepaymentBox = el('div', 'prepay-box');
@@ -743,6 +765,7 @@ async function openInvoice(ctx, id, state, refresh) {
       subject: fields.subject.control.value,
       po_number: fields.po_number.control.value || null,
       vat_treatment: fields.vat_treatment.control.value,
+      bank_account: fields.bank_account.control.value || null,
       request_cents: kind === 'prepayment' ? centsFromEuros(fields.request_cents.control.value, 'request_cents') : null,
       lines,
     });
@@ -828,6 +851,21 @@ function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
     dialog.close();
     (ctx?.navigate ?? ((path) => { window.location.href = path; }))(`/finance/${invoice.id}`);
   }, { ...opts, cls: 'btn primary' }));
+
+  // Until it is sent, an issued invoice can still change the account it asks
+  // to be paid into (the account is not part of its number or its totals).
+  if (invoice.status !== 'void' && !invoice.sent_on) {
+    const bankBox = el('div', 'bank-box');
+    wrap.append(bankBox);
+    apiFetch(`${base}/issuer`).then(({ issuer, bank_accounts: accounts = [] }) => {
+      if (!accounts.length) return;
+      fields.bank_account = select('Bank account', bankChoices(accounts), invoice.bank_account ?? defaultBank(accounts, issuer));
+      bankBox.append(fields.bank_account.wrap, action('Use this account', async () => {
+        await send(`${base}/invoices/${invoice.id}/bank`, 'PUT', { bank_account: fields.bank_account.control.value });
+        await reopen();
+      }, { ...opts, cls: 'btn small' }));
+    }).catch(() => {});
+  }
 
   if (invoice.status !== 'void' && !invoice.sent_on) {
     wrap.append(action('Mark sent', async () => {

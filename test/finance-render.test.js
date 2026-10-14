@@ -279,3 +279,26 @@ describe('the Money block on a project page', () => {
     expect(moneyBlock(null, () => {})).toBe(null);
   });
 });
+
+describe('the account an invoice asks to be paid into', () => {
+  const ACCOUNTS = [
+    { id: 'wise', label: 'Wise (Belgium)', payment_name: 'Realis Studio', iban: 'BE00 0000 0000 0001', bic: 'TRWIBEB1XXX' },
+    { id: 'bog', label: 'Second Bank', payment_name: 'Realis Studio', iban: 'GE00 BG00 0000 0000 0000 00', bic: 'DEMOGE22XXX' },
+  ];
+  const withAccounts = { ...ISSUER, bank_accounts: ACCOUNTS };
+
+  it('prints the invoice\'s own account, whatever the default says', () => {
+    const abroad = html(paperDoc({ ...REAL_INVOICE, bank_account: 'bog' }, withAccounts));
+    expect(abroad).toContain('GE00 BG00 0000 0000 0000 00');
+    expect(abroad).toContain('DEMOGE22XXX');
+    expect(abroad).not.toContain('BE00 0000 0000 0001');
+    const wise = html(paperDoc({ ...REAL_INVOICE, bank_account: 'wise' }, withAccounts));
+    expect(wise).toContain('BE00 0000 0000 0001');
+    expect(wise).not.toContain('GE57');
+  });
+
+  it('an invoice from before the choice existed prints the default from Your invoice details', () => {
+    const markup = html(paperDoc({ ...REAL_INVOICE, bank_account: null }, withAccounts));
+    expect(markup).toContain(ISSUER.iban);
+  });
+});
