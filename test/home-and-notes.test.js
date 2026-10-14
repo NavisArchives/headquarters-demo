@@ -17,7 +17,13 @@ function stubFetch(routes) {
   };
 }
 
-const { loadHome, attentionSection } = await import('../src/public/assets/screens/hq.js');
+const { loadHome, todoSection } = await import('../src/public/assets/screens/hq.js');
+const { homeItems } = await import('../src/public/assets/todos.js');
+
+/** Home's to-do list, drawn from what loadHome() returned. */
+const listOf = (home) => html(todoSection(homeItems({
+  todos: home.todos, missions: home.missions, overview: home.overview, overdue: home.overdue, failures: home.failures,
+})));
 const { renderProjectDetail } = await import('../src/public/assets/screens/projects.js');
 
 const OK_HOME = {
@@ -25,28 +31,36 @@ const OK_HOME = {
   '/api/overview': { followups: [], activity: [], leads: { total: 3, conversations: 1, won: 0 } },
   '/api/finance/overview': { outstanding_cents: 0, paid_this_year_cents: 0, not_yet_requested_cents: 0 },
   '/api/finance/invoices': { invoices: [] },
+  '/api/todos': { todos: [] },
 };
 const STORE = { status: { checkedAt: '2026-09-21T09:00:00Z' }, merged: [] };
 
 beforeEach(() => { installDom(); });
 
 describe('Headquarters tells the truth about a source it could not reach', () => {
-  it('says nothing needs you only when every source answered', async () => {
+  it('says there is nothing to do only when every source answered', async () => {
     stubFetch(OK_HOME);
     const home = await loadHome(STORE);
     expect(home.failures).toEqual([]);
-    const out = html(attentionSection([], [], () => {}, [], home.overdue, home.failures));
-    expect(out).toContain('Nothing needs you');
+    expect(listOf(home)).toContain('Nothing to do');
   });
 
-  it('renders a finance failure as an attention row, never as an empty list', async () => {
+  it('renders a finance failure as the first row of the list, never as an empty list', async () => {
     stubFetch({ '/api/finance/': new Error('D1 is unavailable'), ...OK_HOME });
     const home = await loadHome(STORE);
     expect(home.failures).toEqual([{ source: 'Finance', message: 'D1 is unavailable' }]);
 
-    const out = html(attentionSection([], [], () => {}, [], home.overdue, home.failures));
-    expect(out).toContain('Finance could not be loaded — D1 is unavailable');
-    expect(out).not.toContain('Nothing needs you');
+    const out = listOf(home);
+    expect(out).toContain('Finance could not be loaded');
+    expect(out).toContain('D1 is unavailable');
+    expect(out).not.toContain('Nothing to do');
+  });
+
+  it('says so when the to-dos themselves could not be read', async () => {
+    stubFetch({ ...OK_HOME, '/api/todos': new Error('todos are down') });
+    const home = await loadHome(STORE);
+    expect(home.failures.map((f) => f.source)).toEqual(['To-dos']);
+    expect(listOf(home)).toContain('To-dos could not be loaded');
   });
 
   it('names each other home source that fails: missions, overview, status', async () => {
@@ -55,6 +69,7 @@ describe('Headquarters tells the truth about a source it could not reach', () =>
       '/api/overview': new Error('overview is down'),
       '/api/finance/overview': OK_HOME['/api/finance/overview'],
       '/api/finance/invoices': OK_HOME['/api/finance/invoices'],
+      '/api/todos': OK_HOME['/api/todos'],
     });
     const home = await loadHome({ status: null, merged: [] });
     const sources = home.failures.map((f) => f.source);
@@ -62,9 +77,11 @@ describe('Headquarters tells the truth about a source it could not reach', () =>
     expect(home.missions).toEqual([]);
     expect(home.missionsOk).toBe(false);
 
-    const out = html(attentionSection([], [], () => {}, [], [], home.failures));
-    expect(out).toContain('Missions could not be loaded — missions are down');
-    expect(out).toContain('Leads &amp; follow-ups could not be loaded — overview is down');
+    const out = listOf(home);
+    expect(out).toContain('Missions could not be loaded');
+    expect(out).toContain('missions are down');
+    expect(out).toContain('Leads &amp; follow-ups could not be loaded');
+    expect(out).toContain('overview is down');
     expect(out).toContain('Project status could not be loaded');
   });
 
@@ -74,6 +91,7 @@ describe('Headquarters tells the truth about a source it could not reach', () =>
       '/api/overview': OK_HOME['/api/overview'],
       '/api/finance/overview': OK_HOME['/api/finance/overview'],
       '/api/finance/invoices': new Error('overdue query failed'),
+      '/api/todos': OK_HOME['/api/todos'],
     });
     const home = await loadHome(STORE);
     expect(home.failures.map((f) => f.source)).toEqual(['Overdue invoices']);

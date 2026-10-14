@@ -5,6 +5,7 @@ import { createKeyCache } from '../shared/access-jwt.js';
 import { authenticate, handleLoginRoutes } from './auth.js';
 import { getStatus } from './status.js';
 import { handleMissions } from './api/missions.js';
+import { handleTodos } from './api/todos.js';
 import { handleLeads } from './api/leads.js';
 import { handleGmail } from './api/gmail.js';
 import { handleServices } from './api/services.js';
@@ -17,6 +18,7 @@ import { effectiveRegistry } from './registry-store.js';
 import { liveOnly } from '../shared/registry.js';
 import { handlePixel } from './px.js';
 import { handleBrevoHook } from './brevo-hook.js';
+import { handleCalendarFeed } from './calendar.js';
 
 const keyCache = createKeyCache();
 
@@ -57,6 +59,11 @@ export default {
     // A secret in the path is its only gate (see brevo-hook.js).
     const brevo = await handleBrevoHook(request, env, url);
     if (brevo) return brevo;
+
+    // The to-do calendar, for the same reason: Google Calendar fetches it with
+    // no session. A secret in the path is its only gate (see calendar.js).
+    const calendar = await handleCalendarFeed(request, env, url);
+    if (calendar) return calendar;
 
     // The install manifest and its icons are public by design: Chrome fetches
     // them without cookies when it offers "Install Headquarters". They carry
@@ -137,6 +144,9 @@ export default {
 
     const missions = await handleMissions(request, env, url);
     if (missions) return missions;
+
+    const todos = await handleTodos(request, env, url, { demo });
+    if (todos) return todos;
 
     const leads = await handleLeads(request, env, url);
     if (leads) return leads;

@@ -176,6 +176,189 @@ export async function deleteMission(db, id) {
 }
 
 /* ---------------------------------------------------------------------- *
+ * To-dos (migrations/0015): the things Andy has to do himself. A to-do can
+ * sit inside a mission and can point at a lead; its date goes to Google
+ * Calendar through the private feed (calendar.js).
+ * ---------------------------------------------------------------------- */
+
+const NOTE_MAX = 2000;
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Done to-dos stay on the list this long, so a tick can be seen and undone. */
+const DONE_SHOWN_DAYS = 30;
+const TODO_SELECT = `SELECT t.id, t.title, t.note, t.due, t.mission_id, t.lead_uid, t.source, t.position,
+    t.created_at, t.updated_at, t.done_at, m.title AS mission_title, l.name AS lead_name
+  FROM todos t
+  LEFT JOIN missions m ON m.id = t.mission_id
+  LEFT JOIN leads l ON l.uid = t.lead_uid`;
+
+/** A calendar day, YYYY-MM-DD, that exists. Empty means no date. */
+export function cleanDay(value, field = 'due') {
+  if (value === null || value === undefined || value === '') return null;
+  const day = typeof value === 'string' ? value.trim() : '';
+  const real = ISO_DAY.test(day) && new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day;
+  if (!real) throw new ValidationError(`${field} must be a date like 2026-10-20`, field);
+  return day;
+}
+
+function cleanNote(value) {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') throw new ValidationError('note must be text', 'note');
+  const note = value.trim();
+  if (note.length > NOTE_MAX) throw new ValidationError(`note must be ${NOTE_MAX} characters or fewer`, 'note');
+  return note;
+}
+
+async function todoMission(db, value) {
+  if (value === null || value === '') return null;
+  const id = Number(value);
+  if (!Number.isInteger(id) || id < 1) throw new ValidationError('mission_id must be a mission', 'mission_id');
+  if (!await db.prepare('SELECT id FROM missions WHERE id = ?').bind(id).first()) {
+    throw new ValidationError('no such mission', 'mission_id');
+  }
+  return id;
+}
+
+async function todoLead(db, value) {
+  if (value === null || value === '') return null;
+  if (typeof value !== 'string') throw new ValidationError('lead_uid must be a lead', 'lead_uid');
+  if (!await db.prepare('SELECT uid FROM leads WHERE uid = ?').bind(value).first()) {
+    throw new ValidationError('no such lead', 'lead_uid');
+  }
+  return value;
+}
+
+/**
+ * Open to-dos first, the soonest date first and the undated last; then the
+ * ones ticked off in the last month. `open` leaves the done ones out;
+ * `mission_id` keeps one mission's.
+ */
+export async function listTodos(db, filter = {}, today = nowIso().slice(0, 10)) {
+  const where = [];
+  const args = [];
+  if (filter.open) {
+    where.push('t.done_at IS NULL');
+  } else {
+    const since = new Date(Date.parse(`${today}T00:00:00Z`) - DONE_SHOWN_DAYS * 86400000).toISOString();
+    where.push('(t.done_at IS NULL OR t.done_at >= ?)');
+    args.push(since);
+  }
+  if (filter.mission_id !== undefined) {
+    where.push('t.mission_id = ?');
+    args.push(Number(filter.mission_id));
+  }
+  const sql = `${TODO_SELECT}${where.length ? ` WHERE ${where.join(' AND ')}` : ''}
+    ORDER BY t.done_at IS NOT NULL, t.due IS NULL, t.due, t.position, t.id`;
+  const { results } = await db.prepare(sql).bind(...args).all();
+  return results ?? [];
+}
+
+export async function getTodo(db, id) {
+  assertId(id);
+  return db.prepare(`${TODO_SELECT} WHERE t.id = ?`).bind(id).first();
+}
+
+export async function createTodo(db, input = {}) {
+  const title = cleanTitle(input.title);
+  const at = nowIso();
+  const row = await db.prepare(
+    `INSERT INTO todos (title, note, due, mission_id, lead_uid, position, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+  ).bind(
+    title,
+    cleanNote(input.note),
+    cleanDay(input.due),
+    await todoMission(db, input.mission_id ?? null),
+    await todoLead(db, input.lead_uid ?? null),
+    Number.isInteger(input.position) ? input.position : 0,
+    at,
+    at,
+  ).first();
+  return getTodo(db, row.id);
+}
+
+/** `done: true` ticks it off, `done: false` puts it back. */
+export async function updateTodo(db, id, patch = {}) {
+  assertId(id);
+  const sets = [];
+  const args = [];
+  if (patch.title !== undefined) { sets.push('title = ?'); args.push(cleanTitle(patch.title)); }
+  if (patch.note !== undefined) { sets.push('note = ?'); args.push(cleanNote(patch.note)); }
+  if (patch.due !== undefined) { sets.push('due = ?'); args.push(cleanDay(patch.due)); }
+  if (patch.mission_id !== undefined) { sets.push('mission_id = ?'); args.push(await todoMission(db, patch.mission_id)); }
+  if (patch.lead_uid !== undefined) { sets.push('lead_uid = ?'); args.push(await todoLead(db, patch.lead_uid)); }
+  if (patch.position !== undefined) {
+    if (!Number.isInteger(patch.position)) throw new ValidationError('position must be a whole number', 'position');
+    sets.push('position = ?');
+    args.push(patch.position);
+  }
+  if (patch.done !== undefined) {
+    if (typeof patch.done !== 'boolean') throw new ValidationError('done must be true or false', 'done');
+    // Ticking twice keeps the first time it was done.
+    sets.push(patch.done ? 'done_at = COALESCE(done_at, ?)' : 'done_at = NULL');
+    if (patch.done) args.push(nowIso());
+  }
+  if (!sets.length) throw new ValidationError('nothing to update', 'patch');
+  sets.push('updated_at = ?');
+  args.push(nowIso(), id);
+  const row = await db.prepare(`UPDATE todos SET ${sets.join(', ')} WHERE id = ? RETURNING id`).bind(...args).first();
+  return row ? getTodo(db, row.id) : null;
+}
+
+export async function deleteTodo(db, id) {
+  assertId(id);
+  const result = await db.prepare('DELETE FROM todos WHERE id = ?').bind(id).run();
+  return (result?.meta?.changes ?? 0) > 0;
+}
+
+/* ---- the private calendar feed ---- */
+
+const CALENDAR_TOKEN_KEY = 'calendar_feed_token';
+
+function freshToken() {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * The secret in the feed's address. Made on first use; `reset` makes a new
+ * one, and the old address stops working at once. Two first calls at the
+ * same moment agree on one token: only the first insert lands.
+ */
+export async function calendarToken(db, { reset = false } = {}) {
+  if (reset) {
+    const token = freshToken();
+    await setSetting(db, CALENDAR_TOKEN_KEY, token);
+    return token;
+  }
+  await db.prepare(
+    `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO NOTHING`,
+  ).bind(CALENDAR_TOKEN_KEY, JSON.stringify(freshToken()), nowIso()).run();
+  return getSetting(db, CALENDAR_TOKEN_KEY);
+}
+
+/** The stored token, or null. Reading never makes one. */
+export async function storedCalendarToken(db) {
+  const token = await getSetting(db, CALENDAR_TOKEN_KEY);
+  return typeof token === 'string' && token.length >= 32 ? token : null;
+}
+
+/**
+ * Everything with a deadline that is still open: to-dos, and missions that
+ * are not a lead's (those move every few days with the mail, and live in HQ).
+ */
+export async function calendarItems(db) {
+  const [todos, missions] = await Promise.all([
+    db.prepare(`${TODO_SELECT} WHERE t.done_at IS NULL AND t.due IS NOT NULL ORDER BY t.due, t.id`).all(),
+    db.prepare(`SELECT id, title, detail, due FROM missions
+      WHERE status IN ('pending', 'in_progress', 'blocked') AND due IS NOT NULL AND due <> '' AND lead_uid IS NULL
+      ORDER BY due, id`).all(),
+  ]);
+  return { todos: todos.results ?? [], missions: missions.results ?? [] };
+}
+
+/* ---------------------------------------------------------------------- *
  * Leads: absorbed from the standalone lead-pipeline app (phase 4).
  * Facts (`leads`, written only by the importer) and state (`lead_state`,
  * written only by the person) are deliberately kept in separate tables —
@@ -2014,19 +2197,27 @@ export async function saveProjectMeta(db, slug, input) {
 }
 export async function getOverview(db) {
   const today = nowIso().slice(0, 10);
-  const [summary, due, events] = await Promise.all([
+  const [summary, due, dueCount, events] = await Promise.all([
     db.prepare(`SELECT COUNT(*) AS total, SUM(CASE WHEN s.stage = 'won' THEN 1 ELSE 0 END) AS won,
       SUM(CASE WHEN s.stage IN ('replied', 'talks') THEN 1 ELSE 0 END) AS conversations
       FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid`).bind().first(),
     db.prepare(`SELECT l.uid, l.name, s.follow_up FROM lead_state s JOIN leads l ON l.uid = s.uid
       WHERE s.follow_up <= ? AND s.stage NOT IN ('won', 'passed') ORDER BY s.follow_up LIMIT 20`).bind(today).all(),
+    // The list above stops at 20; Home's to-do list says how many there are.
+    db.prepare(`SELECT COUNT(*) AS n FROM lead_state s JOIN leads l ON l.uid = s.uid
+      WHERE s.follow_up <= ? AND s.stage NOT IN ('won', 'passed')`).bind(today).first(),
     db.prepare(`SELECT title, kind, at FROM (
       SELECT l.name AS title, e.kind || CASE WHEN e.detail != '' THEN ': ' || e.detail ELSE '' END AS kind, e.at AS at
       FROM lead_events e JOIN leads l ON l.uid = e.uid
       UNION ALL SELECT title, 'mission: ' || status AS kind, updated_at AS at FROM missions
     ) ORDER BY at DESC LIMIT 10`).bind().all(),
   ]);
-  return { leads: summary, followups: due.results ?? [], activity: events.results ?? [] };
+  return {
+    leads: summary,
+    followups: due.results ?? [],
+    followups_due: dueCount?.n ?? 0,
+    activity: events.results ?? [],
+  };
 }
 
 export async function getLeadsWorkspace(db) {

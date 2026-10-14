@@ -23,7 +23,8 @@ globalThis.CustomEvent ??= class { constructor(type) { this.type = type; } };
 
 const { renderMissions } = await import('../src/public/assets/screens/missions.js');
 const { reviewCard, intentPill, asksList } = await import('../src/public/assets/replies-ui.js');
-const { attentionSection } = await import('../src/public/assets/screens/hq.js');
+const { todoSection } = await import('../src/public/assets/screens/hq.js');
+const { homeItems } = await import('../src/public/assets/todos.js');
 
 const REVIEW = {
   id: 3,
@@ -131,16 +132,16 @@ describe('the Missions screen', () => {
   });
 });
 
-describe('Needs attention on the home screen', () => {
+describe('the to-do list on the home screen', () => {
   const missions = [{ id: 1, title: 'x', status: 'proposed', updated_at: '2026-09-20T09:00:00Z' }];
 
   it('counts the proposals waiting on a yes or a no', () => {
-    const markup = html(attentionSection([], missions, () => {}));
+    const markup = html(todoSection(homeItems({ missions })));
     expect(markup).toContain('1 proposal from replies');
-    expect(markup).not.toContain('Nothing needs you');
+    expect(markup).not.toContain('Nothing to do');
   });
 
   it('stays empty when nothing is proposed', () => {
-    expect(html(attentionSection([], [], () => {}))).toContain('Nothing needs you');
+    expect(html(todoSection(homeItems({})))).toContain('Nothing to do');
   });
 });

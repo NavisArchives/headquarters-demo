@@ -1,5 +1,6 @@
-// Missions — not a to-do list. Every mission is its own card, in one of
-// three columns: what is in hand, what a reply proposed, what is finished.
+// Missions — the goals. Every mission is its own card, in one of three
+// columns: what is in hand, what a reply proposed, what is finished. A card
+// holds the mission's own to-dos (todos.js), ticked off where they stand.
 //
 // The card carries everything about the mission on its face — what it is, one
 // line of what it means, the project or lead it belongs to, the kind of task,
@@ -17,6 +18,9 @@ import { missionToProject } from './orders.js';
 import { openMyInfo } from './myinfo.js';
 import { apiFetch, ApiError } from '../api.js';
 import { fetchReviews, scanReplies } from '../replies-ui.js';
+import {
+  ensureTodosCss, todosApi, checkBox, quickAdd, openTodoEditor, dueBadge, localDay,
+} from '../todos.js';
 
 /** Load missions.css once, the way replies.css is loaded: index.html stays
  *  the layout agents' file. */
@@ -243,6 +247,51 @@ function missionEditor({ mission, projects, onDone, onCancel }) {
   return wrap;
 }
 
+/* ----------------------------------------------------------- to-dos --- */
+
+/** A mission's own to-dos, open first, and one line to add the next. */
+function missionTodos(todos, mission, api) {
+  const wrap = el('div', 'ms-todos');
+  const done = todos.filter((t) => t.done_at).length;
+  if (todos.length) wrap.appendChild(el('p', 'ms-todos__head', `To do · ${done} of ${todos.length} done`));
+  const today = localDay();
+  for (const todo of todos) {
+    const row = el('div', `td-row is-todo${todo.done_at ? ' is-done' : ''}`);
+    row.appendChild(checkBox({
+      label: `Done: ${todo.title}`,
+      checked: Boolean(todo.done_at),
+      onTick: (now) => todosApi.update(todo.id, { done: now }).then(api.refresh),
+      onUndo: () => todosApi.update(todo.id, { done: false }).then(api.refresh),
+    }));
+    const text = el('button', 'td-text');
+    text.type = 'button';
+    const title = el('b', null, todo.title);
+    title.title = todo.title;
+    text.appendChild(title);
+    const sub = [todo.lead_name, todo.note ? String(todo.note).split('\n')[0] : null].filter(Boolean).join(' · ');
+    if (sub) text.appendChild(el('small', null, sub));
+    text.addEventListener('click', () => openTodoEditor(todo, { missions: api.missions(), onSaved: api.refresh }));
+    row.appendChild(text);
+    const badge = todo.done_at ? { text: '' } : dueBadge(todo.due, today);
+    if (badge.text) row.appendChild(el('span', `td-due ${badge.cls}`.trim(), badge.text));
+    wrap.appendChild(row);
+  }
+  // One small button until it is wanted, so a card stays a card.
+  if (mission.status !== 'done') {
+    const open = el('button', 'ms-text', '+ Add a to-do');
+    open.type = 'button';
+    open.addEventListener('click', () => {
+      const form = quickAdd({
+        missionId: mission.id, compact: true, placeholder: 'Add a to-do to this mission…', onAdded: api.refresh,
+      });
+      open.replaceWith(form);
+      form.querySelector('input')?.focus();
+    });
+    wrap.appendChild(open);
+  }
+  return wrap;
+}
+
 /* -------------------------------------------------------------- card --- */
 
 /**
@@ -328,6 +377,9 @@ function missionCard(view, api) {
   }
   card.appendChild(chips);
 
+  /* ---- its to-dos (a warm lead's mission gets them only when it has some) ---- */
+  const todos = view.todos ?? [];
+  if (!proposed && (todos.length || (!done && !mission.lead_uid))) card.appendChild(missionTodos(todos, mission, api));
 
   /* ---- their own words, folded away ---- */
   if (review?.body_excerpt) {
@@ -444,6 +496,7 @@ function column(key, label, count, nodes, emptyLine, extra = null) {
 
 export async function renderMissions(ctx = {}) {
   ensureMissionsCss();
+  ensureTodosCss();
 
   const fragment = document.createDocumentFragment();
   const host = el('div', 'grid');
@@ -464,6 +517,7 @@ export async function renderMissions(ctx = {}) {
     refresh: () => refresh(),
     registerEditor: (close) => editors.push(close),
     closeEditors,
+    missions: () => state.missions,
     openUrl: (url) => {
       if (typeof window !== 'undefined' && window.open) window.open(url, '_blank', 'noopener,noreferrer');
     },
@@ -476,7 +530,7 @@ export async function renderMissions(ctx = {}) {
     left.appendChild(el(
       'p',
       'ms-sub',
-      `Small, finishable tasks that keep the work moving · ${doneThisMonth} done this month`,
+      `Goals, with the to-dos that get them done · ${doneThisMonth} done this month`,
     ));
     wrap.appendChild(left);
 
@@ -527,7 +581,7 @@ export async function renderMissions(ctx = {}) {
   }
 
   let state = {
-    missions: [], reviewFor: new Map(), loadError: null, canRead: false, readNote: '', scanNote: '',
+    missions: [], reviewFor: new Map(), todosFor: new Map(), loadError: null, canRead: false, readNote: '', scanNote: '',
   };
 
   /** "Scan replies", kept from the tray this screen replaces: the proposals
@@ -556,7 +610,7 @@ export async function renderMissions(ctx = {}) {
   }
 
   function paint() {
-    const { missions, reviewFor, loadError } = state;
+    const { missions, reviewFor, todosFor, loadError } = state;
     const stack = el('div', 'grid');
 
     const month = new Date().toISOString().slice(0, 7);
@@ -575,7 +629,9 @@ export async function renderMissions(ctx = {}) {
 
     stack.appendChild(pills(missions));
 
-    const view = (mission) => ({ mission, review: reviewFor.get(mission.id) ?? null, projects });
+    const view = (mission) => ({
+      mission, review: reviewFor.get(mission.id) ?? null, projects, todos: todosFor.get(mission.id) ?? [],
+    });
     const card = (mission) => missionCard(view(mission), api);
 
     const cols = el('div', 'ms-cols');
@@ -663,7 +719,18 @@ export async function renderMissions(ctx = {}) {
       for (const proposal of review.proposals ?? []) reviewFor.set(proposal.id, review);
     }
 
-    state = { missions, reviewFor, loadError, canRead, readNote, scanNote: state.scanNote };
+    // Each mission's to-dos. A list that cannot be read leaves the cards
+    // without theirs; the missions themselves still show.
+    const todosFor = new Map();
+    try {
+      for (const todo of await todosApi.list()) {
+        if (!todo.mission_id) continue;
+        if (!todosFor.has(todo.mission_id)) todosFor.set(todo.mission_id, []);
+        todosFor.get(todo.mission_id).push(todo);
+      }
+    } catch { /* the cards show without their to-dos */ }
+
+    state = { missions, reviewFor, todosFor, loadError, canRead, readNote, scanNote: state.scanNote };
     paint();
   }
 

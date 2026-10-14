@@ -144,3 +144,17 @@
   .frame__tabs { margin-left: 0; }
   .frame__bar { flex-wrap: wrap; }
 }
+
+/* ---- the to-do card (todos.css styles its insides) ---- */
+/* Home: the to-do card gets the taller top row. */
+@media (min-width: 1100px) and (min-height: 700px) {
+  .home-right { grid-template-rows: minmax(0, 1.35fr) minmax(0, 1fr); }
+}
+/* Stacked (tablet and phone): the to-do list comes first, the rest after it
+   in the order it always had. */
+@media (max-width: 1100px) {
+  .home-main, .home-left, .home-right { display: contents; }
+  .home-main > *, .home-left > *, .home-right > * { min-width: 0; }
+  .home-main { display: grid; }
+  .td-card { order: -1; }
+}

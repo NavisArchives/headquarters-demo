@@ -107,7 +107,7 @@ describe('the columns', () => {
     stubFetch(ROUTES);
     const markup = html(await renderMissions(CTX));
     expect(markup).toContain('Missions');
-    expect(markup).toContain('Small, finishable tasks that keep the work moving');
+    expect(markup).toContain('Goals, with the to-dos that get them done');
     expect(markup).toContain('done this month');
     expect(markup).toContain('+ New mission');
     expect(markup).toContain('All open · 3');

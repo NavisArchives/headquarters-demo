@@ -785,6 +785,12 @@ export async function renderLeads(ctx) {
     state.q = '';
     for (const field of Object.keys(state.dims)) state.dims[field] = [];
   }
+  // /leads?tile=due — Home's "Follow up N leads" row: every list, that tile on.
+  const wantedTile = new URLSearchParams(window.location.search).get('tile');
+  if (!linked && TILES.some((tile) => tile.v === wantedTile)) {
+    state.business = 'all';
+    state.tile = wantedTile;
+  }
 
   const root = el('div');
   root.appendChild(fragment);

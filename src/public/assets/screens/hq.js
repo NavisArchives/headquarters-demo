@@ -1,16 +1,20 @@
-// Headquarters — the zero-state landing screen. Real "needs attention" and
-// "missions" data; "recent activity" stays an honest empty state because
-// there is no activity source yet.
+// Headquarters — the landing screen. Andy's to-do list (his own to-dos and
+// everything else that is his to do, by date), the missions ring, money and
+// leads; "recent activity" stays an honest empty state because there is no
+// activity source yet.
 
 import { autoSyncMailbox } from '../leads-gmail.js';
 import { relativeTime } from '../lib.js';
 import {
-  el, hero, emptyState, attentionRow, missionRow,
+  el, hero, emptyState, attentionRow,
 } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { identity } from '../identity.js';
 import { reachPills, ensureProjectStyles } from './projects.js';
-import { shortMoney, daysOverdue } from '../finance-lib.js';
+import { shortMoney } from '../finance-lib.js';
+import {
+  ensureTodosCss, homeItems, dueBadge, localDay, checkBox, quickAdd, openTodoEditor, openCalendarLink, todosApi,
+} from '../todos.js';
 
 
 function heroSub(status) {
@@ -30,20 +34,21 @@ function firstNameFromEmail(email) {
  * Everything home needs, each source settled on its own.
  *
  * A rejected fetch is NOT an empty one. Every source that fails comes back as
- * a `failures` entry and is rendered as a row in "Needs attention" — which is
- * exactly where a broken data source belongs — instead of being folded into
- * `[]` and disappearing behind "Nothing needs you" (final review B4).
+ * a `failures` entry and is rendered as the first row of the to-do list —
+ * fixing it is the first thing to do — instead of being folded into `[]` and
+ * disappearing behind "Nothing to do" (final review B4).
  *
- * Overdue invoices are an attention item; "part 2 not yet invoiced" is NOT —
+ * An overdue invoice is a to-do (chase it); "part 2 not yet invoiced" is NOT —
  * nobody is late, it is the owner's own choice when to send it, so it belongs
  * in the summary card instead.
  */
 export async function loadHome(store) {
-  const [missions, overview, financeOverview, overdue] = await Promise.allSettled([
+  const [missions, overview, financeOverview, overdue, todos] = await Promise.allSettled([
     apiFetch('/api/missions'),
     apiFetch('/api/overview'),
     apiFetch('/api/finance/overview'),
     apiFetch('/api/finance/invoices?status=overdue'),
+    apiFetch('/api/todos?open=1'),
   ]);
 
   const failures = [];
@@ -53,6 +58,7 @@ export async function loadHome(store) {
     return false;
   };
 
+  const todosOk = note('To-dos', todos);
   const missionsOk = note('Missions', missions);
   const overviewOk = note('Leads & follow-ups', overview);
   // Finance is two fetches but one source as far as the owner is concerned:
@@ -73,84 +79,9 @@ export async function loadHome(store) {
     overviewOk,
     financeOverview: financeOverview.status === 'fulfilled' ? financeOverview.value : null,
     overdue: overdue.status === 'fulfilled' ? (overdue.value.invoices ?? []) : [],
+    todos: todosOk ? (todos.value?.todos ?? []) : [],
     failures,
   };
-}
-
-/** One honest row per source that could not be reached. */
-function failureRow(failure) {
-  return attentionRow({
-    dot: 'd-bad',
-    who: `${failure.source} could not be loaded — ${failure.message}`,
-    sub: 'Reload the page to try again.',
-    when: '',
-  });
-}
-
-export function attentionSection(merged, missions, navigate, followups = [], overdue = [], failures = []) {
-  const section = el('section', 'card');
-  section.appendChild(el('p', 'eyebrow', 'Needs attention'));
-
-  const downProjects = merged.filter((p) => p.state?.kind === 'down' || p.state?.kind === 'failed');
-  const blockedMissions = missions.filter((m) => m.status === 'blocked');
-  // Proposals read out of replies. They are not missions yet — the row says
-  // how many are waiting on a yes or a no, and sends you to the tray.
-  const proposals = missions.filter((m) => m.status === 'proposed');
-
-  if (!failures.length && !downProjects.length && !blockedMissions.length
-      && !proposals.length && !followups.length && !overdue.length) {
-    section.appendChild(emptyState(
-      'Nothing needs you',
-      'Anything down, any mission blocked, any overdue follow-up shows up here. Empty is the good state, not a broken one.',
-    ));
-    return section;
-  }
-
-  const rows = el('div', 'rows');
-  // Failures first: if a source is down, nothing below it can be trusted to
-  // be complete.
-  for (const failure of failures) rows.appendChild(failureRow(failure));
-  for (const project of downProjects) {
-    rows.appendChild(attentionRow({
-      dot: 'd-bad',
-      who: project.name,
-      sub: project.state?.label || 'Down',
-      when: project.state?.detail || '',
-      onClick: () => navigate(`/p/${project.slug}`),
-    }));
-  }
-  for (const mission of blockedMissions) {
-    rows.appendChild(attentionRow({
-      dot: 'd-bad',
-      who: mission.title,
-      sub: mission.blocked_on ? `Blocked: ${mission.blocked_on}` : 'Blocked',
-      when: relativeTime(mission.updated_at),
-      onClick: () => navigate('/missions'),
-    }));
-  }
-  if (proposals.length) {
-    rows.appendChild(attentionRow({
-      dot: 'd-warn',
-      who: `${proposals.length} proposal${proposals.length === 1 ? '' : 's'} from replies`,
-      sub: 'Read from an email — accept or decline each one',
-      when: '',
-      onClick: () => navigate('/missions'),
-    }));
-  }
-  const today = new Date().toISOString().slice(0, 10);
-  for (const invoice of overdue) {
-    const days = daysOverdue(invoice.due_on, today);
-    rows.appendChild(attentionRow({
-      dot: 'd-bad',
-      who: `${invoice.number} · ${invoice.subject || 'Invoice'}`,
-      sub: `${shortMoney(invoice.due_cents)} overdue`,
-      when: days === 1 ? '1 day' : `${days} days`,
-      onClick: () => navigate('/finance'),
-    }));
-  }
-  for (const lead of followups) rows.appendChild(attentionRow({ dot: 'd-warn', who: lead.name, sub: 'Lead follow-up due', when: lead.follow_up, onClick: () => navigate('/leads') }));
-  section.appendChild(rows);
-  return section;
 }
 
 function activitySection(activity) {
@@ -189,7 +120,7 @@ function card(title, { link, linkTo, navigate, right, extraClass = '' } = {}) {
 }
 
 /* ---------- the big figures beside the greeting ---------- */
-function counts(home, attentionCount, navigate) {
+function counts(home, todo, navigate) {
   const wrap = el('div', 'counts');
   const add = (value, label, to, warn = false) => {
     const b = el('button', `count${warn ? ' is-warn' : ''}`);
@@ -198,9 +129,15 @@ function counts(home, attentionCount, navigate) {
     b.appendChild(el('i', null, label));
     b.addEventListener('click', () => navigate(to));
     wrap.appendChild(b);
+    return b;
   };
   const open = home.missions.filter((m) => OPEN.includes(m.status)).length;
-  add(String(attentionCount), 'need attention', '/missions', attentionCount > 0);
+  // The to-do figure follows the list as things are ticked off.
+  const todoButton = add(String(todo.count), 'to do', '/missions', todo.late > 0);
+  todo.onCount = (count, late) => {
+    todoButton.querySelector('b').textContent = String(count);
+    todoButton.classList.toggle('is-warn', late > 0);
+  };
   add(String(open), 'missions open', '/missions');
   add(home.overviewOk ? String(home.overview?.leads?.total ?? 0) : '—', 'leads', '/leads');
   return wrap;
@@ -360,52 +297,106 @@ function ringCard(missions, ok, navigate) {
   return c;
 }
 
-/* ---------- needs attention: rows with a badge, one button ---------- */
-function attentionCard(store, home, navigate) {
-  const { missions, overview } = home;
-  const items = [];
-  for (const f of home.failures) items.push({ t: `${f.source} could not be loaded`, s: f.message, badge: '!', cls: 'b-bad', to: '/admin' });
-  for (const p of store.merged.filter((p) => p.state?.kind === 'down' || p.state?.kind === 'failed')) items.push({ t: p.name, s: p.state?.label || 'Down', badge: '!', cls: 'b-bad', to: `/p/${p.slug}` });
-  const blocked = missions.filter((m) => m.status === 'blocked');
-  for (const m of blocked) items.push({ t: m.title, s: m.blocked_on ? `Blocked: ${m.blocked_on}` : 'Blocked', badge: relativeTime(m.updated_at), cls: 'b-idle', to: '/missions' });
-  const proposed = missions.filter((m) => m.status === 'proposed').length;
-  if (proposed) items.push({ t: 'Proposals from replies', s: 'Read from an email — accept or decline each one', badge: String(proposed), cls: '', to: '/missions' });
-  const today = new Date().toISOString().slice(0, 10);
-  for (const inv of home.overdue) items.push({ t: `${inv.number} · ${inv.subject || 'Invoice'}`, s: `${shortMoney(inv.due_cents)} overdue`, badge: `${daysOverdue(inv.due_on, today)}d`, cls: 'b-bad', to: '/finance' });
-  for (const lead of overview.followups ?? []) items.push({ t: lead.name, s: 'Lead follow-up due', badge: lead.follow_up, cls: '', to: '/leads' });
+/* ---------- to do: Andy's own list, by date ---------- */
 
-  const c = card('Needs attention', { right: items.length ? `${items.length}` : 'clear' });
-  const body = el('div', 'scroll');
-  if (!items.length) {
-    body.appendChild(emptyState('Nothing needs you', 'Anything down, blocked or overdue shows up here.'));
+/** One row: a tick box (or a dot for what is ticked off elsewhere), the
+ *  words, and the date. */
+function todoRow(item, { navigate, refresh, missions, today }) {
+  const row = el('div', `td-row is-${item.kind}`);
+  if (item.kind === 'todo') {
+    row.appendChild(checkBox({
+      label: `Done: ${item.title}`,
+      onTick: (done) => todosApi.update(item.id, { done }).then(refresh),
+      onUndo: () => todosApi.update(item.id, { done: false }).then(refresh),
+    }));
+  } else if (item.kind === 'lead') {
+    // A lead's turn is a mission; ticking it finishes the mission, and Undo
+    // puts it back exactly as it was.
+    row.appendChild(checkBox({
+      label: `Done: ${item.title}`,
+      onTick: () => todosApi.setMissionDone(item.id).then(refresh),
+      onUndo: () => todosApi.setMissionStatus(item.id, item.status, item.blocked_on).then(refresh),
+    }));
   } else {
-    const list = el('div', 'att-list');
-    for (const it of items) {
-      const row = el('button', 'att-row');
-      row.type = 'button';
-      row.appendChild(el('i', `dot ${it.cls === 'b-bad' ? 'd-bad' : 'd-warn'}`));
-      const t = el('span', 't');
-      const title = el('b', null, it.t);
-      title.title = it.t;
-      t.appendChild(title);
-      const sub = el('small', null, it.s);
-      sub.title = it.s;
-      t.appendChild(sub);
-      row.appendChild(t);
-      row.appendChild(el('span', `badge ${it.cls}`, it.badge));
-      row.addEventListener('click', () => navigate(it.to));
-      list.appendChild(row);
-    }
-    body.appendChild(list);
+    row.appendChild(el('i', `td-dot${item.kind === 'alert' ? ' is-bad' : ''}`));
   }
+  const text = el('button', 'td-text');
+  text.type = 'button';
+  const title = el('b', null, item.title);
+  title.title = item.title;
+  text.appendChild(title);
+  if (item.sub) {
+    const sub = el('small', null, item.sub);
+    sub.title = item.sub;
+    text.appendChild(sub);
+  }
+  text.addEventListener('click', () => {
+    if (item.kind === 'todo') openTodoEditor(item.todo, { missions, onSaved: refresh });
+    else navigate?.(item.to);
+  });
+  row.appendChild(text);
+  if (item.kind === 'alert') {
+    row.appendChild(el('span', 'td-due late', '!'));
+  } else {
+    const badge = dueBadge(item.due, today);
+    if (badge.text) row.appendChild(el('span', `td-due ${badge.cls}`.trim(), badge.text));
+  }
+  return row;
+}
+
+/** The list, or the empty state. Exported for the tests. */
+export function todoSection(items, { navigate, refresh = async () => {}, missions = [], today = localDay() } = {}) {
+  if (!items.length) {
+    return emptyState('Nothing to do', 'Add what you have to do above. Anything with a deadline also shows up in your Google Calendar.');
+  }
+  const list = el('div', 'td-list');
+  for (const item of items) list.appendChild(todoRow(item, { navigate, refresh, missions, today }));
+  return list;
+}
+
+function todoCard(store, home, navigate) {
+  ensureTodosCss();
+  const c = card('To do', { right: '0', extraClass: 'td-card' });
+  const countNode = c.querySelector('.eyebrow .n');
+  const down = store.merged.filter((p) => p.state?.kind === 'down' || p.state?.kind === 'failed');
+  const body = el('div', 'scroll');
+  const state = { count: 0, late: 0, onCount: null };
+
+  function paint() {
+    const today = localDay();
+    const items = homeItems({
+      todos: home.todos, missions: home.missions, overview: home.overview,
+      overdue: home.overdue, failures: home.failures, down, today,
+    });
+    state.count = items.length;
+    state.late = items.filter((i) => i.kind === 'alert' || dueBadge(i.due, today).cls === 'late').length;
+    countNode.textContent = items.length ? String(items.length) : 'clear';
+    body.replaceChildren(todoSection(items, { navigate, refresh, missions: home.missions, today }));
+    state.onCount?.(state.count, state.late);
+  }
+
+  // A tick or an edit redraws this card only; the rest of Home stays put.
+  async function refresh() {
+    const [todos, missions] = await Promise.allSettled([todosApi.list('?open=1'), apiFetch('/api/missions')]);
+    if (todos.status === 'fulfilled') home.todos = todos.value;
+    if (missions.status === 'fulfilled') home.missions = missions.value?.missions ?? home.missions;
+    paint();
+  }
+
+  c.appendChild(quickAdd({ onAdded: refresh }));
   c.appendChild(body);
   const cta = el('div', 'cta');
+  const calendar = el('button', 'btn quiet', 'Calendar');
+  calendar.type = 'button';
+  calendar.title = 'Your deadlines in Google Calendar';
+  calendar.addEventListener('click', () => { openCalendarLink(); });
   const btn = el('button', 'btn primary', 'Open missions');
   btn.type = 'button';
   btn.addEventListener('click', () => navigate('/missions'));
-  cta.appendChild(btn);
+  cta.append(calendar, btn);
   c.appendChild(cta);
-  return { card: c, count: items.length };
+  paint();
+  return { card: c, state };
 }
 
 /* ---------- money: the three figures and the last six months ---------- */
@@ -485,11 +476,11 @@ export async function renderHQ(ctx) {
   const name = firstNameFromEmail(store.email) || identity().owner;
   const home = await loadHome(store);
 
-  const attention = attentionCard(store, home, ctx.navigate);
+  const todo = todoCard(store, home, ctx.navigate);
 
   const top = el('div', 'home-hero');
   top.appendChild(hero('Welcome back,', name, heroSub(store.status)));
-  top.appendChild(counts(home, attention.count, ctx.navigate));
+  top.appendChild(counts(home, todo.state, ctx.navigate));
   root.appendChild(top);
 
   const main = el('div', 'home-main');
@@ -499,7 +490,7 @@ export async function renderHQ(ctx) {
   main.appendChild(left);
   const right = el('div', 'home-right');
   right.appendChild(ringCard(home.missions, home.missionsOk, ctx.navigate));
-  right.appendChild(attention.card);
+  right.appendChild(todo.card);
   right.appendChild(moneyCard(home, ctx.navigate));
   right.appendChild(leadsCard(home, ctx.navigate));
   main.appendChild(right);
@@ -520,7 +511,7 @@ export async function renderHQ(ctx) {
   requestAnimationFrame(measure);
 
   // Read the mailbox in the background; if it moved anything, draw Home again
-  // so "Needs attention" and the missions show who wrote last.
+  // so the to-do list and the missions show who wrote last.
   autoSyncMailbox().then((result) => {
     if (result && (result.applied || result.updated) && root.isConnected) {
       ctx.navigate?.(window.location.pathname, { replace: true });

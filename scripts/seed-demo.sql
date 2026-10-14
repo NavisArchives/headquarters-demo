@@ -2,7 +2,7 @@
 -- person, company, deal or amount. Applied to the throwaway database only:
 --   wrangler d1 execute hq --local --config wrangler.demo.jsonc --persist-to .wrangler/demo --file scripts/seed-demo.sql
 DELETE FROM lead_state; DELETE FROM leads; DELETE FROM datasets;
-DELETE FROM missions; DELETE FROM payments; DELETE FROM invoice_lines; DELETE FROM invoices; DELETE FROM clients; DELETE FROM settings;
+DELETE FROM todos; DELETE FROM missions; DELETE FROM payments; DELETE FROM invoice_lines; DELETE FROM invoices; DELETE FROM clients; DELETE FROM settings;
 
 INSERT INTO datasets (key, business, title, subtitle, collected, method, scoring, tier_hot, tier_warm, row_count, imported_at) VALUES
  ('web-redesign-demo', 'Web design', 'Belgium — website redesign prospects', 'Established businesses with a dated site', '2026-09-01', 'Register and directory research', 'Fit for a rebuild', 75, 55, 6, '2026-09-01T09:00:00Z'),
@@ -50,6 +50,18 @@ INSERT INTO missions (title, detail, slug, status, blocked_on, due, position, cr
  ('Fix the mobile menu on the practice site', '', 'aubry', 'done', NULL, NULL, 11, '2026-09-02T10:00:00Z', '2026-09-03T10:00:00Z', '2026-09-03T10:00:00Z'),
  ('Set up the hello@ mailbox for the studio', '', 'kestrel-studio', 'done', NULL, NULL, 12, '2026-09-11T10:00:00Z', '2026-09-12T10:00:00Z', '2026-09-12T10:00:00Z'),
  ('Write the September newsletter', '', NULL, 'done', NULL, NULL, 13, '2026-09-14T10:00:00Z', '2026-09-16T10:00:00Z', '2026-09-16T10:00:00Z');
+
+-- To-dos: dated from the day the demo is seeded, so Home always has a today,
+-- a late one and a few to come.
+INSERT INTO todos (title, note, due, mission_id, created_at, updated_at, done_at) VALUES
+ ('Write the two-page proposal', 'FR, twelve procedure pages plus booking.', date('now'), (SELECT id FROM missions WHERE title LIKE 'Send Clinique Aurore%'), '2026-09-20T14:30:00Z', '2026-09-20T14:30:00Z', NULL),
+ ('Pick two references for Maison Verhoeven', '', date('now', '+1 day'), (SELECT id FROM missions WHERE title LIKE 'Prepare the Thursday call%'), '2026-09-19T09:10:00Z', '2026-09-19T09:10:00Z', NULL),
+ ('Book the studio for the Lumen shoot', 'Half a day, north light.', date('now', '+2 days'), (SELECT id FROM missions WHERE title LIKE 'Shoot the three Lumen%'), '2026-09-05T10:10:00Z', '2026-09-05T10:10:00Z', NULL),
+ ('Buy two softbox bulbs', '', date('now', '+6 days'), (SELECT id FROM missions WHERE title LIKE 'Shoot the three Lumen%'), '2026-09-05T10:12:00Z', '2026-09-05T10:12:00Z', NULL),
+ ('Write the shot list', '', NULL, (SELECT id FROM missions WHERE title LIKE 'Shoot the three Lumen%'), '2026-09-05T10:11:00Z', '2026-09-05T10:20:00Z', '2026-09-06T10:00:00Z'),
+ ('Renew the car insurance', '', date('now', '-2 days'), NULL, '2026-09-01T10:00:00Z', '2026-09-01T10:00:00Z', NULL),
+ ('Dentist check-up', 'Call to book.', date('now', '+12 days'), NULL, '2026-09-02T10:00:00Z', '2026-09-02T10:00:00Z', NULL),
+ ('Back up the September shoots', '', NULL, NULL, '2026-09-03T10:00:00Z', '2026-09-03T10:00:00Z', NULL);
 
 INSERT INTO clients (id, name, initials, slug, email, address, country, vat_number, created_at) VALUES
  (1, 'Lumen Skincare B.V.', 'LS', NULL, 'finance@lumen.example', 'Keizersgracht 1, 1015 Amsterdam', 'NL', 'NL000000000B01', '2026-08-25T10:00:00Z'),
