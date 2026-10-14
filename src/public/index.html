@@ -586,6 +586,9 @@
   .leads .who-cell b { font-weight: 600; }
   .leads .who-cell small { display: block; color: var(--muted); font-size: 12px; }
   .leads .c-dim { color: var(--muted); }
+  /* The area under the country (Uccle - Ukkel). Unstyled, it fell to the
+     browser's "smaller", 11.25px — under the 12px floor on every lead row. */
+  .leads .c-dim small { display: block; font-size: var(--micro); }
   .leads .c-contact { font-family: var(--mono); font-size: var(--micro); color: var(--ink-2); overflow-wrap: anywhere; line-height: 1.45; }
   .leads .c-contact .k { display: block; font-size: var(--micro); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
   .leads .c-touched { font-family: var(--mono); font-size: var(--micro); color: var(--muted); white-space: nowrap; }
