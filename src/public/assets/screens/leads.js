@@ -773,9 +773,26 @@ export async function renderLeads(ctx) {
 
   /* ---------------- first paint ---------------- */
 
+  // /leads?lead=<uid> — a warm-lead mission (or a report) points at one lead.
+  // Every list and no filter, so the lead is on screen; then it opens.
+  const wanted = new URLSearchParams(window.location.search).get('lead');
+  const linked = wanted && leads.some((lead) => lead.uid === wanted);
+  if (linked) {
+    state.business = 'all';
+    state.tile = null;
+    state.q = '';
+    for (const field of Object.keys(state.dims)) state.dims[field] = [];
+  }
+
   const root = el('div');
   root.appendChild(fragment);
   refresh();
+  if (linked) {
+    setTimeout(() => {
+      const at = visible.findIndex((lead) => lead.uid === wanted);
+      if (at !== -1 && root.isConnected) openPopup(at);
+    }, 0);
+  }
 
   // The pixel's timestamps are per lead, so only the leads that could have
   // been opened are asked about — everything from `sent` onwards, most

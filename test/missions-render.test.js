@@ -399,3 +399,30 @@ describe('when the server says no', () => {
     expect(markup).not.toContain('ms-cols');
   });
 });
+
+describe('a warm-lead mission', () => {
+  it('opens its lead inside this HQ, not the link in its detail', async () => {
+    const uid = 'clinics-belgium/morel';
+    stubFetch({
+      '/api/replies': { reviews: [], canRead: true, readNote: '' },
+      '/api/missions': {
+        missions: [{
+          id: 9, title: 'Warm lead: Clinique Morel — reply and book a call', status: 'in_progress', slug: null, lead_uid: uid,
+          detail: `Lead in HQ: https://hq.example.com/leads?lead=${uid}`,
+        }],
+      },
+    });
+    const went = [];
+    const opened = [];
+    const screen = await renderMissions({ ...CTX, navigate: (path) => went.push(path) });
+    const card = screen.all().filter((n) => (n.className || '').startsWith('ms-card'))
+      .find((c) => c.textContent.includes('Clinique Morel'));
+    const previousOpen = window.open;
+    window.open = (url) => opened.push(url);
+    try {
+      findButton(card, 'Continue mission').listeners.click[0]();
+    } finally { window.open = previousOpen; }
+    expect(went).toEqual([`/leads?lead=${encodeURIComponent(uid)}`]);
+    expect(opened).toEqual([]);
+  });
+});

@@ -372,6 +372,9 @@ function missionCard(view, api) {
     const go = el('button', 'btn primary ms-go', 'Continue mission');
     go.type = 'button';
     go.addEventListener('click', () => {
+      // A warm-lead mission opens its lead here, in this HQ — the local app
+      // keeps the Gmail bridge; the link in the detail is for the phone.
+      if (mission.lead_uid && api.navigate) { api.navigate(`/leads?lead=${encodeURIComponent(mission.lead_uid)}`); return; }
       const url = linkIn(mission.detail);
       if (url && api.openUrl) { api.openUrl(url); return; }
       if (mission.slug && api.navigate) { api.navigate(`/p/${mission.slug}`); return; }

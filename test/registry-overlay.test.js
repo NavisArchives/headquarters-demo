@@ -10,6 +10,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { Miniflare } from 'miniflare';
+import { sqlStatements } from '../scripts/sql-statements.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import fileRegistry from '../projects.json';
 import {
@@ -38,9 +39,9 @@ async function freshDatabase() {
   });
   const database = await mf.getD1Database('DB');
   for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
-    const sql = readFileSync(new URL(file, MIGRATIONS), 'utf8').replace(/--[^\n]*/g, '');
+    const sql = readFileSync(new URL(file, MIGRATIONS), 'utf8');
     // eslint-disable-next-line no-await-in-loop -- migrations are ordered
-    for (const statement of sql.split(';').filter((s) => s.trim())) await database.prepare(statement).run();
+    for (const statement of sqlStatements(sql)) await database.prepare(statement).run();
   }
   return { database, dispose: () => mf.dispose() };
 }

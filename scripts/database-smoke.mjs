@@ -6,6 +6,7 @@
 //
 // Run: node scripts/database-smoke.mjs   (also part of `npm run validate`)
 import { Miniflare } from 'miniflare';
+import { sqlStatements } from './sql-statements.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import * as db from '../src/worker/db.js';
@@ -33,8 +34,8 @@ try {
 
   const migrations = readdirSync(new URL('../migrations/', import.meta.url)).filter((f) => f.endsWith('.sql')).sort();
   for (const file of migrations) {
-    const sql = readFileSync(new URL(`../migrations/${file}`, import.meta.url), 'utf8').replace(/--[^\n]*/g, '');
-    for (const statement of sql.split(';').filter((s) => s.trim())) await database.prepare(statement).run();
+    const sql = readFileSync(new URL(`../migrations/${file}`, import.meta.url), 'utf8');
+    for (const statement of sqlStatements(sql)) await database.prepare(statement).run();
   }
   assert.ok(migrations.includes('0005_finance_constraints.sql'), 'expected the finance constraints migration to be present');
 
