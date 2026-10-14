@@ -225,3 +225,22 @@ describe('routing after the registry gained a second layer', () => {
     expect(response.status).toBe(200);
   });
 });
+
+describe('which HQ this is, for the deploy gates', () => {
+  it('says demo: false in production, which never sets DEMO', async () => {
+    const response = await worker.fetch(get('/api/environment'), makeEnv(), ctx);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ demo: false });
+  });
+
+  it('says demo: true on the throwaway demo HQ', async () => {
+    const response = await worker.fetch(get('/api/environment'), { ...makeEnv(), DEMO: 'on' }, ctx);
+    expect(await response.json()).toEqual({ demo: true });
+  });
+
+  it('answers nobody who is not signed in', async () => {
+    verifyAccessJwt.mockRejectedValue(new AccessError('no token', 'missing'));
+    const response = await worker.fetch(get('/api/environment', {}), makeEnv(), ctx);
+    expect(response.status).toBe(403);
+  });
+});

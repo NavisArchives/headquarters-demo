@@ -1,0 +1,30 @@
+// The deploy gates (overlap check, visual sweep) click through every screen,
+// open editors and seed rows. Run against the live database, that once marked
+// a real mission done (14 Oct 2026). So they run against the demo HQ only —
+// `npm run demo`, port 8790, fictional data in a local throwaway database —
+// and they refuse anything else. Dev-time only; never imported by the Worker.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+export const DEMO_BASE = 'http://localhost:8790';
+
+/** The demo's own config must keep its database local: no `"remote": true`. */
+export function assertDemoConfigIsLocal(root) {
+  const raw = readFileSync(resolve(root, 'wrangler.demo.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+  if (/"remote"\s*:\s*true/.test(raw)) {
+    throw new Error('wrangler.demo.jsonc binds a remote database; the gates refuse to run against it');
+  }
+}
+
+/** Asks the server which HQ it is, with the gate's own session, and refuses
+ *  unless it answers that it is the demo. */
+export async function assertDemoServer(base, cookieValue) {
+  let body = null;
+  try {
+    const res = await fetch(`${base}/api/environment`, { headers: { Cookie: `hq_session=${cookieValue}` } });
+    body = res.ok ? await res.json() : null;
+  } catch { /* unreachable is the same answer as "not the demo" */ }
+  if (body?.demo !== true) {
+    throw new Error(`${base} is not the demo HQ — the gates only run against \`npm run demo\` (port 8790), never live data`);
+  }
+}

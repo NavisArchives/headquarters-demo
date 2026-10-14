@@ -196,4 +196,9 @@ a.ms-chip:hover { border-color: var(--green); }
   text-align: left; cursor: pointer; letter-spacing: inherit;
 }
 .ms-titlebtn:hover { color: var(--green); }
+/* On a phone the title is a tap target like any other: at least 40px, even
+   when it fits on one line (a one-line title was 24px). */
+@media (max-width: 480px) {
+  .ms-titlebtn { min-height: 40px; display: flex; align-items: center; }
+}
 .ms-card.is-done .ms-titlebtn:hover { color: var(--ground); }

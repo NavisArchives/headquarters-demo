@@ -27,7 +27,10 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const BASE = process.env.HQ_BASE || 'http://localhost:8787';
+import { DEMO_BASE, assertDemoConfigIsLocal, assertDemoServer } from './gate-target.mjs';
+
+// The demo HQ only (see gate-target.mjs): `npm run demo` first.
+const BASE = process.env.HQ_BASE || DEMO_BASE;
 const OUT = process.argv[2]
   || resolve(root, '.superpowers/sdd/2026-09-20-hq-dashboard/screens/sweep');
 mkdirSync(OUT, { recursive: true });
@@ -57,7 +60,8 @@ async function sessionCookie() {
 
 /* ------------------------------------------------------ what to shoot --- */
 
-const SLUGS = JSON.parse(readFileSync(resolve(root, 'projects.json'), 'utf8')).map((p) => p.slug);
+// The demo's own projects: the live registry's pages do not exist there.
+const SLUGS = JSON.parse(readFileSync(resolve(root, 'demo/registry.json'), 'utf8')).map((p) => p.slug);
 
 const ROUTES = [
   { file: 'home', path: '/', label: '/' },
@@ -281,7 +285,7 @@ const STATES = [
   {
     file: 'project-notes-focus',
     label: 'project page · notes textarea focused',
-    path: '/p/marc-aubin',
+    path: `/p/${SLUGS[0]}`,
     async setup(page) {
       const box = page.locator('textarea').last();
       await box.scrollIntoViewIfNeeded();
@@ -580,7 +584,9 @@ const ONLY = (process.env.HQ_ONLY || '').split(',').map((s) => s.trim()).filter(
 const pick = (list) => (ONLY.length ? list.filter((s) => ONLY.includes(s.file)) : list);
 
 const browser = await chromium.launch();
+assertDemoConfigIsLocal(root);
 const cookie = await sessionCookie();
+await assertDemoServer(BASE, cookie.value);
 const findings = [];
 const shots = [];
 

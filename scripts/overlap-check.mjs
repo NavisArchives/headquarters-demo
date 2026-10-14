@@ -10,7 +10,10 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const BASE = process.env.HQ_BASE || 'http://localhost:8787';
+import { DEMO_BASE, assertDemoConfigIsLocal, assertDemoServer } from './gate-target.mjs';
+
+// The demo HQ only (see gate-target.mjs): `npm run demo` first.
+const BASE = process.env.HQ_BASE || DEMO_BASE;
 
 function password() {
   const line = readFileSync(resolve(root, '.dev.vars'), 'utf8')
@@ -30,8 +33,10 @@ async function sessionCookie() {
   return { name: 'hq_session', value, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' };
 }
 
+// The demo's own projects: the live registry's pages do not exist there.
+const DEMO_SLUGS = JSON.parse(readFileSync(resolve(root, 'demo/registry.json'), 'utf8')).map((p) => p.slug);
 const ROUTES = [
-  '/', '/projects', '/p/andyssarchives', '/p/marc-aubin',
+  '/', '/projects', ...DEMO_SLUGS.slice(0, 2).map((slug) => `/p/${slug}`),
   '/missions', '/leads', '/finance', '/finance/1', '/admin',
 ];
 // 1024 and 768 as well: the top bar changes layout at 900 px, and nothing
@@ -122,7 +127,9 @@ const AUDIT = `(() => {
 })()`;
 
 const browser = await chromium.launch();
+assertDemoConfigIsLocal(root);
 const cookie = await sessionCookie();
+await assertDemoServer(BASE, cookie.value);
 let failed = false;
 
 for (const route of ROUTES) {

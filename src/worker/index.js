@@ -80,6 +80,11 @@ export default {
     // registry and a status nobody had to probe. Production never sets DEMO.
     const demo = env.DEMO === 'on';
 
+    // Which HQ this is, for the deploy gates: they click through every
+    // screen, so they may only ever run against the demo's own throwaway
+    // database, and they ask first.
+    if (url.pathname === '/api/environment' && request.method === 'GET') return json({ demo });
+
     // The effective registry: the committed file with the owner's rows
     // merged over it. Read at most once per request and never cached across
     // requests, so a project created at 10:04 is visible at 10:04 — and
