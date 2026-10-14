@@ -426,3 +426,24 @@ describe('a warm-lead mission', () => {
     expect(opened).toEqual([]);
   });
 });
+
+describe('where a mission came from', () => {
+  it('says FROM on anything HQ did not type itself, and nothing on what it did', async () => {
+    stubFetch({
+      '/api/replies': { reviews: [], canRead: true, readNote: '' },
+      '/api/missions': {
+        missions: [
+          { id: 1, title: 'Typed here', status: 'pending', source: 'hq' },
+          { id: 2, title: 'From a text', status: 'pending', source: 'nirmata' },
+          { id: 3, title: 'New proposition: Jane Roe → Realis Studio: website request', status: 'pending', source: 'email' },
+        ],
+      },
+    });
+    const screen = await renderMissions(CTX);
+    const cardText = (title) => screen.all().filter((n) => (n.className || '').startsWith('ms-card'))
+      .find((c) => c.textContent.includes(title)).textContent;
+    expect(cardText('Typed here')).not.toContain('FROM ·');
+    expect(cardText('From a text')).toContain('FROM · NIRMATA');
+    expect(cardText('Jane Roe')).toContain('FROM · email');
+  });
+});

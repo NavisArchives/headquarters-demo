@@ -56,7 +56,7 @@ function assertBlockedReason(status, blockedOn) {
   return reason;
 }
 
-const COLUMNS = 'id, title, detail, slug, status, blocked_on, due, position, created_at, updated_at, done_at, lead_uid';
+const COLUMNS = 'id, title, detail, slug, status, blocked_on, due, position, created_at, updated_at, done_at, lead_uid, source, source_ref';
 
 export async function listMissions(db, filter = {}) {
   const where = [];

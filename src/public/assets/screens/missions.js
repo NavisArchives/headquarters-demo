@@ -91,6 +91,15 @@ function prettyDate(value) {
   return new Intl.DateTimeFormat('en-GB', DAY).format(date);
 }
 
+/** Where a mission came from (missions.source); 'hq' — typed here — shows nothing. */
+export const SOURCE_LABEL = Object.freeze({
+  warm_lead: 'warm lead',
+  reply: 'a reply',
+  nirmata: 'NIRMATA',
+  shortcut: 'Shortcut',
+  email: 'email',
+});
+
 /** The month a mission was finished in, as YYYY-MM. */
 const monthOf = (value) => String(value ?? '').slice(0, 7);
 
@@ -368,6 +377,8 @@ function missionCard(view, api) {
     chips.appendChild(el('span', 'ms-chip', `LEAD · ${review.lead_name || review.from_email || 'Someone'}`));
   }
   chips.appendChild(el('span', 'ms-chip', `TASK · ${taskKind(mission, review)}`));
+  // Where it came from, unless Andy typed it here himself.
+  if (SOURCE_LABEL[mission.source]) chips.appendChild(el('span', 'ms-chip', `FROM · ${SOURCE_LABEL[mission.source]}`));
   if (mission.due) chips.appendChild(el('span', 'ms-chip', `DUE · ${prettyDate(mission.due)}`));
   if (done && (mission.done_at || mission.updated_at)) {
     chips.appendChild(el('span', 'ms-chip', `COMPLETED · ${prettyDate(mission.done_at || mission.updated_at)}`));

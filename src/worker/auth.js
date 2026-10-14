@@ -51,7 +51,7 @@ async function sha256(value) {
  * runs over two fixed-length (32-byte) SHA-256 digests — this also removes
  * the length of the secret as a side channel, not just its content.
  */
-async function constantTimeEqual(a, b) {
+export async function constantTimeEqual(a, b) {
   const [ha, hb] = await Promise.all([sha256(a), sha256(b)]);
   let diff = 0;
   for (let i = 0; i < ha.length; i++) diff |= ha[i] ^ hb[i];
