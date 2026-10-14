@@ -302,3 +302,16 @@ describe('the account an invoice asks to be paid into', () => {
     expect(markup).toContain(ISSUER.iban);
   });
 });
+
+describe('the account a new draft starts on', () => {
+  it('matches the default in Your invoice details, spaces or not', async () => {
+    const { defaultBank } = await import('../src/public/assets/screens/finance.js');
+    const accounts = [
+      { id: 'wise', iban: 'BE00 0000 0000 0001' },
+      { id: 'bog', iban: 'GE00 BG00 0000 0000 0000 00' },
+    ];
+    expect(defaultBank(accounts, { iban: 'BE00000000000001' })).toBe('wise');
+    expect(defaultBank(accounts, { iban: 'GE00BG0000000000000000' })).toBe('bog');
+    expect(defaultBank(accounts, {})).toBe('wise');
+  });
+});

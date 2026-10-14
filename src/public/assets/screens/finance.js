@@ -251,12 +251,15 @@ export function bankFor(invoice, issuer = {}) {
 }
 
 /** [id, label] pairs for the account select. */
+export { defaultBank };
 const bankChoices = (accounts) => accounts.map((a) => [a.id, `${a.label} · ${a.iban}`]);
 
 /** The account a new draft starts on: the one that matches the default in
  *  Your invoice details, else the first. */
 function defaultBank(accounts, issuer) {
-  return (accounts.find((a) => a.iban === issuer?.iban) ?? accounts[0])?.id ?? '';
+  // IBANs are compared without spaces: settings has held both "BE00 0000…" and "BE00000000000001".
+  const bare = (iban) => String(iban ?? '').replace(/\s+/g, '').toUpperCase();
+  return (accounts.find((a) => bare(a.iban) === bare(issuer?.iban)) ?? accounts[0])?.id ?? '';
 }
 
 export function paperDoc(invoice, issuer = {}) {
