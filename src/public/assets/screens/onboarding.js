@@ -74,7 +74,7 @@ function saver(id, onState) {
     }).catch((error) => {
       // Keep what failed; the next change (or leaving the page) sends it again.
       pending = { ...batch, ...pending };
-      onState('unsaved');
+      onState('failed');
       toast(error?.message || 'Pas enregistré. Vérifiez la connexion. / Not saved. Check the connection.');
     }).finally(() => { inFlight = null; });
     await inFlight;
@@ -158,15 +158,22 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
   root.dataset.prospect = String(id);
   if (safe && typeof document !== 'undefined') document.title = `${brandName(form.brand)} · ${t(UI.title, 'fr')}`;
 
-  let saveState = 'saved';
-  const saveDot = el('span', 'ob-save is-saved');
+  // Saving says so in words: "Enregistré" for two seconds after each save,
+  // and "Pas encore enregistré" for as long as a save has failed.
+  let saveState = 'idle';
+  let saveTimer = null;
+  const saveDot = el('span', 'ob-save');
+  saveDot.setAttribute('role', 'status');
   const paintSave = () => {
+    clearTimeout(saveTimer);
     saveDot.className = `ob-save is-${saveState}`;
-    const label = t(UI[saveState] ?? UI.saved, lang);
-    saveDot.title = label;
-    saveDot.setAttribute('aria-label', label);
+    saveDot.textContent = saveState === 'saved' ? `${t(UI.saved, lang)} ✓` : saveState === 'failed' ? t(UI.unsaved, lang) : '';
+    if (saveState === 'saved') saveTimer = setTimeout(() => { saveDot.className = 'ob-save is-idle'; }, 2000);
   };
-  const store = saver(id, (state) => { saveState = state; paintSave(); });
+  const store = saver(id, (state) => {
+    // Typing and sending are quiet; only the outcome is said.
+    if (state === 'saved' || state === 'failed') { saveState = state; paintSave(); }
+  });
 
   const set = (key, value, wait = 250) => {
     if (value === null) delete answers[key]; else answers[key] = value;
@@ -279,7 +286,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
     }
   }
 
-  function fieldNode(field, socialHosts) {
+  function fieldNode(field, socialHosts, entityHosts) {
     const wrap = el('div', 'ob-field');
     if (t(field, lang)) wrap.appendChild(el('p', 'ob-label', t(field, lang)));
     if (field.type === 'choice' || field.type === 'chips') {
@@ -293,9 +300,25 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
         wrap.appendChild(optionButtons({
           options: entities.map((e) => ({ id: e.id, fr: e.kind ? `${e.name} · ${e.kind}` : e.name })),
           selected: answers[field.key], multi: true, lang,
-          onChange: (v) => { set(field.key, v); for (const host of socialHosts) socialRows(host); },
+          onChange: (v) => {
+            set(field.key, v);
+            for (const host of socialHosts) socialRows(host);
+            for (const paint of entityHosts) paint();
+          },
         }));
       }
+    } else if (field.type === 'entity') {
+      const host = el('div');
+      const paint = () => {
+        const chosen = Array.isArray(answers.activities) && answers.activities.length
+          ? entities.filter((e) => answers.activities.includes(e.id)) : entities;
+        host.replaceChildren(chosen.length
+          ? optionButtons({ options: chosen.map((e) => ({ id: e.id, fr: e.name })), selected: answers[field.key], lang, onChange: (v) => set(field.key, v) })
+          : el('p', 'ob-muted', t(UI.noEntities, lang)));
+      };
+      entityHosts.push(paint);
+      paint();
+      wrap.appendChild(host);
     } else if (field.type === 'social') {
       const host = el('div', 'ob-social-list');
       socialHosts.push(host);
@@ -318,8 +341,11 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
     steps.replaceChildren();
     main.replaceChildren();
     const socialHosts = [];
+    const entityHosts = [];
     SECTIONS.forEach((section, index) => {
-      const link = el('a', null, `${String(index + 1).padStart(2, '0')}  ${t(section, lang)}`);
+      const link = el('a');
+      link.appendChild(el('span', 'ob-step__num', String(index + 1).padStart(2, '0')));
+      link.appendChild(document.createTextNode(t(section, lang)));
       link.href = `#ob-${section.id}`;
       link.dataset.section = section.id;
       link.addEventListener('click', (event) => {
@@ -335,7 +361,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
       head.appendChild(el('h2', null, t(section, lang)));
       node.appendChild(head);
       if (section.intro) node.appendChild(el('p', 'ob-intro', t(section.intro, lang)));
-      for (const field of section.fields) node.appendChild(fieldNode(field, socialHosts));
+      for (const field of section.fields) node.appendChild(fieldNode(field, socialHosts, entityHosts));
       main.appendChild(node);
     });
     const sumLink = el('a', 'ob-steps__sum', t(UI.summary, lang));

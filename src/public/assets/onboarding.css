@@ -14,8 +14,8 @@
   color-scheme: light;
   background: var(--ob-bg);
   color: var(--ob-ink);
-  font-family: var(--ob-mono);
-  font-size: 14px;
+  font-family: var(--ob-sans);
+  font-size: 15px;
   line-height: 1.5;
   border: 1px solid var(--ob-line);
 }
@@ -31,23 +31,23 @@
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 24px;
   padding: 18px var(--ob-side); background: var(--ob-bg); border-bottom: 1px solid var(--ob-line);
 }
-.ob-brand { font-weight: 700; letter-spacing: .14em; font-size: 13px; white-space: nowrap; }
+.ob-brand { font-family: var(--ob-mono); font-weight: 700; letter-spacing: .14em; font-size: 13px; white-space: nowrap; }
 .ob-heading { display: grid; gap: 2px; min-width: 0; }
-.ob-heading small { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--ob-muted); }
+.ob-heading small { font-size: 13px; color: var(--ob-muted); }
 .ob-heading b { font-family: var(--ob-sans); font-weight: 400; font-size: 18px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ob-tools { display: flex; align-items: center; gap: 12px; }
 .ob-lang { display: inline-grid; grid-auto-flow: column; border: 1px solid var(--ob-ink); }
 .ob-lang button {
-  font: inherit; font-size: 12px; letter-spacing: .08em; min-width: 40px; min-height: 34px; padding: 0 8px;
+  font: inherit; font-size: 13px; letter-spacing: .04em; min-width: 40px; min-height: 34px; padding: 0 8px;
   background: var(--ob-bg); color: var(--ob-ink); border: 0; cursor: pointer;
 }
 .ob-lang button[aria-pressed="true"] { background: var(--ob-ink); color: var(--ob-bg); }
-.ob-save { width: 9px; height: 9px; border-radius: 50%; background: var(--ob-soft); flex: none; }
-.ob-save.is-saved { background: #16a34a; }
-.ob-save.is-saving { background: #d97706; }
-.ob-save.is-unsaved { background: var(--ob-soft); box-shadow: 0 0 0 3px var(--ob-band); }
+.ob-save { font-size: 13px; color: var(--ob-muted); white-space: nowrap; min-width: 0; transition: opacity .4s; }
+.ob-save.is-idle { opacity: 0; }
+.ob-save.is-saved { color: #15803d; opacity: 1; }
+.ob-save.is-failed { color: #b42318; opacity: 1; }
 .ob-ghost, .ob-present {
-  font: inherit; font-size: 12px; letter-spacing: .06em; min-height: 36px; padding: 0 14px; cursor: pointer; white-space: nowrap;
+  font: inherit; font-size: 13px; letter-spacing: .02em; min-height: 36px; padding: 0 14px; cursor: pointer; white-space: nowrap;
 }
 .ob-ghost { background: var(--ob-bg); color: var(--ob-ink); border: 1px solid var(--ob-line); }
 .ob-ghost:hover { border-color: var(--ob-ink); }
@@ -65,14 +65,16 @@
   max-height: calc(100vh - 80px); overflow: auto;
 }
 .ob-steps a {
-  display: block; padding: 8px 12px; color: var(--ob-muted); text-decoration: none; font-size: 13px;
+  display: block; padding: 8px 12px; color: var(--ob-muted); text-decoration: none; font-size: 14.5px;
   border-left: 2px solid transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ob-steps a:hover { color: var(--ob-ink); border-left-color: var(--ob-line); }
 .ob-steps a.is-done { color: var(--ob-ink); }
 .ob-steps a.is-done::after { content: ' ✓'; color: #16a34a; }
 .ob-steps .ob-steps__sum { margin-top: 10px; color: var(--ob-ink); border-left-color: var(--ob-ink); }
-.ob-meter { padding: 14px 12px 0; font-size: 12px; color: var(--ob-muted); }
+.ob-step__num { font-family: var(--ob-mono); font-size: 12px; margin-right: 10px; color: var(--ob-soft); }
+.ob-steps a.is-done .ob-step__num { color: var(--ob-muted); }
+.ob-meter { padding: 14px 12px 0; font-size: 13px; color: var(--ob-muted); }
 
 /* ---- the sections ---- */
 .ob-form { padding: 8px 48px 120px; border-left: 1px solid var(--ob-line); min-width: 0; max-width: 860px; }
@@ -88,13 +90,13 @@
 /* one tap = one choice; big enough for a finger on an iPad */
 .ob-opts { display: flex; flex-wrap: wrap; gap: 8px; }
 .ob-opt {
-  font: inherit; font-size: 14.5px; color: var(--ob-ink); background: var(--ob-bg);
+  font: inherit; font-size: 15px; color: var(--ob-ink); background: var(--ob-bg);
   border: 1px solid var(--ob-line); min-height: 48px; padding: 0 18px; cursor: pointer; text-align: left;
   transition: background .12s, border-color .12s, color .12s;
 }
 .ob-opt:hover { border-color: var(--ob-ink); }
 .ob-opt[aria-pressed="true"] { background: var(--ob-ink); border-color: var(--ob-ink); color: var(--ob-bg); }
-.ob-opts.is-small .ob-opt { min-height: 42px; padding: 0 14px; font-size: 13.5px; }
+.ob-opts.is-small .ob-opt { min-height: 42px; padding: 0 14px; font-size: 14.5px; }
 .ob-opt:focus-visible, .ob-lang button:focus-visible, .ob-input:focus-visible, .ob-steps a:focus-visible, .hold:focus-visible {
   outline: 2px solid var(--ob-ink); outline-offset: 2px; border-radius: 0;
 }
@@ -135,7 +137,7 @@ html.safe-view #main { max-width: none; padding: 0; margin: 0; }
 .hold.is-holding .hold__fill { transform: scaleX(1); transition-property: transform; }
 .hold span { position: relative; }
 .ob-leave {
-  font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--ob-muted);
+  font-size: 13px; color: var(--ob-muted);
   background: var(--ob-bg); border: 1px solid var(--ob-line); min-height: 36px; padding: 0 14px; margin-left: 6px;
 }
 /* The screen's own error page (app.js) has no top bar: there it sits in a corner. */
@@ -148,10 +150,14 @@ html.safe-view #main { max-width: none; padding: 0; margin: 0; }
   .ob-form { max-width: none; }
   .ob-body { grid-template-columns: minmax(0, 1fr); }
   .ob-steps {
-    position: sticky; top: 0; z-index: 4; display: flex; gap: 0; padding: 0 12px; max-height: none;
+    position: sticky; top: 0; z-index: 4; display: flex; gap: 0; padding: 0 40px 0 12px; max-height: none;
     overflow-x: auto; overflow-y: hidden; background: var(--ob-bg); border-bottom: 1px solid var(--ob-line); scrollbar-width: none;
+    scroll-snap-type: x proximity; scroll-padding-left: 12px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
   }
-  .ob-steps a { border-left: 0; border-bottom: 2px solid transparent; padding: 12px 10px; flex: none; }
+  .ob-steps::-webkit-scrollbar { display: none; }
+  .ob-steps a { border-left: 0; border-bottom: 2px solid transparent; padding: 13px 12px; flex: none; scroll-snap-align: start; }
   .ob-steps .ob-steps__sum { margin-top: 0; border-bottom-color: var(--ob-ink); }
   .ob-meter { display: none; }
   .ob-form { border-left: 0; padding: 0 24px 120px; }

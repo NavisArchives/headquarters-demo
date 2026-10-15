@@ -63,6 +63,14 @@ describe('the questionnaire', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
+  it('offers nothing a doctor’s public communication cannot carry in Belgium: no prices, testimonials or before/after', () => {
+    const words = SECTIONS.flatMap((s) => s.fields.flatMap((f) => [f.fr, f.en, ...(f.options ?? []).flatMap((o) => [o.fr, o.en])]))
+      .join(' | ').toLowerCase();
+    for (const banned of ['tarif', 'prix', 'price', 'fee', 'témoign', 'testimonial', 'avant/après', 'before/after']) {
+      expect(words).not.toContain(banned);
+    }
+  });
+
   it('counts a section as answered once any of its fields is, social media per business included', () => {
     expect(progress({})).toEqual({ done: 0, total: SECTIONS.length });
     const answers = { 'web.state': 'new', [socialKeys('clinique').networks]: ['instagram'] };
@@ -114,6 +122,14 @@ describe('the onboarding screen', () => {
     const root = await renderOnboarding({ navigate: () => {} }, 7, { safe: true });
     const names = root.querySelectorAll('.ob-social__name').map((n) => n.textContent);
     expect(names).toEqual(['Clinique des Tilleuls']);
+  });
+
+  it('asks which business comes first as a tap among the ticked ones', async () => {
+    stubFetch({ '/onboarding': FORM });
+    const root = await renderOnboarding({ navigate: () => {} }, 7, { safe: true });
+    const field = root.querySelectorAll('.ob-field').find((f) => f.textContent.startsWith('Par laquelle commencer'));
+    expect(field.querySelectorAll('.ob-opt').map((b) => b.textContent)).toEqual(['Clinique des Tilleuls']);
+    expect(field.querySelector('input')).toBeNull();
   });
 
   it('saves a tapped answer to the questionnaire’s own address', async () => {

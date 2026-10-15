@@ -5,10 +5,15 @@
 //
 // Field types:
 //   entities  pick among the prospect's own businesses (multi)
+//   entity    pick one of the businesses ticked above (or of all, when none is)
 //   chips     pick any number of the options
 //   choice    pick one option (tap it again to clear)
 //   text      one line;  long  a few lines
 //   social    per business: networks to run, where it stands, posts a week
+//
+// Nothing here may invite what a doctor's public communication cannot carry
+// in Belgium (law of 23 May 2013 on aesthetic medicine): no prices, no
+// patient testimonials, no before/after.
 //
 // A field's label is the question as it is asked; `short` is how the summary
 // names it.
@@ -35,7 +40,7 @@ export const SECTIONS = [
     en: 'Your businesses',
     fields: [
       { key: 'activities', type: 'entities', fr: 'Quelles activités le projet concerne-t-il ?', en: 'Which of your businesses does the project cover?', short: { fr: 'Activités concernées', en: 'Businesses concerned' } },
-      { key: 'activities.priority', type: 'text', fr: 'Par laquelle commencer ?', en: 'Which one first?', short: { fr: 'Par laquelle commencer ?', en: 'Which one first?' } },
+      { key: 'activities.priority', type: 'entity', fr: 'Par laquelle commencer ?', en: 'Which one first?', short: { fr: 'À commencer par', en: 'Start with' } },
     ],
   },
   {
@@ -59,7 +64,7 @@ export const SECTIONS = [
       {
         key: 'web.features', type: 'chips', fr: 'Que doit-on trouver sur le site ?', en: 'What should the site include?', short: { fr: 'À prévoir sur le site', en: 'On the site' },
         options: [o('booking', 'Prise de rendez-vous', 'Online booking'), o('procedures', 'Pages par intervention', 'A page per procedure'),
-          o('team', 'Présentation de l’équipe', 'The team'), o('prices', 'Informations tarifaires', 'Fees information'),
+          o('team', 'Présentation de l’équipe', 'The team'),
           o('faq', 'Questions fréquentes', 'FAQ'), o('contact', 'Formulaire de contact', 'Contact form')],
       },
       { key: 'web.notes', type: 'text', fr: 'Des sites que vous aimez, des remarques ?', en: 'Sites you like, any remarks?', short: { fr: 'Sites que vous aimez, remarques', en: 'Sites you like, remarks' } },
@@ -288,6 +293,7 @@ export function summarise(answers = {}, entities = [], lang = 'fr') {
       if (!filled(value)) continue;
       let text;
       if (field.type === 'entities') text = value.map(nameOf).join(', ');
+      else if (field.type === 'entity') text = nameOf(value);
       else if (field.type === 'chips') text = value.map((id) => optionLabel(field, id, lang)).join(', ');
       else if (field.type === 'choice') text = optionLabel(field, value, lang);
       else text = String(value);
