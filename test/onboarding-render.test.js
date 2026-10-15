@@ -87,7 +87,7 @@ describe('the questionnaire', () => {
     const fr = summarise(answers, ENTITIES, 'fr');
     expect(fr.find((g) => g.id === 'activities').lines[0]).toEqual({ label: 'Activités concernées', value: 'Clinique des Tilleuls' });
     expect(fr.find((g) => g.id === 'web').lines).toContainEqual({ label: 'Langues', value: 'Français, Néerlandais' });
-    expect(fr.find((g) => g.id === 'social').lines[0]).toEqual({ label: 'Clinique des Tilleuls', value: 'Instagram, LinkedIn · 2–3 par semaine' });
+    expect(fr.find((g) => g.id === 'social').lines[0]).toEqual({ label: 'Clinique des Tilleuls', value: 'Instagram, LinkedIn\u2002·\u20022–3 par semaine' });
     const en = summarise(answers, ENTITIES, 'en');
     expect(en.find((g) => g.id === 'web').lines).toContainEqual({ label: 'The current site', value: 'Needs a refresh' });
   });
@@ -101,12 +101,12 @@ describe('the onboarding screen', () => {
     expect(sent.map((r) => r.url)).toEqual(['/api/prospects/7/onboarding']);
     expect(markup).toContain('REALIS STUDIO');
     expect(markup).toContain('Questionnaire de démarrage');
-    expect(markup).toContain('Dr Hélène Marchal · Clinique des Tilleuls');
+    expect(markup).toContain('Dr Hélène Marchal\u2002·\u2002Clinique des Tilleuls');
     expect(markup).toContain('class="hold ob-leave"');
     expect(markup).not.toContain('Safe view');
     expect(markup).not.toContain('← Prospect');
     const pressed = root.querySelectorAll('.ob-opt').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);
-    expect(pressed).toEqual(['Clinique des Tilleuls · Clinic', 'À rafraîchir']);
+    expect(pressed).toEqual(['Clinique des Tilleuls\u2002·\u2002Clinic', 'À rafraîchir']);
   });
 
   it('inside HQ, has the Safe view button and the way back to the prospect', async () => {

@@ -11,7 +11,7 @@ import { el } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { toast } from '../leads-ui.js';
 import {
-  SECTIONS, SOCIAL, LANGS, t, socialKeys, sectionAnswered, progress, summarise,
+  SECTIONS, SOCIAL, LANGS, SEP, t, socialKeys, sectionAnswered, progress, summarise,
 } from '../onboarding-form.js';
 import { enterSafeView, leaveSafeView, holdButton, safePath } from '../safe-view.js';
 import { identity } from '../identity.js';
@@ -156,7 +156,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
 
   const root = el('div', `ob${safe ? ' is-safe' : ''}`);
   root.dataset.prospect = String(id);
-  if (safe && typeof document !== 'undefined') document.title = `${brandName(form.brand)} · ${t(UI.title, 'fr')}`;
+  if (safe && typeof document !== 'undefined') document.title = `${brandName(form.brand)}${SEP}${t(UI.title, 'fr')}`;
 
   // Saving says so in words: "Enregistré" for two seconds after each save,
   // and "Pas encore enregistré" for as long as a save has failed.
@@ -188,7 +188,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
   const heading = el('div', 'ob-heading');
   const kicker = el('small');
   heading.appendChild(kicker);
-  heading.appendChild(el('b', null, [form.name, form.organisation].filter(Boolean).join(' · ')));
+  heading.appendChild(el('b', null, [form.name, form.organisation].filter(Boolean).join(SEP)));
   top.appendChild(heading);
   const tools = el('div', 'ob-tools');
   const langs = el('div', 'ob-lang');
@@ -298,7 +298,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
       if (!entities.length) wrap.appendChild(el('p', 'ob-muted', t(UI.noEntities, lang)));
       else {
         wrap.appendChild(optionButtons({
-          options: entities.map((e) => ({ id: e.id, fr: e.kind ? `${e.name} · ${e.kind}` : e.name })),
+          options: entities.map((e) => ({ id: e.id, fr: e.kind ? `${e.name}${SEP}${e.kind}` : e.name })),
           selected: answers[field.key], multi: true, lang,
           onChange: (v) => {
             set(field.key, v);

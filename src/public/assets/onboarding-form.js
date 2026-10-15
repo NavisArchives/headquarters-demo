@@ -247,6 +247,9 @@ export const socialKeys = (entityId) => ({
   perWeek: `social.${entityId}.per_week`,
 });
 
+/** The separator the client reads: a middle dot with room on both sides. */
+export const SEP = '\u2002·\u2002';
+
 const filled = (value) => (Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null && value !== '');
 
 /** Whether a section has at least one answer. */
@@ -284,7 +287,7 @@ export function summarise(answers = {}, entities = [], lang = 'fr') {
           const nets = (answers[keys.networks] ?? []).map((id) => t(NETWORKS.find((n) => n.id === id), lang) || id);
           const state = answers[keys.state] ? t(SOCIAL.state.find((s) => s.id === answers[keys.state]), lang) : '';
           const per = answers[keys.perWeek] ? `${t(SOCIAL.perWeek.find((p) => p.id === answers[keys.perWeek]), lang)} ${lang === 'en' ? 'a week' : 'par semaine'}` : '';
-          const value = [nets.join(', '), state, per].filter(Boolean).join(' · ');
+          const value = [nets.join(', '), state, per].filter(Boolean).join(SEP);
           if (value) lines.push({ label: entity.name, value });
         }
         continue;
