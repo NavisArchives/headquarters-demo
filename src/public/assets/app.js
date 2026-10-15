@@ -12,6 +12,9 @@ import { renderMissions } from './screens/missions.js';
 import { renderLeads } from './screens/leads.js';
 import { renderFinance, renderInvoicePage, invoiceFonts } from './screens/finance.js';
 import { renderAdmin } from './screens/admin.js';
+import { renderPipeline, renderProspect } from './screens/pipeline.js';
+import { renderOnboarding } from './screens/onboarding.js';
+import { safeViewId, safePath, leaveSafeView, holdButton } from './safe-view.js';
 
 /* ---- palette: Forest (default) or Marine, remembered per browser ---- */
 const THEMES = [['forest', '●', 'Forest', '#101613'], ['marine', '◆', 'Marine', '#0B1626']];
@@ -62,6 +65,7 @@ const NAV = [
   { path: '/projects', label: 'Projects', short: 'Projects', match: (r) => r.name === 'projects' || r.name === 'project-detail' },
   { path: '/missions', label: 'Missions', short: 'Missions', match: (r) => r.name === 'missions' },
   { path: '/leads', label: 'Leads', short: 'Leads', match: (r) => r.name === 'leads' },
+  { path: '/pipeline', label: 'Pipeline', short: 'Pipeline', match: (r) => ['pipeline', 'prospect', 'onboarding'].includes(r.name) },
   { path: '/finance', label: 'Finance', short: 'Finance', match: (r) => r.name === 'finance' || r.name === 'invoice' },
   { path: '/admin', label: 'Admin', short: 'Admin', match: (r) => r.name === 'admin' },
 ];
@@ -85,6 +89,11 @@ function parseRoute(pathname) {
   if (detail) return { name: 'project-detail', slug: decodeURIComponent(detail[1]) };
   if (pathname === '/missions') return { name: 'missions' };
   if (pathname === '/leads') return { name: 'leads' };
+  if (pathname === '/pipeline') return { name: 'pipeline' };
+  const prospect = pathname.match(/^\/pipeline\/(\d+)$/);
+  if (prospect) return { name: 'prospect', id: Number(prospect[1]) };
+  const onboarding = pathname.match(/^\/onboarding\/(\d+)$/);
+  if (onboarding) return { name: 'onboarding', id: Number(onboarding[1]) };
   if (pathname === '/finance') return { name: 'finance' };
   // /finance/<id> is the printed invoice. The Worker serves the shell for
   // exactly this shape (SHELL_PREFIXES), so it survives a reload and a
@@ -251,9 +260,19 @@ async function renderRoute() {
   closeAllModals();
 
   const version = ++renderVersion;
+  // Safe view: a client is looking. Every address leads back to the one
+  // questionnaire, the back button included, and HQ's chrome stays empty.
+  const safeId = safeViewId();
+  document.documentElement.classList.toggle('safe-view', Boolean(safeId));
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', safeId ? '#ffffff' : THEMES.find(([id]) => id === currentTheme())[3]);
+  if (safeId && location.pathname !== safePath(safeId)) history.replaceState(null, '', safePath(safeId));
   const route = parseRoute(location.pathname);
-  renderNav(route);
-  renderHeader();
+  if (safeId) {
+    clear(document.getElementById('nav'));
+  } else {
+    renderNav(route);
+    renderHeader();
+  }
 
   const main = document.getElementById('main');
   clear(main);
@@ -272,6 +291,9 @@ async function renderRoute() {
       case 'finance': content = await renderFinance(ctx); break;
       case 'invoice': content = await renderInvoicePage(ctx, route.id); break;
       case 'admin': content = renderAdmin(ctx); break;
+      case 'pipeline': content = await renderPipeline(ctx); break;
+      case 'prospect': content = await renderProspect(ctx, route.id); break;
+      case 'onboarding': content = await renderOnboarding(ctx, route.id, { safe: Boolean(safeId) }); break;
       case 'hq':
       default: content = await renderHQ(ctx); break;
     }
@@ -280,11 +302,19 @@ async function renderRoute() {
   } catch (error) {
     if (version !== renderVersion || sessionEnded) return; // the banner already replaced #main
     main.appendChild(renderScreenError(error));
+    // A questionnaire that cannot load must not trap HQ in safe view: the
+    // one way out is drawn here too.
+    if (safeId) {
+      main.appendChild(holdButton({
+        label: 'Leave', title: 'hold for 2 seconds', className: 'ob-leave',
+        onDone: () => { leaveSafeView(); navigate('/pipeline', { replace: true }); },
+      }));
+    }
   }
 
   // The footer only speaks when the registry failed to load; otherwise the
   // page ends with its content.
-  if (store.projectsError) {
+  if (store.projectsError && !safeId) {
     const footer = el('footer', 'nb');
     footer.textContent = 'Some data could not load — showing what HQ has. Reload to try again.';
     main.appendChild(footer);

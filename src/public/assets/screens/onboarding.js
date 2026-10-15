@@ -1,0 +1,378 @@
+// The onboarding questionnaire for one prospect, filled in at the meeting,
+// often with the client beside Andy. It looks like the studio, not like HQ:
+// white, square, mono (realisstudio.com), so it can be shown as it is.
+//
+// Inside HQ it has a "Safe view" button; in safe view (safe-view.js) the
+// same page is all there is, with a hold-to-leave button in a corner. It
+// reads only /api/prospects/:id/onboarding, which carries the questionnaire
+// and nothing internal. Every answer saves itself, key by key.
+
+import { el } from '../dom.js';
+import { apiFetch } from '../api.js';
+import { toast } from '../leads-ui.js';
+import {
+  SECTIONS, SOCIAL, LANGS, t, socialKeys, sectionAnswered, progress, summarise,
+} from '../onboarding-form.js';
+import { enterSafeView, leaveSafeView, holdButton, safePath } from '../safe-view.js';
+import { identity } from '../identity.js';
+
+export function ensureOnboardingCss() {
+  if (typeof document === 'undefined' || document.getElementById('onboarding-css')) return;
+  const link = document.createElement('link');
+  link.id = 'onboarding-css';
+  link.rel = 'stylesheet';
+  link.href = '/assets/onboarding.css';
+  document.head.appendChild(link);
+}
+
+const LANG_KEY = 'hq.onboarding.lang';
+function savedLang() {
+  try { return LANGS.includes(localStorage.getItem(LANG_KEY)) ? localStorage.getItem(LANG_KEY) : 'fr'; } catch { return 'fr'; }
+}
+
+/** The studio the client sees: Realis Studio, or andyssarchives (the demo has its own names). */
+const brandName = (brand) => (brand === 'archive' ? identity().brandUgc : identity().brandWeb).toUpperCase();
+
+const UI = {
+  title: { fr: 'Questionnaire de démarrage', en: 'Onboarding questionnaire' },
+  summary: { fr: 'Récapitulatif', en: 'Summary' },
+  summaryEmpty: { fr: 'Les réponses apparaîtront ici.', en: 'Answers will appear here.' },
+  saved: { fr: 'Enregistré', en: 'Saved' },
+  saving: { fr: 'Enregistrement…', en: 'Saving…' },
+  unsaved: { fr: 'Pas encore enregistré', en: 'Not saved yet' },
+  leave: { fr: 'Quitter', en: 'Leave' },
+  hold: { fr: 'maintenir 2 secondes', en: 'hold for 2 seconds' },
+  noEntities: { fr: 'Aucune activité renseignée.', en: 'No business listed.' },
+  done: { fr: 'sections remplies', en: 'sections answered' },
+};
+
+/* ------------------------------------------------------------ saving --- */
+
+/** Answers wait here a moment, then go together in one request. */
+function saver(id, onState) {
+  let pending = {};
+  let timer = null;
+  let inFlight = null;
+
+  async function flush() {
+    clearTimeout(timer);
+    timer = null;
+    if (!Object.keys(pending).length) return;
+    if (inFlight) { await inFlight; return flush(); }
+    const batch = pending;
+    pending = {};
+    onState('saving');
+    inFlight = apiFetch(`/api/prospects/${id}/onboarding`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answers: batch }),
+    }).then(() => {
+      onState(Object.keys(pending).length ? 'unsaved' : 'saved');
+    }).catch((error) => {
+      // Keep what failed; the next change (or leaving the page) sends it again.
+      pending = { ...batch, ...pending };
+      onState('unsaved');
+      toast(error?.message || 'Not saved — check the connection');
+    }).finally(() => { inFlight = null; });
+    await inFlight;
+  }
+
+  function queue(key, value, wait) {
+    pending[key] = value;
+    onState('unsaved');
+    clearTimeout(timer);
+    timer = setTimeout(flush, wait);
+  }
+
+  // Leaving the page with something unsent: send it anyway.
+  const onHide = () => {
+    if (!Object.keys(pending).length) return;
+    try {
+      fetch(`/api/prospects/${id}/onboarding`, {
+        method: 'PATCH', keepalive: true, credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers: pending }),
+      });
+      pending = {};
+    } catch { /* nothing more to do */ }
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('pagehide', onHide);
+
+  return { queue, flush };
+}
+
+/* ---------------------------------------------------------- controls --- */
+
+function optionButtons({ options, selected, multi, lang, onChange, small = false }) {
+  const wrap = el('div', `ob-opts${small ? ' is-small' : ''}`);
+  wrap.setAttribute('role', 'group');
+  const current = new Set(multi ? (selected ?? []) : (selected ? [selected] : []));
+  for (const option of options) {
+    const button = el('button', 'ob-opt', t(option, lang));
+    button.type = 'button';
+    button.setAttribute('aria-pressed', String(current.has(option.id)));
+    button.addEventListener('click', () => {
+      if (multi) {
+        if (current.has(option.id)) current.delete(option.id); else current.add(option.id);
+      } else {
+        const was = current.has(option.id);
+        current.clear();
+        if (!was) current.add(option.id);
+      }
+      for (const b of wrap.children) b.setAttribute('aria-pressed', String(current.has(options[[...wrap.children].indexOf(b)].id)));
+      const value = multi ? [...current] : ([...current][0] ?? null);
+      onChange(multi && !value.length ? null : value);
+    });
+    wrap.appendChild(button);
+  }
+  return wrap;
+}
+
+function textControl({ value, long, label, onChange }) {
+  const input = el(long ? 'textarea' : 'input', 'ob-input');
+  if (!long) input.type = 'text';
+  else input.rows = 4;
+  input.value = value ?? '';
+  input.maxLength = 4000;
+  input.setAttribute('aria-label', label);
+  input.addEventListener('input', () => onChange(input.value.trim() ? input.value : null));
+  return input;
+}
+
+/* ------------------------------------------------------------- screen --- */
+
+/**
+ * `safe`: drawn as the whole page, with the hold-to-leave button and no way
+ * back into HQ but that one.
+ */
+export async function renderOnboarding(ctx, id, { safe = false } = {}) {
+  ensureOnboardingCss();
+  const { onboarding: form } = await apiFetch(`/api/prospects/${id}/onboarding`);
+  const answers = { ...(form.answers ?? {}) };
+  const entities = form.entities ?? [];
+  let lang = savedLang();
+
+  const root = el('div', `ob${safe ? ' is-safe' : ''}`);
+  root.dataset.prospect = String(id);
+  if (safe && typeof document !== 'undefined') document.title = `${brandName(form.brand)} — ${t(UI.title, 'fr')}`;
+
+  let saveState = 'saved';
+  const saveDot = el('span', 'ob-save is-saved');
+  const paintSave = () => {
+    saveDot.className = `ob-save is-${saveState}`;
+    const label = t(UI[saveState] ?? UI.saved, lang);
+    saveDot.title = label;
+    saveDot.setAttribute('aria-label', label);
+  };
+  const store = saver(id, (state) => { saveState = state; paintSave(); });
+
+  const set = (key, value, wait = 250) => {
+    if (value === null) delete answers[key]; else answers[key] = value;
+    store.queue(key, value, wait);
+    refreshProgress();
+    paintSummary();
+  };
+
+  /* ---- the top bar: the studio, who it is for, the language, saving ---- */
+  const top = el('header', 'ob-top');
+  top.appendChild(el('div', 'ob-brand', brandName(form.brand)));
+  const heading = el('div', 'ob-heading');
+  const kicker = el('small');
+  heading.appendChild(kicker);
+  heading.appendChild(el('b', null, [form.name, form.organisation].filter(Boolean).join(' · ')));
+  top.appendChild(heading);
+  const tools = el('div', 'ob-tools');
+  const langs = el('div', 'ob-lang');
+  langs.setAttribute('role', 'group');
+  langs.setAttribute('aria-label', 'Langue / Language');
+  for (const code of LANGS) {
+    const b = el('button', null, code.toUpperCase());
+    b.type = 'button';
+    b.dataset.lang = code;
+    b.addEventListener('click', () => {
+      lang = code;
+      try { localStorage.setItem(LANG_KEY, code); } catch { /* this visit only */ }
+      paintAll();
+    });
+    langs.appendChild(b);
+  }
+  tools.append(langs, saveDot);
+  if (!safe) {
+    const back = el('button', 'ob-ghost', '← Prospect');
+    back.type = 'button';
+    back.addEventListener('click', async () => { await store.flush(); ctx.navigate?.(`/pipeline/${id}`); });
+    const present = el('button', 'ob-present', 'Safe view');
+    present.type = 'button';
+    present.title = 'Show only this questionnaire, for the client. Leaving takes a 2-second hold.';
+    present.addEventListener('click', async () => {
+      await store.flush();
+      enterSafeView(id);
+      ctx.navigate?.(safePath(id), { replace: true });
+    });
+    tools.append(back, present);
+  }
+  top.appendChild(tools);
+  root.appendChild(top);
+
+  /* ---- the body: the steps on the side, the sections, the summary ---- */
+  const body = el('div', 'ob-body');
+  const steps = el('nav', 'ob-steps');
+  steps.setAttribute('aria-label', 'Sections');
+  const main = el('div', 'ob-form');
+  body.append(steps, main);
+  root.appendChild(body);
+
+  const meter = el('div', 'ob-meter');
+  function refreshProgress() {
+    const { done, total } = progress(answers);
+    meter.textContent = `${done} / ${total} ${t(UI.done, lang)}`;
+    for (const link of steps.querySelectorAll('a[data-section]')) {
+      const section = SECTIONS.find((s) => s.id === link.dataset.section);
+      link.classList.toggle('is-done', sectionAnswered(section, answers));
+    }
+  }
+
+  const summaryHost = el('div', 'ob-summary');
+  function paintSummary() {
+    summaryHost.replaceChildren();
+    const groups = summarise(answers, entities, lang);
+    if (!groups.length) { summaryHost.appendChild(el('p', 'ob-muted', t(UI.summaryEmpty, lang))); return; }
+    for (const group of groups) {
+      const block = el('div', 'ob-sum-group');
+      block.appendChild(el('h3', null, group.title));
+      const list = el('dl');
+      for (const line of group.lines) {
+        list.appendChild(el('dt', null, line.label));
+        list.appendChild(el('dd', null, line.value));
+      }
+      block.appendChild(list);
+      summaryHost.appendChild(block);
+    }
+  }
+
+  function socialRows(host) {
+    host.replaceChildren();
+    const chosen = Array.isArray(answers.activities) && answers.activities.length
+      ? entities.filter((e) => answers.activities.includes(e.id))
+      : entities;
+    if (!chosen.length) { host.appendChild(el('p', 'ob-muted', t(UI.noEntities, lang))); return; }
+    for (const entity of chosen) {
+      const keys = socialKeys(entity.id);
+      const row = el('div', 'ob-social');
+      row.appendChild(el('b', 'ob-social__name', entity.name));
+      row.appendChild(optionButtons({
+        options: SOCIAL.networks, selected: answers[keys.networks], multi: true, lang, small: true,
+        onChange: (v) => set(keys.networks, v),
+      }));
+      const pair = el('div', 'ob-social__pair');
+      pair.appendChild(optionButtons({ options: SOCIAL.state, selected: answers[keys.state], lang, small: true, onChange: (v) => set(keys.state, v) }));
+      const per = el('div', 'ob-social__per');
+      per.appendChild(el('span', null, lang === 'en' ? 'Posts a week' : 'Publications / semaine'));
+      per.appendChild(optionButtons({ options: SOCIAL.perWeek, selected: answers[keys.perWeek], lang, small: true, onChange: (v) => set(keys.perWeek, v) }));
+      pair.appendChild(per);
+      row.appendChild(pair);
+      host.appendChild(row);
+    }
+  }
+
+  function fieldNode(field, socialHosts) {
+    const wrap = el('div', 'ob-field');
+    wrap.appendChild(el('p', 'ob-label', t(field, lang)));
+    if (field.type === 'choice' || field.type === 'chips') {
+      wrap.appendChild(optionButtons({
+        options: field.options, selected: answers[field.key], multi: field.type === 'chips', lang,
+        onChange: (v) => set(field.key, v),
+      }));
+    } else if (field.type === 'entities') {
+      if (!entities.length) wrap.appendChild(el('p', 'ob-muted', t(UI.noEntities, lang)));
+      else {
+        wrap.appendChild(optionButtons({
+          options: entities.map((e) => ({ id: e.id, fr: e.kind ? `${e.name} · ${e.kind}` : e.name })),
+          selected: answers[field.key], multi: true, lang,
+          onChange: (v) => { set(field.key, v); for (const host of socialHosts) socialRows(host); },
+        }));
+      }
+    } else if (field.type === 'social') {
+      const host = el('div', 'ob-social-list');
+      socialHosts.push(host);
+      socialRows(host);
+      wrap.appendChild(host);
+    } else {
+      wrap.appendChild(textControl({
+        value: answers[field.key], long: field.type === 'long', label: t(field, lang),
+        onChange: (v) => set(field.key, v, 900),
+      }));
+    }
+    return wrap;
+  }
+
+  function paintAll() {
+    kicker.textContent = t(UI.title, lang);
+    for (const b of langs.children) b.setAttribute('aria-pressed', String(b.dataset.lang === lang));
+    paintSave();
+
+    steps.replaceChildren();
+    main.replaceChildren();
+    const socialHosts = [];
+    SECTIONS.forEach((section, index) => {
+      const link = el('a', null, `${String(index + 1).padStart(2, '0')}  ${t(section, lang)}`);
+      link.href = `#ob-${section.id}`;
+      link.dataset.section = section.id;
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        main.querySelector(`#ob-${section.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      steps.appendChild(link);
+
+      const node = el('section', 'ob-sec');
+      node.id = `ob-${section.id}`;
+      const head = el('div', 'ob-sec__head');
+      head.appendChild(el('span', 'ob-num', String(index + 1).padStart(2, '0')));
+      head.appendChild(el('h2', null, t(section, lang)));
+      node.appendChild(head);
+      if (section.intro) node.appendChild(el('p', 'ob-intro', t(section.intro, lang)));
+      for (const field of section.fields) node.appendChild(fieldNode(field, socialHosts));
+      main.appendChild(node);
+    });
+    const sumLink = el('a', 'ob-steps__sum', t(UI.summary, lang));
+    sumLink.href = '#ob-summary';
+    sumLink.addEventListener('click', (event) => {
+      event.preventDefault();
+      main.querySelector('#ob-summary')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    steps.appendChild(sumLink);
+    steps.appendChild(meter);
+
+    const sum = el('section', 'ob-sec ob-sec--summary');
+    sum.id = 'ob-summary';
+    const head = el('div', 'ob-sec__head');
+    head.appendChild(el('span', 'ob-num', '—'));
+    head.appendChild(el('h2', null, t(UI.summary, lang)));
+    sum.appendChild(head);
+    sum.appendChild(summaryHost);
+    main.appendChild(sum);
+
+    refreshProgress();
+    paintSummary();
+    if (safe) leaveNode.querySelector('span').textContent = t(UI.leave, lang);
+  }
+
+  let leaveNode = null;
+  if (safe) {
+    leaveNode = holdButton({
+      label: t(UI.leave, lang),
+      title: t(UI.hold, lang),
+      className: 'ob-leave',
+      onDone: async () => {
+        await store.flush();
+        leaveSafeView();
+        document.title = 'Headquarters';
+        ctx.navigate?.(`/pipeline/${id}`, { replace: true });
+      },
+    });
+    // In the top bar's corner: never on top of an answer, on an iPad or a laptop.
+    tools.appendChild(leaveNode);
+  }
+
+  paintAll();
+  return root;
+}

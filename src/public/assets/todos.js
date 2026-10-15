@@ -57,7 +57,7 @@ const OPEN_MISSION = ['pending', 'in_progress', 'blocked'];
  * proposals to read and the cold follow-ups as one row each.
  */
 export function homeItems({
-  todos = [], missions = [], overview = {}, overdue = [], failures = [], down = [], today = localDay(),
+  todos = [], missions = [], overview = {}, overdue = [], failures = [], down = [], prospects = [], today = localDay(),
 } = {}) {
   const alerts = [];
   for (const f of failures) alerts.push({ kind: 'alert', title: `${f.source} could not be loaded`, sub: f.message, to: '/admin' });
@@ -79,6 +79,19 @@ export function homeItems({
       kind: 'lead', id: m.id, title: m.title, sub: 'Lead · opens the lead', due: m.due || today,
       status: m.status, blocked_on: m.blocked_on ?? null,
       to: `/leads?lead=${encodeURIComponent(m.lead_uid)}`, order: order++,
+    });
+  }
+  // A prospect's next step (a meeting, a proposal to send) from a week out.
+  const weekOut = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
+  for (const p of prospects) {
+    if (!p.next_at || ['won', 'lost'].includes(p.stage)) continue;
+    const day = String(p.next_at).slice(0, 10);
+    if (day > weekOut) continue;
+    const time = /T(\d{2}:\d{2})/.exec(p.next_at)?.[1];
+    list.push({
+      kind: 'link', title: `${p.next_step || 'Next step'} · ${p.name}`,
+      sub: ['Pipeline', p.organisation, time].filter(Boolean).join(' · '),
+      due: day, to: `/pipeline/${p.id}`, order: order++,
     });
   }
   for (const inv of overdue) {

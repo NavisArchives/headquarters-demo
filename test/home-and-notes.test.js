@@ -32,6 +32,7 @@ const OK_HOME = {
   '/api/finance/overview': { outstanding_cents: 0, paid_this_year_cents: 0, not_yet_requested_cents: 0 },
   '/api/finance/invoices': { invoices: [] },
   '/api/todos': { todos: [] },
+  '/api/prospects': { prospects: [] },
 };
 const STORE = { status: { checkedAt: '2026-09-21T09:00:00Z' }, merged: [] };
 
@@ -70,6 +71,7 @@ describe('Headquarters tells the truth about a source it could not reach', () =>
       '/api/finance/overview': OK_HOME['/api/finance/overview'],
       '/api/finance/invoices': OK_HOME['/api/finance/invoices'],
       '/api/todos': OK_HOME['/api/todos'],
+      '/api/prospects': OK_HOME['/api/prospects'],
     });
     const home = await loadHome({ status: null, merged: [] });
     const sources = home.failures.map((f) => f.source);
@@ -92,6 +94,7 @@ describe('Headquarters tells the truth about a source it could not reach', () =>
       '/api/finance/overview': OK_HOME['/api/finance/overview'],
       '/api/finance/invoices': new Error('overdue query failed'),
       '/api/todos': OK_HOME['/api/todos'],
+      '/api/prospects': OK_HOME['/api/prospects'],
     });
     const home = await loadHome(STORE);
     expect(home.failures.map((f) => f.source)).toEqual(['Overdue invoices']);

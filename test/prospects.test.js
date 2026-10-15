@@ -1,0 +1,208 @@
+import { describe, it, expect } from 'vitest';
+import { Miniflare } from 'miniflare';
+import { readFileSync, readdirSync } from 'node:fs';
+import { sqlStatements } from '../scripts/sql-statements.mjs';
+import * as pdb from '../src/worker/prospects-db.js';
+import { handleProspects } from '../src/worker/api/prospects.js';
+
+/**
+ * Prospects and the onboarding questionnaire (migration 0016), on the engine
+ * production uses — workerd's SQLite through Miniflare — so the CHECKs and
+ * json_patch are the real ones.
+ */
+const MIGRATIONS = new URL('../migrations/', import.meta.url);
+
+async function withDatabase(fn) {
+  const mf = new Miniflare({
+    workers: [{
+      config: {
+        name: 'hq-prospects-test',
+        type: 'worker',
+        compatibilityDate: '2025-07-18',
+        manifest: {
+          mainModule: 'index.mjs',
+          modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } },
+        },
+        env: { DB: { type: 'd1', id: 'DB' } },
+      },
+    }],
+  });
+  try {
+    const database = await mf.getD1Database('DB');
+    for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
+      const sql = readFileSync(new URL(file, MIGRATIONS), 'utf8');
+      // eslint-disable-next-line no-await-in-loop -- migrations are ordered
+      for (const statement of sqlStatements(sql)) await database.prepare(statement).run();
+    }
+    await database.prepare(
+      `INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at)
+       VALUES ('surgeons-demo', 'Web design', 'Surgeons', 70, 50, '2026-10-14T00:00:00Z')`,
+    ).run();
+    await database.prepare(
+      `INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, imported_at)
+       VALUES ('surgeons-demo/marchal', 'surgeons-demo', 'marchal', 'Web design', 'Dr Hélène Marchal', 'https://example.com',
+               'Surgeon', 'BE', 'helene@example.com', 80, 'Hot', '{}', '2026-10-14T00:00:00Z')`,
+    ).run();
+    await database.prepare(
+      `INSERT INTO missions (title, status, lead_uid, created_at, updated_at, done_at)
+       VALUES ('Warm lead: Dr Hélène Marchal — reply and book a call', 'done', 'surgeons-demo/marchal',
+               '2026-10-10T00:00:00Z', '2026-10-12T00:00:00Z', '2026-10-12T00:00:00Z')`,
+    ).run();
+    await fn(database);
+  } finally {
+    await mf.dispose();
+  }
+}
+
+const MARCHAL = {
+  name: 'Dr Hélène Marchal',
+  organisation: 'Clinique des Tilleuls',
+  email: 'helene@example.com',
+  address: '1 Rue des Tilleuls, 1000 Bruxelles',
+  stage: 'meeting',
+  next_step: 'Meeting at the clinic',
+  next_at: '2026-10-16T18:30',
+  lead_uid: 'surgeons-demo/marchal',
+  gmail_thread: '1a116b914055d29d',
+  notes: 'Internal: price anchor at €7k',
+  entities: [
+    { name: 'Dr Marchal', kind: 'Personal brand' },
+    { name: 'Clinique des Tilleuls', kind: 'Clinic' },
+    { name: 'Académie Tilleuls', kind: 'Training' },
+  ],
+};
+
+const call = (database, method, path, body) => {
+  const url = new URL(`http://localhost:8790${path}`);
+  const init = { method };
+  if (body !== undefined) { init.body = JSON.stringify(body); init.headers = { 'Content-Type': 'application/json' }; }
+  return handleProspects(new Request(url, init), { DB: database }, url);
+};
+
+describe('a prospect', () => {
+  it('is made with its businesses, its next step, the lead it came from and that lead’s missions', async () => {
+    await withDatabase(async (database) => {
+      const p = await pdb.createProspect(database, MARCHAL);
+      expect(p).toMatchObject({
+        name: 'Dr Hélène Marchal', stage: 'meeting', brand: 'realis', next_at: '2026-10-16T18:30',
+        lead_name: 'Dr Hélène Marchal', gmail_thread: '1a116b914055d29d',
+      });
+      expect(p.entities.map((e) => e.id)).toEqual(['dr-marchal', 'clinique-des-tilleuls', 'academie-tilleuls']);
+      expect(p.missions).toHaveLength(1);
+      expect(p.missions[0].title).toContain('Marchal');
+      expect(p.onboarding).toEqual({});
+    });
+  });
+
+  it('refuses a stage, a brand, a date or a lead that does not exist', async () => {
+    await withDatabase(async (database) => {
+      await expect(pdb.createProspect(database, { name: 'x', stage: 'maybe' })).rejects.toThrow('stage must be one of');
+      await expect(pdb.createProspect(database, { name: 'x', brand: 'acme' })).rejects.toThrow('brand must be');
+      await expect(pdb.createProspect(database, { name: 'x', next_at: '2026-02-30' })).rejects.toThrow('next_at');
+      await expect(pdb.createProspect(database, { name: 'x', next_at: '2026-10-16T25:00' })).rejects.toThrow('time that does not exist');
+      await expect(pdb.createProspect(database, { name: 'x', lead_uid: 'nobody/none' })).rejects.toThrow('no such lead');
+      await expect(pdb.createProspect(database, { name: '  ' })).rejects.toThrow('name is required');
+      await expect(pdb.createProspect(database, { name: 'x', email: 'not-an-address' })).rejects.toThrow('email');
+      expect(await pdb.listProspects(database)).toEqual([]);
+    });
+  });
+
+  it('keeps a business’s id when businesses are added or renamed, so its answers stay filed', async () => {
+    await withDatabase(async (database) => {
+      const p = await pdb.createProspect(database, MARCHAL);
+      const renamed = p.entities.map((e) => (e.id === 'clinique-des-tilleuls' ? { ...e, name: 'Clinique Les Tilleuls' } : e));
+      const next = await pdb.updateProspect(database, p.id, { entities: [...renamed, { name: 'Dr Marchal' }] });
+      expect(next.entities.map((e) => e.id)).toEqual(['dr-marchal', 'clinique-des-tilleuls', 'academie-tilleuls', 'dr-marchal-4']);
+      expect(next.entities[1].name).toBe('Clinique Les Tilleuls');
+    });
+  });
+
+  it('moves through the stages and lists the soonest next step first', async () => {
+    await withDatabase(async (database) => {
+      const a = await pdb.createProspect(database, { name: 'Later', next_at: '2026-10-30' });
+      const b = await pdb.createProspect(database, { name: 'Sooner', next_at: '2026-10-16T18:30' });
+      await pdb.createProspect(database, { name: 'Undated' });
+      expect((await pdb.listProspects(database)).map((p) => p.name)).toEqual(['Sooner', 'Later', 'Undated']);
+      expect((await pdb.updateProspect(database, a.id, { stage: 'won' })).stage).toBe('won');
+      expect(await pdb.updateProspect(database, 999, { stage: 'won' })).toBeNull();
+      expect(await pdb.deleteProspect(database, b.id)).toBe(true);
+    });
+  });
+});
+
+describe('the onboarding answers', () => {
+  it('are merged key by key: a list replaces the old list, null clears one answer', async () => {
+    await withDatabase(async (database) => {
+      const p = await pdb.createProspect(database, MARCHAL);
+      await pdb.saveOnboarding(database, p.id, { 'web.state': 'refresh', 'web.languages': ['fr', 'nl'] });
+      await pdb.saveOnboarding(database, p.id, { 'video.per_month': '3-4' });
+      await pdb.saveOnboarding(database, p.id, { 'web.languages': ['fr'], 'web.state': null });
+      const { answers } = await pdb.getOnboarding(database, p.id);
+      expect(answers).toEqual({ 'web.languages': ['fr'], 'video.per_month': '3-4' });
+    });
+  });
+
+  it('refuses keys that are not questions, values that cannot be stored, and an empty save', async () => {
+    await withDatabase(async (database) => {
+      const p = await pdb.createProspect(database, MARCHAL);
+      await expect(pdb.saveOnboarding(database, p.id, { 'Web State!': 'x' })).rejects.toThrow('not a question');
+      await expect(pdb.saveOnboarding(database, p.id, { notes: { nested: true } })).rejects.toThrow('cannot be saved');
+      await expect(pdb.saveOnboarding(database, p.id, { notes: 'x'.repeat(4001) })).rejects.toThrow('too long');
+      await expect(pdb.saveOnboarding(database, p.id, { list: [1, 2] })).rejects.toThrow('list of choices');
+      await expect(pdb.saveOnboarding(database, p.id, {})).rejects.toThrow('nothing to save');
+      expect(await pdb.saveOnboarding(database, 999, { notes: 'x' })).toBeNull();
+    });
+  });
+
+  it('stop growing past 64 KB', async () => {
+    await withDatabase(async (database) => {
+      const p = await pdb.createProspect(database, MARCHAL);
+      const big = {};
+      for (let i = 0; i < 17; i += 1) big[`notes.part${i}`] = 'x'.repeat(4000);
+      await expect(pdb.saveOnboarding(database, p.id, big)).rejects.toThrow('questionnaire is full');
+    });
+  });
+});
+
+describe('/api/prospects', () => {
+  it('makes, reads, changes and deletes a prospect', async () => {
+    await withDatabase(async (database) => {
+      const made = await call(database, 'POST', '/api/prospects', MARCHAL);
+      expect(made.status).toBe(201);
+      const { prospect } = await made.json();
+      const changed = await (await call(database, 'PATCH', `/api/prospects/${prospect.id}`, { stage: 'onboarding' })).json();
+      expect(changed.prospect.stage).toBe('onboarding');
+      const list = await (await call(database, 'GET', '/api/prospects')).json();
+      expect(list.prospects.map((p) => p.name)).toEqual(['Dr Hélène Marchal']);
+      expect((await call(database, 'DELETE', `/api/prospects/${prospect.id}`)).status).toBe(204);
+      expect((await call(database, 'GET', `/api/prospects/${prospect.id}`)).status).toBe(404);
+    });
+  });
+
+  it('gives the questionnaire screen the questionnaire and nothing internal', async () => {
+    await withDatabase(async (database) => {
+      const { prospect } = await (await call(database, 'POST', '/api/prospects', MARCHAL)).json();
+      await call(database, 'PATCH', `/api/prospects/${prospect.id}/onboarding`, { answers: { 'team.size': '6-10' } });
+      const res = await call(database, 'GET', `/api/prospects/${prospect.id}/onboarding`);
+      const body = await res.json();
+      expect(Object.keys(body.onboarding).sort()).toEqual(['answers', 'brand', 'entities', 'id', 'name', 'organisation', 'updated_at']);
+      const text = JSON.stringify(body);
+      for (const secret of ['helene@example.com', 'price anchor', 'meeting', 'surgeons-demo/marchal', '1a116b914055d29d', 'Rue des Tilleuls']) {
+        expect(text).not.toContain(secret);
+      }
+      expect(body.onboarding.answers).toEqual({ 'team.size': '6-10' });
+    });
+  });
+
+  it('answers a bad request with the field, and leaves other paths alone', async () => {
+    await withDatabase(async (database) => {
+      const bad = await call(database, 'POST', '/api/prospects', { name: 'x', stage: 'maybe' });
+      expect(bad.status).toBe(400);
+      expect(await bad.json()).toMatchObject({ field: 'stage' });
+      const badAnswers = await call(database, 'PATCH', '/api/prospects/1/onboarding', { answers: 'nope' });
+      expect(badAnswers.status).toBe(400);
+      expect((await call(database, 'GET', '/api/prospects/abc')).status).toBe(404);
+      expect(await call(database, 'GET', '/api/todos')).toBeNull();
+    });
+  });
+});

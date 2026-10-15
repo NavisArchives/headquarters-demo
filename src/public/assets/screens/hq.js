@@ -43,12 +43,13 @@ function firstNameFromEmail(email) {
  * in the summary card instead.
  */
 export async function loadHome(store) {
-  const [missions, overview, financeOverview, overdue, todos] = await Promise.allSettled([
+  const [missions, overview, financeOverview, overdue, todos, prospects] = await Promise.allSettled([
     apiFetch('/api/missions'),
     apiFetch('/api/overview'),
     apiFetch('/api/finance/overview'),
     apiFetch('/api/finance/invoices?status=overdue'),
     apiFetch('/api/todos?open=1'),
+    apiFetch('/api/prospects'),
   ]);
 
   const failures = [];
@@ -59,6 +60,7 @@ export async function loadHome(store) {
   };
 
   const todosOk = note('To-dos', todos);
+  const prospectsOk = note('Pipeline', prospects);
   const missionsOk = note('Missions', missions);
   const overviewOk = note('Leads & follow-ups', overview);
   // Finance is two fetches but one source as far as the owner is concerned:
@@ -80,6 +82,7 @@ export async function loadHome(store) {
     financeOverview: financeOverview.status === 'fulfilled' ? financeOverview.value : null,
     overdue: overdue.status === 'fulfilled' ? (overdue.value.invoices ?? []) : [],
     todos: todosOk ? (todos.value?.todos ?? []) : [],
+    prospects: prospectsOk ? (prospects.value?.prospects ?? []) : [],
     failures,
   };
 }
@@ -366,7 +369,7 @@ function todoCard(store, home, navigate) {
     const today = localDay();
     const items = homeItems({
       todos: home.todos, missions: home.missions, overview: home.overview,
-      overdue: home.overdue, failures: home.failures, down, today,
+      overdue: home.overdue, failures: home.failures, down, prospects: home.prospects, today,
     });
     state.count = items.length;
     state.late = items.filter((i) => i.kind === 'alert' || dueBadge(i.due, today).cls === 'late').length;

@@ -59,6 +59,17 @@ describe('Home’s list', () => {
     expect(items.find((i) => i.title.startsWith('Follow up')).to).toBe('/leads?tile=due');
   });
 
+  it('shows a prospect’s next step from a week out, with its time, and not a closed deal’s', () => {
+    const prospects = [
+      { id: 3, name: 'Dr Hélène Marchal', organisation: 'Clinique des Tilleuls', stage: 'meeting', next_step: 'Meeting', next_at: '2026-10-16T18:30' },
+      { id: 4, name: 'Far away', stage: 'lead', next_step: 'Call', next_at: '2026-11-30' },
+      { id: 5, name: 'Signed', stage: 'won', next_step: 'Kick-off', next_at: '2026-10-16' },
+    ];
+    const items = homeItems({ prospects, today: TODAY });
+    expect(items.map((i) => i.title)).toEqual(['Meeting · Dr Hélène Marchal']);
+    expect(items[0]).toMatchObject({ sub: 'Pipeline · Clinique des Tilleuls · 18:30', due: '2026-10-16', to: '/pipeline/3' });
+  });
+
   it('shows a lead whose follow-up day has come', () => {
     const items = homeItems({ missions, today: '2026-10-18' });
     expect(items.map((i) => i.id)).toContain(11);

@@ -1,0 +1,173 @@
+/* The onboarding questionnaire: the studio's own look (realisstudio.com) —
+   white, square, mono — inside HQ and, in safe view, as the whole page.
+   Its own tokens, so HQ's dark palettes never reach it. */
+
+.ob {
+  --ob-bg: #ffffff;
+  --ob-ink: #111111;
+  --ob-muted: #6b7280;
+  --ob-soft: #9ca3af;
+  --ob-line: #e5e7eb;
+  --ob-band: #f3f4f6;
+  --ob-mono: ui-monospace, SFMono-Regular, Menlo, 'IBM Plex Mono', monospace;
+  --ob-sans: 'Geist Variable', Geist, 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color-scheme: light;
+  background: var(--ob-bg);
+  color: var(--ob-ink);
+  font-family: var(--ob-mono);
+  font-size: 14px;
+  line-height: 1.5;
+  border: 1px solid var(--ob-line);
+}
+
+/* ---- the top bar ---- */
+.ob-top {
+  position: sticky; top: 0; z-index: 5;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 24px;
+  padding: 16px 28px; background: var(--ob-bg); border-bottom: 1px solid var(--ob-line);
+}
+.ob-brand { font-weight: 700; letter-spacing: .14em; font-size: 13px; white-space: nowrap; }
+.ob-heading { display: grid; gap: 2px; min-width: 0; }
+.ob-heading small { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--ob-muted); }
+.ob-heading b { font-family: var(--ob-sans); font-weight: 400; font-size: 18px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-tools { display: flex; align-items: center; gap: 12px; }
+.ob-lang { display: inline-grid; grid-auto-flow: column; border: 1px solid var(--ob-ink); }
+.ob-lang button {
+  font: inherit; font-size: 12px; letter-spacing: .08em; min-width: 40px; min-height: 34px; padding: 0 8px;
+  background: var(--ob-bg); color: var(--ob-ink); border: 0; cursor: pointer;
+}
+.ob-lang button[aria-pressed="true"] { background: var(--ob-ink); color: var(--ob-bg); }
+.ob-save { width: 9px; height: 9px; border-radius: 50%; background: var(--ob-soft); flex: none; }
+.ob-save.is-saved { background: #16a34a; }
+.ob-save.is-saving { background: #d97706; }
+.ob-save.is-unsaved { background: var(--ob-soft); box-shadow: 0 0 0 3px var(--ob-band); }
+.ob-ghost, .ob-present {
+  font: inherit; font-size: 12px; letter-spacing: .06em; min-height: 36px; padding: 0 14px; cursor: pointer; white-space: nowrap;
+}
+.ob-ghost { background: var(--ob-bg); color: var(--ob-ink); border: 1px solid var(--ob-line); }
+.ob-ghost:hover { border-color: var(--ob-ink); }
+.ob-present { background: var(--ob-ink); color: var(--ob-bg); border: 1px solid var(--ob-ink); text-transform: uppercase; }
+.ob-present:hover { background: #333; }
+
+/* Inside HQ, HQ's own top bar is the sticky one. */
+.ob:not(.is-safe) .ob-top { position: static; }
+.ob:not(.is-safe) .ob-steps { top: 100px; }
+
+/* ---- the steps beside the sections ---- */
+.ob-body { display: grid; grid-template-columns: 240px minmax(0, 1fr); align-items: start; }
+.ob-steps {
+  position: sticky; top: 72px; display: grid; gap: 2px; padding: 24px 0 24px 28px;
+  max-height: calc(100vh - 80px); overflow: auto;
+}
+.ob-steps a {
+  display: block; padding: 7px 12px; color: var(--ob-muted); text-decoration: none; font-size: 12.5px;
+  border-left: 2px solid transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ob-steps a:hover { color: var(--ob-ink); border-left-color: var(--ob-line); }
+.ob-steps a.is-done { color: var(--ob-ink); }
+.ob-steps a.is-done::after { content: ' ✓'; color: #16a34a; }
+.ob-steps .ob-steps__sum { margin-top: 10px; color: var(--ob-ink); border-left-color: var(--ob-ink); }
+.ob-meter { padding: 14px 12px 0; font-size: 12px; color: var(--ob-muted); }
+
+/* ---- the sections ---- */
+.ob-form { padding: 8px 40px 120px; border-left: 1px solid var(--ob-line); min-width: 0; }
+.ob-sec { padding: 36px 0 28px; border-bottom: 1px solid var(--ob-line); scroll-margin-top: 80px; }
+.ob-sec__head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 6px; }
+.ob-num { font-size: 12px; color: var(--ob-muted); letter-spacing: .08em; }
+.ob-sec h2 { margin: 0; font-family: var(--ob-sans); font-weight: 300; font-size: clamp(24px, 2.4vw, 32px); letter-spacing: -.03em; line-height: 1.15; }
+.ob-intro { margin: 6px 0 4px 34px; color: var(--ob-muted); max-width: 60ch; }
+.ob-field { margin: 22px 0 0 34px; }
+.ob-label { margin: 0 0 10px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--ob-muted); }
+.ob-muted { margin: 0; color: var(--ob-muted); }
+
+/* one tap = one choice; big enough for a finger on an iPad */
+.ob-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ob-opt {
+  font: inherit; font-size: 13.5px; color: var(--ob-ink); background: var(--ob-bg);
+  border: 1px solid var(--ob-line); min-height: 44px; padding: 0 16px; cursor: pointer; text-align: left;
+  transition: background .12s, border-color .12s, color .12s;
+}
+.ob-opt:hover { border-color: var(--ob-ink); }
+.ob-opt[aria-pressed="true"] { background: var(--ob-ink); border-color: var(--ob-ink); color: var(--ob-bg); }
+.ob-opts.is-small .ob-opt { min-height: 38px; padding: 0 12px; font-size: 12.5px; }
+.ob-opt:focus-visible, .ob-lang button:focus-visible, .ob-input:focus-visible, .ob-steps a:focus-visible, .hold:focus-visible {
+  outline: 2px solid var(--ob-ink); outline-offset: 2px; border-radius: 0;
+}
+.ob-input {
+  display: block; width: 100%; max-width: 640px; font: inherit; font-size: 14px; color: var(--ob-ink);
+  background: var(--ob-bg); border: 1px solid var(--ob-line); border-radius: 0; padding: 11px 13px; min-height: 44px;
+}
+textarea.ob-input { resize: vertical; line-height: 1.55; }
+.ob-input:focus { outline: none; border-color: var(--ob-ink); }
+
+/* social media: one row per business */
+.ob-social-list { display: grid; gap: 0; border-top: 1px solid var(--ob-line); }
+.ob-social { display: grid; gap: 10px; padding: 16px 0; border-bottom: 1px solid var(--ob-line); }
+.ob-social__name { font-family: var(--ob-sans); font-weight: 500; font-size: 16px; }
+.ob-social__pair { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; }
+.ob-social__per { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ob-social__per > span { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--ob-muted); }
+
+/* the summary */
+.ob-sec--summary { border-bottom: 0; }
+.ob-summary { display: grid; gap: 20px; margin: 16px 0 0 34px; }
+.ob-sum-group h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--ob-muted); font-weight: 500; }
+.ob-sum-group dl { display: grid; grid-template-columns: minmax(140px, 220px) minmax(0, 1fr); gap: 6px 20px; margin: 0; }
+.ob-sum-group dt { color: var(--ob-muted); }
+.ob-sum-group dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ---- safe view: the questionnaire is the whole page ---- */
+html.safe-view, html.safe-view body { background: #ffffff; }
+html.safe-view .topbar, html.safe-view footer.nb, html.safe-view .toast:empty { display: none !important; }
+html.safe-view #main { max-width: none; padding: 0; margin: 0; }
+.ob.is-safe { border: 0; min-height: 100vh; }
+
+/* hold to leave: quiet, in a corner, and useless as a tap */
+.hold {
+  position: relative; overflow: hidden; font: inherit; cursor: pointer; user-select: none; -webkit-user-select: none;
+  -webkit-touch-callout: none; touch-action: none;
+}
+.hold__fill { position: absolute; inset: 0; transform: scaleX(0); transform-origin: left; background: currentColor; opacity: .14; transition: transform 0s linear; }
+.hold.is-holding .hold__fill { transform: scaleX(1); transition-property: transform; }
+.hold span { position: relative; }
+.ob-leave {
+  font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--ob-muted);
+  background: var(--ob-bg); border: 1px solid var(--ob-line); min-height: 36px; padding: 0 14px; margin-left: 6px;
+}
+/* The screen's own error page (app.js) has no top bar: there it sits in a corner. */
+#main > .ob-leave { position: fixed; left: 20px; bottom: 20px; z-index: 20; }
+.ob-leave:hover { color: var(--ob-ink); border-color: var(--ob-ink); }
+
+/* ---- iPad and smaller: the steps become a strip under the top bar ---- */
+@media (max-width: 1100px) {
+  .ob-top { padding: 14px 20px; gap: 6px 18px; }
+  .ob-body { grid-template-columns: minmax(0, 1fr); }
+  .ob-steps {
+    position: sticky; top: 0; z-index: 4; display: flex; gap: 0; padding: 0 12px; max-height: none;
+    overflow-x: auto; overflow-y: hidden; background: var(--ob-bg); border-bottom: 1px solid var(--ob-line); scrollbar-width: none;
+  }
+  .ob-steps a { border-left: 0; border-bottom: 2px solid transparent; padding: 12px 10px; flex: none; }
+  .ob-steps .ob-steps__sum { margin-top: 0; border-bottom-color: var(--ob-ink); }
+  .ob-meter { display: none; }
+  .ob-form { border-left: 0; padding: 0 24px 120px; }
+  .ob-sec { scroll-margin-top: 60px; }
+  .ob-field, .ob-intro, .ob-summary { margin-left: 0; }
+}
+@media (max-width: 1100px) {
+  .ob.is-safe .ob-top { position: static; }
+  .ob:not(.is-safe) .ob-steps { position: static; }
+}
+@media (max-width: 760px) {
+  .ob-top { grid-template-columns: auto minmax(0, 1fr); }
+  .ob-tools { grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; }
+}
+@media (max-width: 620px) {
+  .ob-top { grid-template-columns: minmax(0, 1fr); }
+  .ob-tools { justify-content: flex-start; flex-wrap: wrap; }
+  .ob-form { padding: 0 16px 120px; }
+  .ob-sum-group dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .ob-sum-group dd { margin-bottom: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hold.is-holding .hold__fill { transition-duration: 0s !important; }
+}

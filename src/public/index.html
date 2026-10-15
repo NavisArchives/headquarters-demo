@@ -18,6 +18,14 @@
       document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0B1626');
     }
   } catch (e) { /* private window: Forest it is */ }
+  // Safe view (safe-view.js): a client is looking. Hide HQ's chrome before the
+  // first paint, so a reload never flashes the navigation.
+  try {
+    if (localStorage.getItem('hq.safeView')) {
+      document.documentElement.classList.add('safe-view');
+      document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff');
+    }
+  } catch (e) { /* no storage: safe view lives in memory only */ }
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1010,6 +1018,10 @@
   }
 
   @media (max-width: 700px) { .app-switch { display: none; } }
+
+  /* Safe view: the client sees the questionnaire and nothing of HQ. */
+  html.safe-view, html.safe-view body { background: #ffffff; color-scheme: light; }
+  html.safe-view .topbar { display: none !important; }
 
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>

@@ -31,14 +31,17 @@
 }
 .td-row:hover { border-color: var(--line); }
 .td-check {
-  width: 22px; height: 22px; border-radius: 50%; flex: none; padding: 0; cursor: pointer;
-  border: 1.5px solid var(--muted); background: transparent; display: grid; place-items: center;
-  /* A bigger target than it looks: 40px for a thumb. */
-  box-shadow: 0 0 0 9px transparent; margin: 0 2px;
+  /* A 40px target for a thumb; the circle inside it is what shows. */
+  width: 40px; height: 40px; margin: -4px -6px; padding: 0; flex: none; cursor: pointer;
+  border: 0; background: none; display: grid; place-items: center;
 }
-.td-check:hover { border-color: var(--green); }
-.td-check.is-on { background: var(--green); border-color: var(--green); }
-.td-check.is-on::after { content: '✓'; color: var(--on-green); font-size: 13px; line-height: 1; font-weight: 700; }
+.td-check::before {
+  content: ''; grid-area: 1 / 1; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%;
+  border: 1.5px solid var(--muted); background: transparent;
+}
+.td-check:hover::before { border-color: var(--green); }
+.td-check.is-on::before { background: var(--green); border-color: var(--green); }
+.td-check.is-on::after { content: '✓'; grid-area: 1 / 1; color: var(--on-green); font-size: 13px; line-height: 1; font-weight: 700; }
 .td-check:disabled { opacity: .5; cursor: progress; }
 .td-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); margin: 0 9px; }
 .td-dot.is-bad { background: var(--red); }

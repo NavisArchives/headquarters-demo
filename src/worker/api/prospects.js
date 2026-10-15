@@ -1,0 +1,94 @@
+import { ValidationError } from '../db.js';
+import {
+  listProspects, getProspect, createProspect, updateProspect, deleteProspect, getOnboarding, saveOnboarding,
+} from '../prospects-db.js';
+
+const COLLECTION = '/api/prospects';
+const ITEM = /^\/api\/prospects\/([^/]+)$/;
+const ONBOARDING = /^\/api\/prospects\/([^/]+)\/onboarding$/;
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
+}
+
+/** A database error can carry fragments of the query. That is for the logs. */
+function serverError(error) {
+  console.error('prospects api:', error);
+  return json({ error: 'something went wrong' }, 500);
+}
+
+async function readJsonObject(request) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    throw new ValidationError('body must be valid JSON', 'body');
+  }
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    throw new ValidationError('body must be a JSON object', 'body');
+  }
+  return body;
+}
+
+const idOf = (text) => {
+  const id = Number(text);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
+
+/**
+ * /api/prospects, /api/prospects/:id and /api/prospects/:id/onboarding.
+ * The last one is what the client-facing questionnaire uses, and it answers
+ * with the questionnaire only: no contact details, no notes, no stage.
+ */
+export async function handleProspects(request, env, url) {
+  const onboarding = ONBOARDING.exec(url.pathname);
+  const item = ITEM.exec(url.pathname);
+  const isCollection = url.pathname === COLLECTION;
+  if (!onboarding && !item && !isCollection) return null;
+
+  try {
+    if (onboarding) {
+      const id = idOf(onboarding[1]);
+      if (!id) return json({ error: 'no such prospect' }, 404);
+      if (request.method === 'GET') {
+        const form = await getOnboarding(env.DB, id);
+        return form ? json({ onboarding: form }) : json({ error: 'no such prospect' }, 404);
+      }
+      if (request.method === 'PATCH') {
+        const body = await readJsonObject(request);
+        const saved = await saveOnboarding(env.DB, id, body.answers);
+        return saved ? json(saved) : json({ error: 'no such prospect' }, 404);
+      }
+      return json({ error: 'method not allowed' }, 405);
+    }
+
+    if (isCollection) {
+      if (request.method === 'GET') return json({ prospects: await listProspects(env.DB) });
+      if (request.method === 'POST') return json({ prospect: await createProspect(env.DB, await readJsonObject(request)) }, 201);
+      return json({ error: 'method not allowed' }, 405);
+    }
+
+    const id = idOf(item[1]);
+    if (!id) return json({ error: 'no such prospect' }, 404);
+    if (request.method === 'GET') {
+      const prospect = await getProspect(env.DB, id);
+      return prospect ? json({ prospect }) : json({ error: 'no such prospect' }, 404);
+    }
+    if (request.method === 'PATCH') {
+      const prospect = await updateProspect(env.DB, id, await readJsonObject(request));
+      return prospect ? json({ prospect }) : json({ error: 'no such prospect' }, 404);
+    }
+    if (request.method === 'DELETE') {
+      return await deleteProspect(env.DB, id)
+        ? new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
+        : json({ error: 'no such prospect' }, 404);
+    }
+    return json({ error: 'method not allowed' }, 405);
+  } catch (error) {
+    if (error instanceof ValidationError) return json({ error: error.message, field: error.field ?? null }, 400);
+    return serverError(error);
+  }
+}

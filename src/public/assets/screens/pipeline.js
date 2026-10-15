@@ -1,0 +1,416 @@
+// Pipeline: potential clients, from first contact to a signed contract.
+// The board shows each prospect in its stage with what happens next and
+// when; a prospect's own page holds the contact, the businesses it brings,
+// the lead it came from, internal notes, and the onboarding questionnaire
+// (screens/onboarding.js) with its Safe view button.
+
+import { el } from '../dom.js';
+import { apiFetch } from '../api.js';
+import { openModal, toast } from '../leads-ui.js';
+import { dueBadge, localDay } from '../todos.js';
+import { progress, summarise } from '../onboarding-form.js';
+import { enterSafeView, safePath } from '../safe-view.js';
+import { identity } from '../identity.js';
+
+export function ensurePipelineCss() {
+  if (typeof document === 'undefined' || document.getElementById('pipeline-css')) return;
+  const link = document.createElement('link');
+  link.id = 'pipeline-css';
+  link.rel = 'stylesheet';
+  link.href = '/assets/pipeline.css';
+  document.head.appendChild(link);
+}
+
+export const STAGES = [
+  { id: 'lead', label: 'Lead', line: 'First contact' },
+  { id: 'meeting', label: 'Meeting', line: 'A meeting is set' },
+  { id: 'onboarding', label: 'Onboarding', line: 'Needs being written down' },
+  { id: 'proposal', label: 'Proposal', line: 'Proposal sent' },
+  { id: 'contract', label: 'Contract', line: 'Contract out for signing' },
+  { id: 'won', label: 'Won', line: 'Signed' },
+  { id: 'lost', label: 'Lost', line: 'Not this time' },
+];
+const OPEN = ['lead', 'meeting', 'onboarding', 'proposal', 'contract'];
+const BRANDS = () => [['realis', identity().brandWeb], ['archive', identity().brandUgc]];
+
+const send = (url, method, body) => apiFetch(url, {
+  method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+});
+
+/** "Tomorrow 18:30", "3d late", "24 Oct": a next step's day, and its time when it has one. */
+export function whenLabel(nextAt, today = localDay()) {
+  if (!nextAt) return { text: '', cls: '' };
+  const badge = dueBadge(String(nextAt).slice(0, 10), today);
+  const time = /T(\d{2}:\d{2})/.exec(nextAt)?.[1];
+  return { text: time && badge.cls !== 'late' ? `${badge.text} ${time}` : badge.text, cls: badge.cls };
+}
+
+/* ------------------------------------------------------------ board --- */
+
+function prospectCard(p, navigate) {
+  const card = el('button', `pl-card${p.stage === 'won' ? ' is-won' : ''}${p.stage === 'lost' ? ' is-lost' : ''}`);
+  card.type = 'button';
+  const head = el('div', 'pl-card__head');
+  const name = el('b', null, p.name);
+  name.title = p.name;
+  head.appendChild(name);
+  if (p.brand === 'archive') head.appendChild(el('span', 'pl-tag', identity().brandUgc));
+  card.appendChild(head);
+  if (p.organisation) card.appendChild(el('small', 'pl-card__org', p.organisation));
+  if (p.next_step || p.next_at) {
+    const next = el('div', 'pl-card__next');
+    next.appendChild(el('span', null, p.next_step || 'Next step'));
+    const when = whenLabel(p.next_at);
+    if (when.text) next.appendChild(el('span', `td-due ${when.cls}`.trim(), when.text));
+    card.appendChild(next);
+  }
+  const facts = [];
+  if (p.entities?.length) facts.push(`${p.entities.length} business${p.entities.length === 1 ? '' : 'es'}`);
+  if (p.onboarding_answers) facts.push('onboarding started');
+  if (facts.length) card.appendChild(el('small', 'pl-card__facts', facts.join(' · ')));
+  card.addEventListener('click', () => navigate?.(`/pipeline/${p.id}`));
+  return card;
+}
+
+function newProspectModal(onDone) {
+  const { modal, close } = openModal({ className: 'narrow pl-modal', label: 'New prospect' });
+  const head = el('div', 'modal-head');
+  const heading = el('div');
+  heading.appendChild(el('div', 'crumb', 'Pipeline'));
+  heading.appendChild(el('h2', null, 'New prospect'));
+  head.appendChild(heading);
+  const nav = el('div', 'navbtns');
+  const x = el('button', 'x', '✕');
+  x.type = 'button';
+  x.setAttribute('aria-label', 'Close');
+  x.addEventListener('click', close);
+  nav.appendChild(x);
+  head.appendChild(nav);
+  modal.appendChild(head);
+
+  const input = (label, type = 'text') => {
+    const wrap = el('label', 'field');
+    wrap.appendChild(el('span', 'label', label));
+    const control = el('input', 'text-input');
+    control.type = type;
+    wrap.appendChild(control);
+    modal.appendChild(wrap);
+    return control;
+  };
+  const select = (label, choices, value) => {
+    const wrap = el('label', 'field');
+    wrap.appendChild(el('span', 'label', label));
+    const control = el('select', 'text-input');
+    for (const [id, text] of choices) {
+      const option = el('option', null, text);
+      option.value = id;
+      control.appendChild(option);
+    }
+    control.value = value;
+    wrap.appendChild(control);
+    modal.appendChild(wrap);
+    return control;
+  };
+  const name = input('Name');
+  const organisation = input('Organisation');
+  const email = input('Email', 'email');
+  const brand = select('Brand', BRANDS(), 'realis');
+  const stage = select('Stage', STAGES.map((s) => [s.id, s.label]), 'lead');
+  const nextStep = input('Next step');
+  const nextAt = input('When', 'datetime-local');
+
+  const acts = el('div', 'pl-acts');
+  const save = el('button', 'btn primary', 'Add to the pipeline');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    save.disabled = true;
+    try {
+      const { prospect } = await send('/api/prospects', 'POST', {
+        name: name.value, organisation: organisation.value, email: email.value || null, brand: brand.value,
+        stage: stage.value, next_step: nextStep.value, next_at: nextAt.value || null,
+      });
+      close();
+      toast(`Added · ${prospect.name}`);
+      onDone?.(prospect);
+    } catch (error) {
+      save.disabled = false;
+      toast(error?.message || 'Could not add it');
+    }
+  });
+  const cancel = el('button', 'btn quiet', 'Cancel');
+  cancel.type = 'button';
+  cancel.addEventListener('click', close);
+  acts.append(save, cancel);
+  modal.appendChild(acts);
+  queueMicrotask(() => name.focus());
+}
+
+export async function renderPipeline(ctx = {}) {
+  ensurePipelineCss();
+  const navigate = ctx.navigate;
+  const { prospects } = await apiFetch('/api/prospects');
+
+  const root = el('div', 'pl');
+  const head = el('div', 'pl-head');
+  const left = el('div');
+  left.appendChild(el('h1', null, 'Pipeline'));
+  const open = prospects.filter((p) => OPEN.includes(p.stage)).length;
+  left.appendChild(el('p', 'pl-sub', `Potential clients, from first contact to a signed contract · ${open} open`));
+  head.appendChild(left);
+  const add = el('button', 'btn primary', '+ New prospect');
+  add.type = 'button';
+  add.addEventListener('click', () => newProspectModal((p) => navigate?.(`/pipeline/${p.id}`)));
+  head.appendChild(add);
+  root.appendChild(head);
+
+  const cols = el('div', 'pl-cols');
+  for (const stage of STAGES.filter((s) => OPEN.includes(s.id))) {
+    const col = el('section', 'pl-col');
+    const mine = prospects.filter((p) => p.stage === stage.id);
+    const eyebrow = el('p', 'pl-col__head');
+    eyebrow.appendChild(el('b', null, stage.label));
+    eyebrow.appendChild(el('span', null, String(mine.length)));
+    col.appendChild(eyebrow);
+    col.appendChild(el('p', 'pl-col__line', stage.line));
+    for (const p of mine) col.appendChild(prospectCard(p, navigate));
+    cols.appendChild(col);
+  }
+  root.appendChild(cols);
+
+  const closed = el('div', 'pl-closed');
+  for (const stage of STAGES.filter((s) => !OPEN.includes(s.id))) {
+    const mine = prospects.filter((p) => p.stage === stage.id);
+    const col = el('section', 'pl-col is-closed');
+    const eyebrow = el('p', 'pl-col__head');
+    eyebrow.appendChild(el('b', null, stage.label));
+    eyebrow.appendChild(el('span', null, String(mine.length)));
+    col.appendChild(eyebrow);
+    const list = el('div', 'pl-closed__list');
+    if (!mine.length) list.appendChild(el('p', 'pl-col__line', stage.id === 'won' ? 'Nothing signed yet.' : 'Nothing lost.'));
+    for (const p of mine) list.appendChild(prospectCard(p, navigate));
+    col.appendChild(list);
+    closed.appendChild(col);
+  }
+  root.appendChild(closed);
+  if (!prospects.length) {
+    root.appendChild(el('p', 'pl-empty', 'No prospects yet. A lead who wants to talk goes here: add them with "+ New prospect".'));
+  }
+  return root;
+}
+
+/* --------------------------------------------------------- prospect --- */
+
+function card(title, extra = '') {
+  const c = el('section', `card pl-box ${extra}`.trim());
+  c.appendChild(el('p', 'eyebrow', title));
+  return c;
+}
+
+function row(label, value, href) {
+  const r = el('div', 'pl-row');
+  r.appendChild(el('span', 'pl-row__k', label));
+  if (href) {
+    const a = el('a', 'pl-row__v', value);
+    a.href = href;
+    if (/^https?:/.test(href)) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+    r.appendChild(a);
+  } else {
+    r.appendChild(el('span', 'pl-row__v', value || '—'));
+  }
+  return r;
+}
+
+export async function renderProspect(ctx = {}, id) {
+  ensurePipelineCss();
+  const navigate = ctx.navigate;
+  const root = el('div', 'pl pl-one');
+
+  async function paint() {
+    const { prospect: p } = await apiFetch(`/api/prospects/${id}`);
+    const patch = async (body, message = 'Saved') => {
+      try {
+        await send(`/api/prospects/${id}`, 'PATCH', body);
+        toast(message);
+        await paint();
+      } catch (error) {
+        toast(error?.message || 'Could not save');
+      }
+    };
+    root.replaceChildren();
+
+    const back = el('button', 'back-link', '← Pipeline');
+    back.type = 'button';
+    back.addEventListener('click', () => navigate?.('/pipeline'));
+    root.appendChild(back);
+
+    const head = el('div', 'pl-head');
+    const left = el('div');
+    left.appendChild(el('h1', null, p.name));
+    left.appendChild(el('p', 'pl-sub', [p.organisation, p.brand === 'archive' ? identity().brandUgc : identity().brandWeb].filter(Boolean).join(' · ')));
+    head.appendChild(left);
+    const start = el('button', 'btn primary', 'Onboarding →');
+    start.type = 'button';
+    start.addEventListener('click', () => navigate?.(`/onboarding/${p.id}`));
+    head.appendChild(start);
+    root.appendChild(head);
+
+    // The stages, as a row of buttons: the deal moves with one click.
+    const stepper = el('nav', 'pl-stepper');
+    stepper.setAttribute('aria-label', 'Stage');
+    for (const stage of STAGES) {
+      const b = el('button', null, stage.label);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(stage.id === p.stage));
+      if (stage.id === 'lost') b.classList.add('is-lost');
+      b.addEventListener('click', () => { if (stage.id !== p.stage) patch({ stage: stage.id }, `Moved to ${stage.label}`); });
+      stepper.appendChild(b);
+    }
+    root.appendChild(stepper);
+
+    const grid = el('div', 'pl-grid');
+    const left2 = el('div', 'pl-stack');
+    const right = el('div', 'pl-stack');
+
+    /* next step */
+    const next = card('Next step');
+    const nextForm = el('div', 'pl-next');
+    const step = el('input', 'text-input');
+    step.value = p.next_step || '';
+    step.placeholder = 'What happens next';
+    step.setAttribute('aria-label', 'Next step');
+    const when = el('input', 'text-input');
+    when.type = 'datetime-local';
+    when.value = p.next_at ? (p.next_at.length === 10 ? `${p.next_at}T09:00` : p.next_at) : '';
+    when.setAttribute('aria-label', 'When');
+    const saveNext = el('button', 'btn small', 'Save');
+    saveNext.type = 'button';
+    saveNext.addEventListener('click', () => patch({ next_step: step.value, next_at: when.value || null }));
+    nextForm.append(step, when, saveNext);
+    next.appendChild(nextForm);
+    const label = whenLabel(p.next_at);
+    if (label.text) next.appendChild(el('p', `pl-when td-due ${label.cls}`.trim(), label.text));
+    left2.appendChild(next);
+
+    /* contact */
+    const contact = card('Contact');
+    contact.appendChild(row('Email', p.email || '—', p.email ? `mailto:${p.email}` : null));
+    contact.appendChild(row('Phone', p.phone || '—', p.phone ? `tel:${p.phone.replace(/\s+/g, '')}` : null));
+    contact.appendChild(row('Address', p.address || '—'));
+    if (p.gmail_thread) contact.appendChild(row('Email thread', 'Open in Gmail', `https://mail.google.com/mail/u/0/#all/${p.gmail_thread}`));
+    left2.appendChild(contact);
+
+    /* the businesses this prospect brings */
+    const biz = card('Businesses', 'pl-biz');
+    const list = el('div', 'pl-entities');
+    for (const entity of p.entities) {
+      const item = el('div', 'pl-entity');
+      const text = el('div');
+      text.appendChild(el('b', null, entity.name));
+      if (entity.kind) text.appendChild(el('small', null, entity.kind));
+      item.appendChild(text);
+      const remove = el('button', 'pl-text', 'Remove');
+      remove.type = 'button';
+      let armed = false;
+      remove.addEventListener('click', () => {
+        if (!armed) { armed = true; remove.textContent = 'Really?'; return; }
+        patch({ entities: p.entities.filter((e) => e.id !== entity.id) }, `Removed · ${entity.name}`);
+      });
+      item.appendChild(remove);
+      list.appendChild(item);
+    }
+    if (!p.entities.length) list.appendChild(el('p', 'hint', 'One prospect can bring several businesses: a practice, a clinic, an academy. The questionnaire asks about each.'));
+    biz.appendChild(list);
+    const addForm = el('form', 'pl-add');
+    const addName = el('input', 'text-input');
+    addName.placeholder = 'Business name';
+    addName.setAttribute('aria-label', 'Business name');
+    const addKind = el('input', 'text-input');
+    addKind.placeholder = 'What it is';
+    addKind.setAttribute('aria-label', 'What it is');
+    const addBtn = el('button', 'btn small', 'Add');
+    addBtn.type = 'submit';
+    addForm.append(addName, addKind, addBtn);
+    addForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!addName.value.trim()) { addName.focus(); return; }
+      patch({ entities: [...p.entities, { name: addName.value, kind: addKind.value }] }, `Added · ${addName.value.trim()}`);
+    });
+    biz.appendChild(addForm);
+    left2.appendChild(biz);
+
+    /* onboarding */
+    const ob = card('Onboarding', 'pl-ob');
+    const { done, total } = progress(p.onboarding);
+    const meter = el('div', 'pl-meter');
+    const fill = el('i');
+    fill.style.width = `${Math.round((done / total) * 100)}%`;
+    meter.appendChild(fill);
+    ob.appendChild(meter);
+    ob.appendChild(el('p', 'pl-sub', `${done} of ${total} sections answered`));
+    const obActs = el('div', 'pl-acts');
+    const openForm = el('button', 'btn', 'Open the questionnaire');
+    openForm.type = 'button';
+    openForm.addEventListener('click', () => navigate?.(`/onboarding/${p.id}`));
+    const safeBtn = el('button', 'btn primary', 'Safe view');
+    safeBtn.type = 'button';
+    safeBtn.title = 'Only this questionnaire, for the client to see. Leaving takes a 2-second hold.';
+    safeBtn.addEventListener('click', () => { enterSafeView(p.id); navigate?.(safePath(p.id), { replace: true }); });
+    obActs.append(safeBtn, openForm);
+    ob.appendChild(obActs);
+    const groups = summarise(p.onboarding, p.entities, 'en');
+    if (groups.length) {
+      const sum = el('div', 'pl-sum');
+      for (const group of groups) {
+        sum.appendChild(el('h3', null, group.title));
+        const dl = el('dl');
+        for (const line of group.lines) { dl.appendChild(el('dt', null, line.label)); dl.appendChild(el('dd', null, line.value)); }
+        sum.appendChild(dl);
+      }
+      ob.appendChild(sum);
+    }
+    right.appendChild(ob);
+
+    /* the lead it came from, and its missions */
+    if (p.lead_uid) {
+      const lead = card('From the leads');
+      lead.appendChild(row('Lead', p.lead_name || p.lead_uid, `/leads?lead=${encodeURIComponent(p.lead_uid)}`));
+      for (const m of p.missions) {
+        lead.appendChild(row(m.status === 'done' ? 'Mission · done' : 'Mission', m.title, '/missions'));
+      }
+      right.appendChild(lead);
+    }
+
+    /* internal notes: never shown in safe view */
+    const notes = card('Internal notes');
+    const area = el('textarea', 'text-input pl-notes');
+    area.value = p.notes || '';
+    area.rows = 6;
+    area.setAttribute('aria-label', 'Internal notes');
+    const saveNotes = el('button', 'btn small', 'Save notes');
+    saveNotes.type = 'button';
+    saveNotes.addEventListener('click', () => patch({ notes: area.value }, 'Notes saved'));
+    notes.append(area, saveNotes);
+    right.appendChild(notes);
+
+    const danger = el('div', 'pl-danger');
+    const del = el('button', 'pl-text is-danger', 'Delete this prospect');
+    del.type = 'button';
+    let armed = false;
+    del.addEventListener('click', async () => {
+      if (!armed) { armed = true; del.textContent = 'Really delete? The answers go too.'; return; }
+      try {
+        await apiFetch(`/api/prospects/${id}`, { method: 'DELETE' });
+        toast(`Deleted · ${p.name}`);
+        navigate?.('/pipeline');
+      } catch (error) { toast(error?.message || 'Could not delete'); }
+    });
+    danger.appendChild(del);
+    right.appendChild(danger);
+
+    grid.append(left2, right);
+    root.appendChild(grid);
+  }
+
+  await paint();
+  return root;
+}

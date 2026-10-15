@@ -1,0 +1,298 @@
+// The onboarding questionnaire: what is asked at the first meeting, in French
+// (the client's language) with English beside it. Data only — the screen
+// that draws it is screens/onboarding.js; the answers are one flat object
+// saved to D1 key by key (prospects.onboarding).
+//
+// Field types:
+//   entities  pick among the prospect's own businesses (multi)
+//   chips     pick any number of the options
+//   choice    pick one option (tap it again to clear)
+//   text      one line;  long  a few lines
+//   social    per business: networks to run, where it stands, posts a week
+//
+// Keys never change once used: answers are filed under them.
+
+export const LANGS = ['fr', 'en'];
+
+const o = (id, fr, en) => ({ id, fr, en });
+
+const NETWORKS = [o('instagram', 'Instagram', 'Instagram'), o('facebook', 'Facebook', 'Facebook'),
+  o('linkedin', 'LinkedIn', 'LinkedIn'), o('tiktok', 'TikTok', 'TikTok'), o('youtube', 'YouTube', 'YouTube')];
+
+export const SOCIAL = {
+  networks: NETWORKS,
+  state: [o('none', 'Inexistant', 'None yet'), o('low', 'Peu actif', 'Barely used'), o('active', 'Actif', 'Active')],
+  perWeek: [o('0', '0', '0'), o('1', '1', '1'), o('2-3', '2–3', '2–3'), o('4+', '4 et +', '4+')],
+};
+
+export const SECTIONS = [
+  {
+    id: 'activities',
+    fr: 'Vos activités',
+    en: 'Your businesses',
+    intro: { fr: 'Lesquelles sont concernées par le projet ?', en: 'Which ones does the project cover?' },
+    fields: [
+      { key: 'activities', type: 'entities', fr: 'Activités concernées', en: 'Businesses concerned' },
+      { key: 'activities.priority', type: 'text', fr: 'Par laquelle commencer ?', en: 'Which one first?' },
+    ],
+  },
+  {
+    id: 'web',
+    fr: 'Site web',
+    en: 'Website',
+    fields: [
+      {
+        key: 'web.state', type: 'choice', fr: 'Le site actuel', en: 'The current site',
+        options: [o('ok', 'Il me convient', 'It works for me'), o('refresh', 'À rafraîchir', 'Needs a refresh'),
+          o('new', 'À refaire entièrement', 'Start again'), o('none', 'Pas encore de site', 'No site yet')],
+      },
+      {
+        key: 'web.languages', type: 'chips', fr: 'Langues', en: 'Languages',
+        options: [o('fr', 'Français', 'French'), o('nl', 'Néerlandais', 'Dutch'), o('en', 'Anglais', 'English'), o('de', 'Allemand', 'German')],
+      },
+      {
+        key: 'web.news', type: 'choice', fr: 'Articles et actualités', en: 'Articles and news',
+        options: [o('no', 'Non', 'No'), o('sometimes', 'De temps en temps', 'Now and then'), o('monthly', 'Chaque mois', 'Monthly'), o('weekly', 'Chaque semaine', 'Weekly')],
+      },
+      {
+        key: 'web.features', type: 'chips', fr: 'À prévoir sur le site', en: 'On the site',
+        options: [o('booking', 'Prise de rendez-vous', 'Online booking'), o('procedures', 'Pages par intervention', 'A page per procedure'),
+          o('team', 'Présentation de l’équipe', 'The team'), o('prices', 'Informations tarifaires', 'Fees information'),
+          o('faq', 'Questions fréquentes', 'FAQ'), o('contact', 'Formulaire de contact', 'Contact form')],
+      },
+      { key: 'web.notes', type: 'text', fr: 'Sites que vous aimez, remarques', en: 'Sites you like, remarks' },
+    ],
+  },
+  {
+    id: 'video',
+    fr: 'Vidéo',
+    en: 'Video',
+    fields: [
+      {
+        key: 'video.kinds', type: 'chips', fr: 'Formats souhaités', en: 'Formats',
+        options: [o('reels', 'Reels / formats courts', 'Reels / short form'), o('interviews', 'Interviews', 'Interviews'),
+          o('explainers', 'Explications d’interventions', 'Procedure explainers'), o('clinic', 'Présentation de la clinique', 'Clinic film'),
+          o('events', 'Conférences et événements', 'Talks and events'), o('courses', 'Vidéos de formation', 'Course videos')],
+      },
+      {
+        key: 'video.per_month', type: 'choice', fr: 'Vidéos par mois', en: 'Videos a month',
+        options: [o('0', 'Aucune', 'None'), o('1-2', '1–2', '1–2'), o('3-4', '3–4', '3–4'), o('5-8', '5–8', '5–8'), o('8+', '8 et +', '8+')],
+      },
+    ],
+  },
+  {
+    id: 'photo',
+    fr: 'Photo',
+    en: 'Photo',
+    fields: [
+      {
+        key: 'photo.kinds', type: 'chips', fr: 'Sujets', en: 'Subjects',
+        options: [o('portraits', 'Portraits', 'Portraits'), o('clinic', 'Clinique et espaces', 'Clinic and rooms'),
+          o('team', 'Équipe au travail', 'Team at work'), o('details', 'Détails et matériel', 'Details and equipment'),
+          o('events', 'Événements et formations', 'Events and courses')],
+      },
+      {
+        key: 'photo.days', type: 'choice', fr: 'Journées de prise de vue par an', en: 'Shoot days a year',
+        options: [o('1', '1', '1'), o('2', '2', '2'), o('3-4', '3–4', '3–4'), o('monthly', 'Chaque mois', 'Monthly'), o('tbd', 'À définir', 'To decide')],
+      },
+    ],
+  },
+  {
+    id: 'social',
+    fr: 'Réseaux sociaux',
+    en: 'Social media',
+    intro: { fr: 'Pour chaque activité : quels réseaux, où en est-on, combien de publications par semaine.', en: 'For each business: which networks, where it stands, how many posts a week.' },
+    fields: [
+      { key: 'social', type: 'social', fr: 'Par activité', en: 'Per business' },
+    ],
+  },
+  {
+    id: 'team',
+    fr: 'Équipe',
+    en: 'Team',
+    fields: [
+      {
+        key: 'team.size', type: 'choice', fr: 'Nombre de collaborateurs', en: 'People on the team',
+        options: [o('1-5', '1–5', '1–5'), o('6-10', '6–10', '6–10'), o('11-25', '11–25', '11–25'), o('26-50', '26–50', '26–50'), o('50+', '50 et +', '50+')],
+      },
+      {
+        key: 'team.on_camera', type: 'chips', fr: 'Qui peut apparaître à l’image', en: 'Who can appear on camera',
+        options: [o('founder', 'Le docteur', 'The doctor'), o('doctors', 'Les médecins', 'The doctors'), o('team', 'L’équipe', 'The team'),
+          o('nobody', 'Personne', 'Nobody')],
+      },
+      { key: 'team.contact', type: 'text', fr: 'Personne de contact au quotidien', en: 'Day-to-day contact' },
+    ],
+  },
+  {
+    id: 'compliance',
+    fr: 'Validation médicale',
+    en: 'Medical sign-off',
+    fields: [
+      {
+        key: 'compliance.approver', type: 'chips', fr: 'Qui valide les textes médicaux', en: 'Who approves medical wording',
+        options: [o('founder', 'Le docteur', 'The doctor'), o('doctor', 'Un autre médecin', 'Another doctor'),
+          o('legal', 'Un juriste', 'A lawyer'), o('tbd', 'À définir', 'To decide')],
+      },
+      {
+        key: 'compliance.delay', type: 'choice', fr: 'Délai de validation', en: 'Time to approve',
+        options: [o('24h', '24 h', '24 h'), o('48h', '48 h', '48 h'), o('week', 'Une semaine', 'A week')],
+      },
+      { key: 'compliance.notes', type: 'text', fr: 'Règles à respecter', en: 'Rules to follow' },
+    ],
+  },
+  {
+    id: 'portal',
+    fr: 'Portail patients',
+    en: 'Client portal',
+    fields: [
+      {
+        key: 'portal.features', type: 'chips', fr: 'Fonctions utiles', en: 'Useful features',
+        options: [o('booking', 'Rendez-vous en ligne', 'Online booking'), o('documents', 'Partage de documents', 'Document sharing'),
+          o('forms', 'Formulaires avant consultation', 'Pre-visit forms'), o('aftercare', 'Consignes après intervention', 'Aftercare instructions'),
+          o('reminders', 'Rappels automatiques', 'Automatic reminders'), o('payments', 'Paiement en ligne', 'Online payment')],
+      },
+      { key: 'portal.tools', type: 'text', fr: 'Logiciels utilisés aujourd’hui', en: 'Software used today' },
+    ],
+  },
+  {
+    id: 'academy',
+    fr: 'Académie',
+    en: 'Academy',
+    intro: { fr: 'Un outil pour l’école : inscriptions, planning, présences, certificats.', en: 'Software for the school: enrolments, schedule, attendance, certificates.' },
+    fields: [
+      {
+        key: 'academy.features', type: 'chips', fr: 'Besoins', en: 'Needs',
+        options: [o('enrolment', 'Inscriptions en ligne', 'Online enrolment'), o('schedule', 'Planning des formations', 'Course schedule'),
+          o('attendance', 'Suivi des présences (accréditation)', 'Attendance for accreditation'), o('certificates', 'Certificats automatiques', 'Automatic certificates'),
+          o('portal', 'Espace étudiant', 'Student area'), o('elearning', 'Cours en ligne', 'E-learning'), o('payments', 'Paiements', 'Payments')],
+      },
+      {
+        key: 'academy.students', type: 'choice', fr: 'Étudiants par an', en: 'Students a year',
+        options: [o('<50', 'Moins de 50', 'Under 50'), o('50-200', '50–200', '50–200'), o('200-500', '200–500', '200–500'), o('500+', '500 et +', '500+')],
+      },
+      { key: 'academy.tools', type: 'text', fr: 'Comment est-ce géré aujourd’hui ?', en: 'How is it handled today?' },
+    ],
+  },
+  {
+    id: 'goals',
+    fr: 'Objectifs',
+    en: 'Goals',
+    fields: [
+      {
+        key: 'goals.six_months', type: 'chips', fr: 'Dans six mois', en: 'In six months',
+        options: [o('patients', 'Plus de patients', 'More patients'), o('premium', 'Une image plus premium', 'A more premium image'),
+          o('awareness', 'Plus de notoriété', 'Better known'), o('academy', 'Lancer l’académie', 'Launch the academy'),
+          o('time', 'Gagner du temps', 'Save time'), o('hiring', 'Recruter', 'Hire')],
+      },
+      { key: 'goals.notes', type: 'long', fr: 'En vos mots', en: 'In your words' },
+    ],
+  },
+  {
+    id: 'practical',
+    fr: 'Budget et calendrier',
+    en: 'Budget and timing',
+    fields: [
+      {
+        key: 'budget.project', type: 'choice', fr: 'Budget de lancement', en: 'Launch budget',
+        options: [o('<5k', 'Moins de 5 000 €', 'Under €5,000'), o('5-15k', '5 000 – 15 000 €', '€5,000–15,000'),
+          o('15-30k', '15 000 – 30 000 €', '€15,000–30,000'), o('30k+', '30 000 € et +', '€30,000+'), o('tbd', 'À discuter', 'To discuss')],
+      },
+      {
+        key: 'budget.monthly', type: 'choice', fr: 'Budget mensuel (contenu, suivi)', en: 'Monthly budget (content, care)',
+        options: [o('<1k', 'Moins de 1 000 €', 'Under €1,000'), o('1-2.5k', '1 000 – 2 500 €', '€1,000–2,500'),
+          o('2.5-5k', '2 500 – 5 000 €', '€2,500–5,000'), o('5k+', '5 000 € et +', '€5,000+'), o('tbd', 'À discuter', 'To discuss')],
+      },
+      {
+        key: 'start.when', type: 'choice', fr: 'Démarrage', en: 'Start',
+        options: [o('asap', 'Dès que possible', 'As soon as possible'), o('november', 'Novembre', 'November'),
+          o('december', 'Décembre', 'December'), o('2027', 'Début 2027', 'Early 2027')],
+      },
+      {
+        key: 'decision.who', type: 'chips', fr: 'Qui décide', en: 'Who decides',
+        options: [o('founder', 'Le docteur', 'The doctor'), o('partners', 'Les associés', 'The partners'), o('management', 'La direction', 'Management')],
+      },
+      {
+        key: 'reporting.rhythm', type: 'choice', fr: 'Suivi des résultats', en: 'Reporting',
+        options: [o('monthly', 'Chaque mois', 'Monthly'), o('quarterly', 'Chaque trimestre', 'Quarterly'), o('none', 'Pas nécessaire', 'Not needed')],
+      },
+      {
+        key: 'reporting.format', type: 'chips', fr: 'Sous quelle forme', en: 'How',
+        options: [o('call', 'Un appel', 'A call'), o('report', 'Un rapport écrit', 'A written report'), o('dashboard', 'Un tableau de bord', 'A dashboard')],
+      },
+    ],
+  },
+  {
+    id: 'notes',
+    fr: 'Notes',
+    en: 'Notes',
+    fields: [
+      { key: 'notes', type: 'long', fr: 'Tout ce qu’il faut retenir', en: 'Anything else to remember' },
+    ],
+  },
+];
+
+/** The text of a label or an option in a language, French when missing. */
+export const t = (thing, lang) => (thing?.[lang] ?? thing?.fr ?? '');
+
+/** The keys a social row writes for one business. */
+export const socialKeys = (entityId) => ({
+  networks: `social.${entityId}.networks`,
+  state: `social.${entityId}.state`,
+  perWeek: `social.${entityId}.per_week`,
+});
+
+const filled = (value) => (Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null && value !== '');
+
+/** Whether a section has at least one answer. */
+export function sectionAnswered(section, answers = {}) {
+  return section.fields.some((field) => (field.type === 'social'
+    ? Object.keys(answers).some((key) => key.startsWith('social.') && filled(answers[key]))
+    : filled(answers[field.key])));
+}
+
+/** How many sections have an answer, out of how many. */
+export function progress(answers = {}) {
+  const done = SECTIONS.filter((section) => sectionAnswered(section, answers)).length;
+  return { done, total: SECTIONS.length };
+}
+
+/** An option's label for a stored id; an id no option has is shown as it is. */
+function optionLabel(field, id, lang) {
+  return t(field.options?.find((opt) => opt.id === id), lang) || id;
+}
+
+/**
+ * The answers as lines a person reads: one entry per answered field, grouped
+ * by section, in the questionnaire's order. Feeds the summary on screen and,
+ * later, the proposal.
+ */
+export function summarise(answers = {}, entities = [], lang = 'fr') {
+  const nameOf = (id) => entities.find((e) => e.id === id)?.name ?? id;
+  const out = [];
+  for (const section of SECTIONS) {
+    const lines = [];
+    for (const field of section.fields) {
+      if (field.type === 'social') {
+        for (const entity of entities) {
+          const keys = socialKeys(entity.id);
+          const nets = (answers[keys.networks] ?? []).map((id) => t(NETWORKS.find((n) => n.id === id), lang) || id);
+          const state = answers[keys.state] ? t(SOCIAL.state.find((s) => s.id === answers[keys.state]), lang) : '';
+          const per = answers[keys.perWeek] ? `${t(SOCIAL.perWeek.find((p) => p.id === answers[keys.perWeek]), lang)} ${lang === 'en' ? 'a week' : 'par semaine'}` : '';
+          const value = [nets.join(', '), state, per].filter(Boolean).join(' · ');
+          if (value) lines.push({ label: entity.name, value });
+        }
+        continue;
+      }
+      const value = answers[field.key];
+      if (!filled(value)) continue;
+      let text;
+      if (field.type === 'entities') text = value.map(nameOf).join(', ');
+      else if (field.type === 'chips') text = value.map((id) => optionLabel(field, id, lang)).join(', ');
+      else if (field.type === 'choice') text = optionLabel(field, value, lang);
+      else text = String(value);
+      lines.push({ label: t(field, lang), value: text });
+    }
+    if (lines.length) out.push({ id: section.id, title: t(section, lang), lines });
+  }
+  return out;
+}

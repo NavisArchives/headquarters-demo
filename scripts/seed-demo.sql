@@ -2,7 +2,7 @@
 -- person, company, deal or amount. Applied to the throwaway database only:
 --   wrangler d1 execute hq --local --config wrangler.demo.jsonc --persist-to .wrangler/demo --file scripts/seed-demo.sql
 DELETE FROM lead_state; DELETE FROM leads; DELETE FROM datasets;
-DELETE FROM todos; DELETE FROM missions; DELETE FROM payments; DELETE FROM invoice_lines; DELETE FROM invoices; DELETE FROM clients; DELETE FROM settings;
+DELETE FROM prospects; DELETE FROM todos; DELETE FROM missions; DELETE FROM payments; DELETE FROM invoice_lines; DELETE FROM invoices; DELETE FROM clients; DELETE FROM settings;
 
 INSERT INTO datasets (key, business, title, subtitle, collected, method, scoring, tier_hot, tier_warm, row_count, imported_at) VALUES
  ('web-redesign-demo', 'Web design', 'Belgium — website redesign prospects', 'Established businesses with a dated site', '2026-09-01', 'Register and directory research', 'Fit for a rebuild', 75, 55, 6, '2026-09-01T09:00:00Z'),
@@ -75,3 +75,24 @@ INSERT INTO invoice_lines (invoice_id, description, quantity, unit_cents, amount
  (2, 'Raw files and usage rights, 12 months', 1, 240000, 240000, 0),
  (3, 'Twelve procedure pages, FR and NL', 1, 240000, 240000, 0), (3, 'Online booking', 1, 80000, 80000, 1);
 INSERT INTO payments (invoice_id, amount_cents, paid_on, label, method, created_at) VALUES (1, 240000, '2026-09-15', 'Bank transfer', 'transfer', '2026-09-15T10:00:00Z');
+
+-- The pipeline: fictional prospects at each stage, one with the onboarding
+-- half filled in, so the board, a prospect's page and the safe view all have
+-- something to show.
+INSERT INTO prospects (name, organisation, email, address, brand, stage, next_step, next_at, entities, notes, onboarding, onboarding_updated_at, created_at, updated_at) VALUES
+ ('Dr Hélène Marchal', 'Clinique des Tilleuls', 'helene@tilleuls.example', '12 Avenue des Tilleuls, 1180 Uccle', 'realis', 'meeting',
+  'Meeting at the clinic', date('now', '+1 day') || 'T18:30',
+  '[{"id":"dr-marchal","name":"Dr Hélène Marchal","kind":"Marque personnelle"},{"id":"clinique-des-tilleuls","name":"Clinique des Tilleuls","kind":"Clinique"},{"id":"atelier-nutrition","name":"Atelier Nutrition","kind":"Nutrithérapie"},{"id":"academie-tilleuls","name":"Académie des Tilleuls","kind":"Formation"}]',
+  'Internal: anchor the website at 7k; she decides alone.',
+  '{"activities":["clinique-des-tilleuls","academie-tilleuls"],"web.state":"refresh","web.languages":["fr","nl"],"social.clinique-des-tilleuls.networks":["instagram","facebook"],"social.clinique-des-tilleuls.state":"low","team.size":"11-25"}',
+  '2026-09-20T10:00:00Z', '2026-09-18T10:00:00Z', '2026-09-20T10:00:00Z'),
+ ('Maison Verhoeven', 'Hotel and restaurant', 'events@verhoeven.example', NULL, 'realis', 'proposal',
+  'Send the proposal', date('now', '+3 days'), '[]', '', '{}', NULL, '2026-09-19T09:00:00Z', '2026-09-19T09:00:00Z'),
+ ('Atelier Meridian', 'Architecture studio', 'hello@atelier-meridian.example', NULL, 'realis', 'lead',
+  'Follow up with the mock-up', date('now', '+2 days'), '[]', '', '{}', NULL, '2026-09-19T09:30:00Z', '2026-09-19T09:30:00Z'),
+ ('Lumen Skincare', 'Skincare brand', 'creators@lumen.example', NULL, 'archive', 'contract',
+  'Contract back, signed', date('now', '+5 days'), '[]', '', '{}', NULL, '2026-09-05T10:00:00Z', '2026-09-05T10:00:00Z'),
+ ('Clinique Aurore', 'Aesthetic clinic', 'contact@aurore.example', NULL, 'realis', 'onboarding',
+  'Finish the questionnaire', date('now'), '[{"id":"clinique-aurore","name":"Clinique Aurore","kind":"Clinique"}]', '', '{}', NULL, '2026-09-20T14:20:00Z', '2026-09-20T14:20:00Z'),
+ ('Vermeer & Co', 'Notaries', 'office@vermeer.example', NULL, 'realis', 'won', '', NULL, '[]', '', '{}', NULL, '2026-08-01T10:00:00Z', '2026-09-01T10:00:00Z'),
+ ('Brasserie Nova', 'Restaurant', NULL, NULL, 'archive', 'lost', '', NULL, '[]', '', '{}', NULL, '2026-09-08T10:00:00Z', '2026-09-08T10:30:00Z');

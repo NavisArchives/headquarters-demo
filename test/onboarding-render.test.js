@@ -1,0 +1,181 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { installDom, html } from './dom-shim.js';
+
+installDom();
+
+/** A fetch stub keyed on a url substring; records every request. */
+function stubFetch(routes) {
+  const sent = [];
+  globalThis.fetch = async (url, init = {}) => {
+    sent.push({ url: String(url), method: init.method ?? 'GET', body: init.body ?? null });
+    const key = Object.keys(routes).find((k) => String(url).includes(k));
+    const value = key === undefined ? new Error(`no stub for ${url}`) : routes[key];
+    if (value instanceof Error) throw value;
+    return { ok: true, status: 200, text: async () => JSON.stringify(value) };
+  };
+  return sent;
+}
+
+function memoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+  };
+}
+
+const { SECTIONS, progress, summarise, sectionAnswered, socialKeys } = await import('../src/public/assets/onboarding-form.js');
+const { renderOnboarding } = await import('../src/public/assets/screens/onboarding.js');
+const { renderPipeline, whenLabel } = await import('../src/public/assets/screens/pipeline.js');
+const safe = await import('../src/public/assets/safe-view.js');
+
+const ENTITIES = [
+  { id: 'dr-marchal', name: 'Dr Marchal', kind: 'Personal brand' },
+  { id: 'clinique', name: 'Clinique des Tilleuls', kind: 'Clinic' },
+];
+const FORM = {
+  onboarding: {
+    id: 7, name: 'Dr Hélène Marchal', organisation: 'Clinique des Tilleuls', brand: 'realis',
+    entities: ENTITIES, answers: { 'web.state': 'refresh', activities: ['clinique'] }, updated_at: null,
+  },
+};
+
+beforeEach(() => {
+  installDom();
+  globalThis.localStorage = memoryStorage();
+});
+
+describe('the questionnaire', () => {
+  it('asks the sections Nirmata listed, in French first', () => {
+    expect(SECTIONS.map((s) => s.id)).toEqual([
+      'activities', 'web', 'video', 'photo', 'social', 'team', 'compliance', 'portal', 'academy', 'goals', 'practical', 'notes',
+    ]);
+    for (const section of SECTIONS) {
+      expect(section.fr).toBeTruthy();
+      expect(section.en).toBeTruthy();
+      for (const field of section.fields) {
+        expect(field.key).toMatch(/^[a-z0-9_.-]+$/);
+        for (const option of field.options ?? []) expect(option.fr && option.en && option.id).toBeTruthy();
+      }
+    }
+    const keys = SECTIONS.flatMap((s) => s.fields.map((f) => f.key));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('counts a section as answered once any of its fields is, social media per business included', () => {
+    expect(progress({})).toEqual({ done: 0, total: SECTIONS.length });
+    const answers = { 'web.state': 'new', [socialKeys('clinique').networks]: ['instagram'] };
+    expect(progress(answers).done).toBe(2);
+    expect(sectionAnswered(SECTIONS.find((s) => s.id === 'social'), answers)).toBe(true);
+  });
+
+  it('reads the answers back as sentences, in either language', () => {
+    const answers = {
+      activities: ['clinique'], 'web.state': 'refresh', 'web.languages': ['fr', 'nl'],
+      [socialKeys('clinique').networks]: ['instagram', 'linkedin'], [socialKeys('clinique').perWeek]: '2-3',
+      notes: 'Wants it before the congress',
+    };
+    const fr = summarise(answers, ENTITIES, 'fr');
+    expect(fr.find((g) => g.id === 'activities').lines[0]).toEqual({ label: 'Activités concernées', value: 'Clinique des Tilleuls' });
+    expect(fr.find((g) => g.id === 'web').lines).toContainEqual({ label: 'Langues', value: 'Français, Néerlandais' });
+    expect(fr.find((g) => g.id === 'social').lines[0]).toEqual({ label: 'Clinique des Tilleuls', value: 'Instagram, LinkedIn · 2–3 par semaine' });
+    const en = summarise(answers, ENTITIES, 'en');
+    expect(en.find((g) => g.id === 'web').lines).toContainEqual({ label: 'The current site', value: 'Needs a refresh' });
+  });
+});
+
+describe('the onboarding screen', () => {
+  it('in safe view, reads only the questionnaire, shows the studio and a hold-to-leave, and no way into HQ', async () => {
+    const sent = stubFetch({ '/onboarding': FORM });
+    const root = await renderOnboarding({ navigate: () => {} }, 7, { safe: true });
+    const markup = html(root);
+    expect(sent.map((r) => r.url)).toEqual(['/api/prospects/7/onboarding']);
+    expect(markup).toContain('REALIS STUDIO');
+    expect(markup).toContain('Questionnaire de démarrage');
+    expect(markup).toContain('Dr Hélène Marchal · Clinique des Tilleuls');
+    expect(markup).toContain('class="hold ob-leave"');
+    expect(markup).not.toContain('Safe view');
+    expect(markup).not.toContain('← Prospect');
+    const pressed = root.querySelectorAll('.ob-opt').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);
+    expect(pressed).toEqual(['Clinique des Tilleuls · Clinic', 'À rafraîchir']);
+  });
+
+  it('inside HQ, has the Safe view button and the way back to the prospect', async () => {
+    stubFetch({ '/onboarding': FORM });
+    const markup = html(await renderOnboarding({ navigate: () => {} }, 7, { safe: false }));
+    expect(markup).toContain('Safe view');
+    expect(markup).toContain('← Prospect');
+    expect(markup).not.toContain('ob-leave');
+  });
+
+  it('draws social media rows only for the businesses ticked in the first section', async () => {
+    stubFetch({ '/onboarding': FORM });
+    const root = await renderOnboarding({ navigate: () => {} }, 7, { safe: true });
+    const names = root.querySelectorAll('.ob-social__name').map((n) => n.textContent);
+    expect(names).toEqual(['Clinique des Tilleuls']);
+  });
+
+  it('saves a tapped answer to the questionnaire’s own address', async () => {
+    const sent = stubFetch({ '/onboarding': FORM });
+    const root = await renderOnboarding({ navigate: () => {} }, 7, { safe: true });
+    const option = root.querySelectorAll('.ob-opt').find((b) => b.textContent === 'Chaque mois');
+    option.dispatch('click');
+    await new Promise((resolve) => { setTimeout(resolve, 400); });
+    const save = sent.find((r) => r.method === 'PATCH');
+    expect(save.url).toBe('/api/prospects/7/onboarding');
+    expect(JSON.parse(save.body)).toEqual({ answers: { 'web.news': 'monthly' } });
+  });
+});
+
+describe('safe view', () => {
+  it('is remembered on the device until it is left on purpose', () => {
+    expect(safe.safeViewId()).toBeNull();
+    safe.enterSafeView(7);
+    expect(safe.safeViewId()).toBe(7);
+    expect(document.documentElement.classList.contains('safe-view')).toBe(true);
+    expect(safe.safePath(7)).toBe('/onboarding/7');
+    safe.leaveSafeView();
+    expect(safe.safeViewId()).toBeNull();
+    expect(document.documentElement.classList.contains('safe-view')).toBe(false);
+  });
+
+  it('leaves only when held, never on a tap', async () => {
+    let left = 0;
+    const button = safe.holdButton({ label: 'Quitter', ms: 60, onDone: () => { left += 1; } });
+    button.dispatch('pointerdown', { preventDefault() {} });
+    button.dispatch('pointerup');
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    expect(left).toBe(0);
+    button.dispatch('pointerdown', { preventDefault() {} });
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    expect(left).toBe(1);
+  });
+});
+
+describe('the pipeline board', () => {
+  it('puts each prospect in its stage with its next step and when', async () => {
+    stubFetch({
+      '/api/prospects': {
+        prospects: [
+          { id: 1, name: 'Dr Hélène Marchal', organisation: 'Clinique des Tilleuls', stage: 'meeting', brand: 'realis',
+            next_step: 'Meeting at the clinic', next_at: '2099-01-01T18:30', entities: ENTITIES, onboarding_answers: 0 },
+          { id: 2, name: 'Atelier Nord', organisation: '', stage: 'won', brand: 'realis', entities: [], onboarding_answers: 3 },
+        ],
+      },
+    });
+    const markup = html(await renderPipeline({ navigate: () => {} }));
+    expect(markup).toContain('Pipeline');
+    expect(markup).toContain('Meeting at the clinic');
+    expect(markup).toContain('1 Jan 18:30');
+    expect(markup).toContain('2 businesses');
+    expect(markup).toContain('Atelier Nord');
+  });
+
+  it('reads a next step with a time as a day and an hour', () => {
+    expect(whenLabel('2026-10-16T18:30', '2026-10-15')).toEqual({ text: 'Tomorrow 18:30', cls: 'soon' });
+    expect(whenLabel('2026-10-16', '2026-10-16')).toEqual({ text: 'Today', cls: 'today' });
+    expect(whenLabel('2026-10-10T09:00', '2026-10-16')).toEqual({ text: '6d late', cls: 'late' });
+    expect(whenLabel(null)).toEqual({ text: '', cls: '' });
+  });
+});

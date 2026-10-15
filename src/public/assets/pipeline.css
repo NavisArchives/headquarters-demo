@@ -1,0 +1,91 @@
+/* Pipeline: the board and a prospect's page. HQ's own look. */
+
+.pl { display: grid; gap: var(--gap, 18px); }
+.pl-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; padding-top: 10px; }
+.pl-head h1 { margin: 0; font-size: clamp(34px, 4vw, 52px); font-weight: 400; letter-spacing: -.035em; line-height: 1.05; }
+.pl-sub { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; }
+.pl-empty { color: var(--muted); }
+
+/* ---- the board: five open stages, then won and lost ---- */
+.pl-cols { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.pl-col { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 12px; border-radius: 18px; background: var(--soft-2); border: 1px solid var(--line-soft); min-height: 160px; }
+.pl-col__head { display: flex; justify-content: space-between; align-items: baseline; margin: 0; font-family: var(--mono); font-size: var(--micro); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.pl-col__head b { color: var(--ink); font-weight: 500; }
+.pl-col__line { margin: -4px 0 4px; font-size: var(--micro); color: var(--muted); }
+.pl-card {
+  display: grid; gap: 4px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; min-width: 0;
+  padding: 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--line);
+}
+.pl-card:hover { border-color: var(--green); }
+.pl-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.pl-card__head b { font-weight: 600; font-size: 14px; letter-spacing: -.01em; line-height: 1.3; overflow-wrap: anywhere; }
+.pl-card__org { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-card__next { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 12.5px; color: var(--ink-2); min-width: 0; }
+.pl-card__next > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-card__facts { color: var(--muted); font-size: var(--micro); }
+.pl-card.is-lost { opacity: .7; }
+.pl-tag { flex: none; font-family: var(--mono); font-size: var(--micro); color: var(--amber); background: var(--amber-soft); border-radius: 999px; padding: 1px 7px; }
+.pl-closed { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pl-col.is-closed { min-height: 0; }
+.pl-closed__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+
+/* the date pill, as on Home's list (todos.css has the colours) */
+.pl .td-due { font-family: var(--mono); font-size: var(--micro); white-space: nowrap; min-height: 22px; padding: 0 8px; border-radius: 999px; display: inline-grid; place-items: center; background: var(--soft); color: var(--muted); }
+.pl .td-due.soon, .pl .td-due.today { background: var(--amber-soft); color: var(--amber); }
+.pl .td-due.late { background: var(--red-soft); color: var(--red); }
+
+/* ---- a prospect ---- */
+.pl-stepper { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; justify-self: start; max-width: 100%; }
+.pl-stepper button { font: inherit; font-size: 13px; color: var(--ink-2); background: none; border: 0; border-radius: 999px; padding: 0 14px; min-height: 34px; cursor: pointer; }
+.pl-stepper button:hover { color: var(--ink); }
+.pl-stepper button[aria-pressed="true"] { background: var(--green); color: var(--on-green); font-weight: 600; }
+.pl-stepper button.is-lost[aria-pressed="true"] { background: var(--red); }
+.pl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--gap, 18px); align-items: start; }
+.pl-stack { display: grid; gap: var(--gap, 18px); min-width: 0; }
+.pl-box .eyebrow { margin-bottom: 12px; }
+.pl-next { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.pl-next .text-input { min-width: 0; }
+.pl-when { margin: 10px 0 0; justify-self: start; }
+.pl-row { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 14px; }
+.pl-row:first-of-type { border-top: 0; }
+.pl-row__k { font-family: var(--mono); font-size: var(--micro); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding-top: 2px; }
+.pl-row__v { overflow-wrap: anywhere; color: var(--ink); }
+a.pl-row__v { color: var(--green); text-decoration: none; display: inline-flex; align-items: center; min-height: 40px; margin: -10px 0; }
+a.pl-row__v:hover { text-decoration: underline; }
+.pl-entities { display: grid; gap: 6px; }
+.pl-entity { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px; border-radius: 12px; background: var(--soft-2); }
+.pl-entity > div { display: grid; min-width: 0; }
+.pl-entity b { font-weight: 500; font-size: 14px; }
+.pl-entity small { color: var(--muted); font-size: 12.5px; }
+.pl-add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) auto; gap: 8px; margin-top: 10px; }
+.pl-add .text-input { min-width: 0; }
+.pl-meter { height: 8px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+.pl-meter i { display: block; height: 100%; background: var(--green); border-radius: 999px; }
+.pl-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.pl-sum { margin-top: 18px; border-top: 1px solid var(--line-soft); padding-top: 6px; }
+.pl-sum h3 { margin: 14px 0 6px; font-family: var(--mono); font-size: var(--micro); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+.pl-sum dl { display: grid; grid-template-columns: minmax(110px, 190px) minmax(0, 1fr); gap: 4px 14px; margin: 0; font-size: 13.5px; }
+.pl-sum dt { color: var(--muted); }
+.pl-sum dd { margin: 0; overflow-wrap: anywhere; }
+.pl-notes { width: 100%; min-height: 120px; margin-bottom: 10px; }
+.pl-danger { display: flex; justify-content: flex-end; }
+.pl-modal .pl-acts { margin-top: 20px; }
+
+@media (max-width: 1100px) {
+  .pl-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pl-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  .pl-cols, .pl-closed { grid-template-columns: minmax(0, 1fr); }
+  .pl-next, .pl-add { grid-template-columns: minmax(0, 1fr); }
+  .pl-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .pl-sum dl { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* quiet text buttons: remove a business, delete the prospect */
+.pl-text {
+  font: inherit; font-size: 13px; color: var(--muted); background: none; border: 0; cursor: pointer;
+  padding: 0 6px; min-height: 40px; flex: none;
+}
+.pl-text:hover { color: var(--ink); text-decoration: underline; }
+.pl-text.is-danger:hover { color: var(--red); }

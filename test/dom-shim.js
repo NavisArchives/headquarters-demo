@@ -73,6 +73,52 @@ class Element {
     for (const fn of this.listeners[type] ?? []) fn(event);
   }
 
+  /** `node.dataset.x = …` — kept as a data-x attribute, as a browser does. */
+  get dataset() {
+    const kebab = (key) => String(key).replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+    this._dataset ??= new Proxy({}, {
+      get: (_, key) => this.attributes[`data-${kebab(key)}`],
+      set: (_, key, value) => { this.attributes[`data-${kebab(key)}`] = String(value); return true; },
+    });
+    return this._dataset;
+  }
+
+  /** `node.classList` — add, remove, toggle, contains, over the class attribute. */
+  get classList() {
+    const list = () => this.className.split(/\s+/).filter(Boolean);
+    const write = (names) => { this.className = names.join(' '); };
+    return {
+      add: (...names) => write([...new Set([...list(), ...names])]),
+      remove: (...names) => write(list().filter((n) => !names.includes(n))),
+      contains: (name) => list().includes(name),
+      toggle: (name, force) => {
+        const want = force === undefined ? !list().includes(name) : Boolean(force);
+        write(want ? [...new Set([...list(), name])] : list().filter((n) => n !== name));
+        return want;
+      },
+    };
+  }
+
+  /** One compound selector, no combinators: tag, #id, .class, [attr], [attr="v"]. */
+  matches(selector) {
+    const parts = selector.match(/^[a-z0-9-]+|#[\w-]+|\.[\w-]+|\[[^\]]+\]/gi) ?? [];
+    if (parts.join('') !== selector) throw new Error(`dom-shim: unsupported selector ${selector}`);
+    const attrs = { ...this.attributes };
+    for (const prop of PROPERTY_ATTRS) if (this[prop] !== undefined) attrs[ATTR_NAME[prop] ?? prop] = String(this[prop]);
+    return parts.every((part) => {
+      if (part[0] === '#') return attrs.id === part.slice(1);
+      if (part[0] === '.') return this.classList.contains(part.slice(1));
+      if (part[0] === '[') {
+        const [, name, value] = /^\[([\w-]+)(?:="?([^"\]]*)"?)?\]$/.exec(part) ?? [];
+        return value === undefined ? name in attrs : attrs[name] === value;
+      }
+      return this.tagName === part;
+    });
+  }
+
+  querySelectorAll(selector) { return this.all().slice(1).filter((node) => node.matches(selector)); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+
   /** Every element in this subtree, this one first. */
   all() {
     const out = [this];
@@ -112,6 +158,8 @@ export function installDom() {
   const head = new Element('head');
   const document = {
     head,
+    documentElement: new Element('html'),
+    title: '',
     createElement: (tagName) => new Element(tagName),
     createTextNode: (text) => new TextNode(text),
     createDocumentFragment: () => new Fragment(),

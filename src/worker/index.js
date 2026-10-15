@@ -6,6 +6,7 @@ import { authenticate, handleLoginRoutes } from './auth.js';
 import { getStatus } from './status.js';
 import { handleMissions } from './api/missions.js';
 import { handleTodos } from './api/todos.js';
+import { handleProspects } from './api/prospects.js';
 import { handleLeads } from './api/leads.js';
 import { handleGmail } from './api/gmail.js';
 import { handleServices } from './api/services.js';
@@ -25,11 +26,11 @@ const keyCache = createKeyCache();
 // Every top-level route the single-page app answers to. Each one gets the
 // same shell (index.html) — the app's own router takes it from there.
 const INSTALL_PATHS = new Set(['/manifest.webmanifest', '/assets/icons/hq-192.png', '/assets/icons/hq-512.png', '/assets/icons/apple-touch-icon.png']);
-const SHELL_PATHS = new Set(['/', '/projects', '/missions', '/leads', '/finance', '/admin']);
+const SHELL_PATHS = new Set(['/', '/projects', '/missions', '/pipeline', '/leads', '/finance', '/admin']);
 // One shell route is not a fixed path: /finance/<id> is a printed invoice, and
 // the app's router reads the id out of the URL. Only digits — /finance/new is
 // not a route, and an id is never anything else.
-const SHELL_PREFIXES = [/^\/finance\/\d+$/];
+const SHELL_PREFIXES = [/^\/finance\/\d+$/, /^\/pipeline\/\d+$/, /^\/onboarding\/\d+$/];
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -147,6 +148,9 @@ export default {
 
     const todos = await handleTodos(request, env, url, { demo });
     if (todos) return todos;
+
+    const prospects = await handleProspects(request, env, url);
+    if (prospects) return prospects;
 
     const leads = await handleLeads(request, env, url);
     if (leads) return leads;
