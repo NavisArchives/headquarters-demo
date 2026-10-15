@@ -79,20 +79,22 @@ INSERT INTO payments (invoice_id, amount_cents, paid_on, label, method, created_
 -- The pipeline: fictional prospects at each stage, one with the onboarding
 -- half filled in, so the board, a prospect's page and the safe view all have
 -- something to show.
-INSERT INTO prospects (name, organisation, email, address, brand, stage, next_step, next_at, entities, notes, onboarding, onboarding_updated_at, created_at, updated_at) VALUES
- ('Dr Hélène Marchal', 'Clinique des Tilleuls', 'helene@tilleuls.example', '12 Avenue des Tilleuls, 1180 Uccle', 'realis', 'meeting',
+-- Fixed ids: the gates open /pipeline/1 and /onboarding/1, and a reseed must
+-- not move them (AUTOINCREMENT never reuses a deleted id).
+INSERT INTO prospects (id, name, organisation, email, address, brand, stage, next_step, next_at, entities, notes, onboarding, onboarding_updated_at, created_at, updated_at) VALUES
+ (1, 'Dr Hélène Marchal', 'Clinique des Tilleuls', 'helene@tilleuls.example', '12 Avenue des Tilleuls, 1180 Uccle', 'realis', 'meeting',
   'Meeting at the clinic', date('now', '+1 day') || 'T18:30',
   '[{"id":"dr-marchal","name":"Dr Hélène Marchal","kind":"Marque personnelle"},{"id":"clinique-des-tilleuls","name":"Clinique des Tilleuls","kind":"Clinique"},{"id":"atelier-nutrition","name":"Atelier Nutrition","kind":"Nutrithérapie"},{"id":"academie-tilleuls","name":"Académie des Tilleuls","kind":"Formation"}]',
   'Internal: anchor the website at 7k; she decides alone.',
   '{"activities":["clinique-des-tilleuls","academie-tilleuls"],"web.state":"refresh","web.languages":["fr","nl"],"social.clinique-des-tilleuls.networks":["instagram","facebook"],"social.clinique-des-tilleuls.state":"low","team.size":"11-25"}',
   '2026-09-20T10:00:00Z', '2026-09-18T10:00:00Z', '2026-09-20T10:00:00Z'),
- ('Maison Verhoeven', 'Hotel and restaurant', 'events@verhoeven.example', NULL, 'realis', 'proposal',
+ (2, 'Maison Verhoeven', 'Hotel and restaurant', 'events@verhoeven.example', NULL, 'realis', 'proposal',
   'Send the proposal', date('now', '+3 days'), '[]', '', '{}', NULL, '2026-09-19T09:00:00Z', '2026-09-19T09:00:00Z'),
- ('Atelier Meridian', 'Architecture studio', 'hello@atelier-meridian.example', NULL, 'realis', 'lead',
+ (3, 'Atelier Meridian', 'Architecture studio', 'hello@atelier-meridian.example', NULL, 'realis', 'lead',
   'Follow up with the mock-up', date('now', '+2 days'), '[]', '', '{}', NULL, '2026-09-19T09:30:00Z', '2026-09-19T09:30:00Z'),
- ('Lumen Skincare', 'Skincare brand', 'creators@lumen.example', NULL, 'archive', 'contract',
+ (4, 'Lumen Skincare', 'Skincare brand', 'creators@lumen.example', NULL, 'archive', 'contract',
   'Contract back, signed', date('now', '+5 days'), '[]', '', '{}', NULL, '2026-09-05T10:00:00Z', '2026-09-05T10:00:00Z'),
- ('Clinique Aurore', 'Aesthetic clinic', 'contact@aurore.example', NULL, 'realis', 'onboarding',
+ (5, 'Clinique Aurore', 'Aesthetic clinic', 'contact@aurore.example', NULL, 'realis', 'onboarding',
   'Finish the questionnaire', date('now'), '[{"id":"clinique-aurore","name":"Clinique Aurore","kind":"Clinique"}]', '', '{}', NULL, '2026-09-20T14:20:00Z', '2026-09-20T14:20:00Z'),
- ('Vermeer & Co', 'Notaries', 'office@vermeer.example', NULL, 'realis', 'won', '', NULL, '[]', '', '{}', NULL, '2026-08-01T10:00:00Z', '2026-09-01T10:00:00Z'),
- ('Brasserie Nova', 'Restaurant', NULL, NULL, 'archive', 'lost', '', NULL, '[]', '', '{}', NULL, '2026-09-08T10:00:00Z', '2026-09-08T10:30:00Z');
+ (6, 'Vermeer & Co', 'Notaries', 'office@vermeer.example', NULL, 'realis', 'won', '', NULL, '[]', '', '{}', NULL, '2026-08-01T10:00:00Z', '2026-09-01T10:00:00Z'),
+ (7, 'Brasserie Nova', 'Restaurant', NULL, NULL, 'archive', 'lost', '', NULL, '[]', '', '{}', NULL, '2026-09-08T10:00:00Z', '2026-09-08T10:30:00Z');

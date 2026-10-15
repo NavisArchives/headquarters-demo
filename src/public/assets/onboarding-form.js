@@ -10,6 +10,9 @@
 //   text      one line;  long  a few lines
 //   social    per business: networks to run, where it stands, posts a week
 //
+// A field's label is the question as it is asked; `short` is how the summary
+// names it.
+//
 // Keys never change once used: answers are filed under them.
 
 export const LANGS = ['fr', 'en'];
@@ -30,10 +33,9 @@ export const SECTIONS = [
     id: 'activities',
     fr: 'Vos activités',
     en: 'Your businesses',
-    intro: { fr: 'Lesquelles sont concernées par le projet ?', en: 'Which ones does the project cover?' },
     fields: [
-      { key: 'activities', type: 'entities', fr: 'Activités concernées', en: 'Businesses concerned' },
-      { key: 'activities.priority', type: 'text', fr: 'Par laquelle commencer ?', en: 'Which one first?' },
+      { key: 'activities', type: 'entities', fr: 'Quelles activités le projet concerne-t-il ?', en: 'Which of your businesses does the project cover?', short: { fr: 'Activités concernées', en: 'Businesses concerned' } },
+      { key: 'activities.priority', type: 'text', fr: 'Par laquelle commencer ?', en: 'Which one first?', short: { fr: 'Par laquelle commencer ?', en: 'Which one first?' } },
     ],
   },
   {
@@ -42,25 +44,25 @@ export const SECTIONS = [
     en: 'Website',
     fields: [
       {
-        key: 'web.state', type: 'choice', fr: 'Le site actuel', en: 'The current site',
+        key: 'web.state', type: 'choice', fr: 'Où en est votre site actuel ?', en: 'Where does your current site stand?', short: { fr: 'Le site actuel', en: 'The current site' },
         options: [o('ok', 'Il me convient', 'It works for me'), o('refresh', 'À rafraîchir', 'Needs a refresh'),
           o('new', 'À refaire entièrement', 'Start again'), o('none', 'Pas encore de site', 'No site yet')],
       },
       {
-        key: 'web.languages', type: 'chips', fr: 'Langues', en: 'Languages',
+        key: 'web.languages', type: 'chips', fr: 'En quelles langues ?', en: 'In which languages?', short: { fr: 'Langues', en: 'Languages' },
         options: [o('fr', 'Français', 'French'), o('nl', 'Néerlandais', 'Dutch'), o('en', 'Anglais', 'English'), o('de', 'Allemand', 'German')],
       },
       {
-        key: 'web.news', type: 'choice', fr: 'Articles et actualités', en: 'Articles and news',
+        key: 'web.news', type: 'choice', fr: 'Publier des articles ou des actualités ?', en: 'Publish articles or news?', short: { fr: 'Articles et actualités', en: 'Articles and news' },
         options: [o('no', 'Non', 'No'), o('sometimes', 'De temps en temps', 'Now and then'), o('monthly', 'Chaque mois', 'Monthly'), o('weekly', 'Chaque semaine', 'Weekly')],
       },
       {
-        key: 'web.features', type: 'chips', fr: 'À prévoir sur le site', en: 'On the site',
+        key: 'web.features', type: 'chips', fr: 'Que doit-on trouver sur le site ?', en: 'What should the site include?', short: { fr: 'À prévoir sur le site', en: 'On the site' },
         options: [o('booking', 'Prise de rendez-vous', 'Online booking'), o('procedures', 'Pages par intervention', 'A page per procedure'),
           o('team', 'Présentation de l’équipe', 'The team'), o('prices', 'Informations tarifaires', 'Fees information'),
           o('faq', 'Questions fréquentes', 'FAQ'), o('contact', 'Formulaire de contact', 'Contact form')],
       },
-      { key: 'web.notes', type: 'text', fr: 'Sites que vous aimez, remarques', en: 'Sites you like, remarks' },
+      { key: 'web.notes', type: 'text', fr: 'Des sites que vous aimez, des remarques ?', en: 'Sites you like, any remarks?', short: { fr: 'Sites que vous aimez, remarques', en: 'Sites you like, remarks' } },
     ],
   },
   {
@@ -69,13 +71,13 @@ export const SECTIONS = [
     en: 'Video',
     fields: [
       {
-        key: 'video.kinds', type: 'chips', fr: 'Formats souhaités', en: 'Formats',
+        key: 'video.kinds', type: 'chips', fr: 'Quels formats vidéo vous intéressent ?', en: 'Which video formats interest you?', short: { fr: 'Formats souhaités', en: 'Formats' },
         options: [o('reels', 'Reels / formats courts', 'Reels / short form'), o('interviews', 'Interviews', 'Interviews'),
           o('explainers', 'Explications d’interventions', 'Procedure explainers'), o('clinic', 'Présentation de la clinique', 'Clinic film'),
           o('events', 'Conférences et événements', 'Talks and events'), o('courses', 'Vidéos de formation', 'Course videos')],
       },
       {
-        key: 'video.per_month', type: 'choice', fr: 'Vidéos par mois', en: 'Videos a month',
+        key: 'video.per_month', type: 'choice', fr: 'Combien de vidéos par mois ?', en: 'How many videos a month?', short: { fr: 'Vidéos par mois', en: 'Videos a month' },
         options: [o('0', 'Aucune', 'None'), o('1-2', '1–2', '1–2'), o('3-4', '3–4', '3–4'), o('5-8', '5–8', '5–8'), o('8+', '8 et +', '8+')],
       },
     ],
@@ -86,13 +88,13 @@ export const SECTIONS = [
     en: 'Photo',
     fields: [
       {
-        key: 'photo.kinds', type: 'chips', fr: 'Sujets', en: 'Subjects',
+        key: 'photo.kinds', type: 'chips', fr: 'Que faut-il photographier ?', en: 'What should be photographed?', short: { fr: 'Sujets', en: 'Subjects' },
         options: [o('portraits', 'Portraits', 'Portraits'), o('clinic', 'Clinique et espaces', 'Clinic and rooms'),
           o('team', 'Équipe au travail', 'Team at work'), o('details', 'Détails et matériel', 'Details and equipment'),
           o('events', 'Événements et formations', 'Events and courses')],
       },
       {
-        key: 'photo.days', type: 'choice', fr: 'Journées de prise de vue par an', en: 'Shoot days a year',
+        key: 'photo.days', type: 'choice', fr: 'Combien de journées de prise de vue par an ?', en: 'How many shoot days a year?', short: { fr: 'Journées de prise de vue par an', en: 'Shoot days a year' },
         options: [o('1', '1', '1'), o('2', '2', '2'), o('3-4', '3–4', '3–4'), o('monthly', 'Chaque mois', 'Monthly'), o('tbd', 'À définir', 'To decide')],
       },
     ],
@@ -101,9 +103,9 @@ export const SECTIONS = [
     id: 'social',
     fr: 'Réseaux sociaux',
     en: 'Social media',
-    intro: { fr: 'Pour chaque activité : quels réseaux, où en est-on, combien de publications par semaine.', en: 'For each business: which networks, where it stands, how many posts a week.' },
+    intro: { fr: 'Pour chaque activité : les réseaux à gérer, où ils en sont, et combien de publications par semaine.', en: 'For each business: the networks to run, where they stand, and how many posts a week.' },
     fields: [
-      { key: 'social', type: 'social', fr: 'Par activité', en: 'Per business' },
+      { key: 'social', type: 'social', fr: '', en: '' },
     ],
   },
   {
@@ -112,15 +114,15 @@ export const SECTIONS = [
     en: 'Team',
     fields: [
       {
-        key: 'team.size', type: 'choice', fr: 'Nombre de collaborateurs', en: 'People on the team',
+        key: 'team.size', type: 'choice', fr: 'Combien de personnes dans l’équipe ?', en: 'How many people on the team?', short: { fr: 'Nombre de collaborateurs', en: 'People on the team' },
         options: [o('1-5', '1–5', '1–5'), o('6-10', '6–10', '6–10'), o('11-25', '11–25', '11–25'), o('26-50', '26–50', '26–50'), o('50+', '50 et +', '50+')],
       },
       {
-        key: 'team.on_camera', type: 'chips', fr: 'Qui peut apparaître à l’image', en: 'Who can appear on camera',
+        key: 'team.on_camera', type: 'chips', fr: 'Qui peut apparaître à l’image ?', en: 'Who can appear on camera?', short: { fr: 'Qui peut apparaître à l’image', en: 'Who can appear on camera' },
         options: [o('founder', 'Le docteur', 'The doctor'), o('doctors', 'Les médecins', 'The doctors'), o('team', 'L’équipe', 'The team'),
           o('nobody', 'Personne', 'Nobody')],
       },
-      { key: 'team.contact', type: 'text', fr: 'Personne de contact au quotidien', en: 'Day-to-day contact' },
+      { key: 'team.contact', type: 'text', fr: 'Qui sera notre contact au quotidien ?', en: 'Who will be our day-to-day contact?', short: { fr: 'Personne de contact au quotidien', en: 'Day-to-day contact' } },
     ],
   },
   {
@@ -129,15 +131,15 @@ export const SECTIONS = [
     en: 'Medical sign-off',
     fields: [
       {
-        key: 'compliance.approver', type: 'chips', fr: 'Qui valide les textes médicaux', en: 'Who approves medical wording',
+        key: 'compliance.approver', type: 'chips', fr: 'Qui valide les textes médicaux ?', en: 'Who approves medical wording?', short: { fr: 'Qui valide les textes médicaux', en: 'Who approves medical wording' },
         options: [o('founder', 'Le docteur', 'The doctor'), o('doctor', 'Un autre médecin', 'Another doctor'),
           o('legal', 'Un juriste', 'A lawyer'), o('tbd', 'À définir', 'To decide')],
       },
       {
-        key: 'compliance.delay', type: 'choice', fr: 'Délai de validation', en: 'Time to approve',
+        key: 'compliance.delay', type: 'choice', fr: 'En combien de temps ?', en: 'How quickly?', short: { fr: 'Délai de validation', en: 'Time to approve' },
         options: [o('24h', '24 h', '24 h'), o('48h', '48 h', '48 h'), o('week', 'Une semaine', 'A week')],
       },
-      { key: 'compliance.notes', type: 'text', fr: 'Règles à respecter', en: 'Rules to follow' },
+      { key: 'compliance.notes', type: 'text', fr: 'Des règles particulières à respecter ?', en: 'Any particular rules to follow?', short: { fr: 'Règles à respecter', en: 'Rules to follow' } },
     ],
   },
   {
@@ -146,31 +148,30 @@ export const SECTIONS = [
     en: 'Client portal',
     fields: [
       {
-        key: 'portal.features', type: 'chips', fr: 'Fonctions utiles', en: 'Useful features',
+        key: 'portal.features', type: 'chips', fr: 'Qu’est-ce qui faciliterait la vie de vos patients ?', en: 'What would make your patients’ lives easier?', short: { fr: 'Fonctions utiles', en: 'Useful features' },
         options: [o('booking', 'Rendez-vous en ligne', 'Online booking'), o('documents', 'Partage de documents', 'Document sharing'),
           o('forms', 'Formulaires avant consultation', 'Pre-visit forms'), o('aftercare', 'Consignes après intervention', 'Aftercare instructions'),
           o('reminders', 'Rappels automatiques', 'Automatic reminders'), o('payments', 'Paiement en ligne', 'Online payment')],
       },
-      { key: 'portal.tools', type: 'text', fr: 'Logiciels utilisés aujourd’hui', en: 'Software used today' },
+      { key: 'portal.tools', type: 'text', fr: 'Quels logiciels utilisez-vous aujourd’hui ?', en: 'Which software do you use today?', short: { fr: 'Logiciels utilisés aujourd’hui', en: 'Software used today' } },
     ],
   },
   {
     id: 'academy',
     fr: 'Académie',
     en: 'Academy',
-    intro: { fr: 'Un outil pour l’école : inscriptions, planning, présences, certificats.', en: 'Software for the school: enrolments, schedule, attendance, certificates.' },
     fields: [
       {
-        key: 'academy.features', type: 'chips', fr: 'Besoins', en: 'Needs',
+        key: 'academy.features', type: 'chips', fr: 'De quoi l’académie a-t-elle besoin ?', en: 'What does the academy need?', short: { fr: 'Besoins', en: 'Needs' },
         options: [o('enrolment', 'Inscriptions en ligne', 'Online enrolment'), o('schedule', 'Planning des formations', 'Course schedule'),
           o('attendance', 'Suivi des présences (accréditation)', 'Attendance for accreditation'), o('certificates', 'Certificats automatiques', 'Automatic certificates'),
           o('portal', 'Espace étudiant', 'Student area'), o('elearning', 'Cours en ligne', 'E-learning'), o('payments', 'Paiements', 'Payments')],
       },
       {
-        key: 'academy.students', type: 'choice', fr: 'Étudiants par an', en: 'Students a year',
+        key: 'academy.students', type: 'choice', fr: 'Combien d’étudiants par an ?', en: 'How many students a year?', short: { fr: 'Étudiants par an', en: 'Students a year' },
         options: [o('<50', 'Moins de 50', 'Under 50'), o('50-200', '50–200', '50–200'), o('200-500', '200–500', '200–500'), o('500+', '500 et +', '500+')],
       },
-      { key: 'academy.tools', type: 'text', fr: 'Comment est-ce géré aujourd’hui ?', en: 'How is it handled today?' },
+      { key: 'academy.tools', type: 'text', fr: 'Comment est-ce géré aujourd’hui ?', en: 'How is it handled today?', short: { fr: 'Comment est-ce géré aujourd’hui ?', en: 'How is it handled today?' } },
     ],
   },
   {
@@ -179,12 +180,12 @@ export const SECTIONS = [
     en: 'Goals',
     fields: [
       {
-        key: 'goals.six_months', type: 'chips', fr: 'Dans six mois', en: 'In six months',
+        key: 'goals.six_months', type: 'chips', fr: 'Dans six mois, qu’est-ce qui aura changé ?', en: 'In six months, what will have changed?', short: { fr: 'Dans six mois', en: 'In six months' },
         options: [o('patients', 'Plus de patients', 'More patients'), o('premium', 'Une image plus premium', 'A more premium image'),
           o('awareness', 'Plus de notoriété', 'Better known'), o('academy', 'Lancer l’académie', 'Launch the academy'),
           o('time', 'Gagner du temps', 'Save time'), o('hiring', 'Recruter', 'Hire')],
       },
-      { key: 'goals.notes', type: 'long', fr: 'En vos mots', en: 'In your words' },
+      { key: 'goals.notes', type: 'long', fr: 'En vos propres mots', en: 'In your own words', short: { fr: 'En vos mots', en: 'In your words' } },
     ],
   },
   {
@@ -193,30 +194,30 @@ export const SECTIONS = [
     en: 'Budget and timing',
     fields: [
       {
-        key: 'budget.project', type: 'choice', fr: 'Budget de lancement', en: 'Launch budget',
+        key: 'budget.project', type: 'choice', fr: 'Quel budget pour le lancement ?', en: 'What budget for the launch?', short: { fr: 'Budget de lancement', en: 'Launch budget' },
         options: [o('<5k', 'Moins de 5 000 €', 'Under €5,000'), o('5-15k', '5 000 – 15 000 €', '€5,000–15,000'),
           o('15-30k', '15 000 – 30 000 €', '€15,000–30,000'), o('30k+', '30 000 € et +', '€30,000+'), o('tbd', 'À discuter', 'To discuss')],
       },
       {
-        key: 'budget.monthly', type: 'choice', fr: 'Budget mensuel (contenu, suivi)', en: 'Monthly budget (content, care)',
+        key: 'budget.monthly', type: 'choice', fr: 'Et chaque mois, pour le contenu et le suivi ?', en: 'And each month, for content and care?', short: { fr: 'Budget mensuel (contenu, suivi)', en: 'Monthly budget (content, care)' },
         options: [o('<1k', 'Moins de 1 000 €', 'Under €1,000'), o('1-2.5k', '1 000 – 2 500 €', '€1,000–2,500'),
           o('2.5-5k', '2 500 – 5 000 €', '€2,500–5,000'), o('5k+', '5 000 € et +', '€5,000+'), o('tbd', 'À discuter', 'To discuss')],
       },
       {
-        key: 'start.when', type: 'choice', fr: 'Démarrage', en: 'Start',
+        key: 'start.when', type: 'choice', fr: 'Quand souhaitez-vous démarrer ?', en: 'When would you like to start?', short: { fr: 'Démarrage', en: 'Start' },
         options: [o('asap', 'Dès que possible', 'As soon as possible'), o('november', 'Novembre', 'November'),
           o('december', 'Décembre', 'December'), o('2027', 'Début 2027', 'Early 2027')],
       },
       {
-        key: 'decision.who', type: 'chips', fr: 'Qui décide', en: 'Who decides',
+        key: 'decision.who', type: 'chips', fr: 'Qui prend la décision ?', en: 'Who makes the decision?', short: { fr: 'Qui décide', en: 'Who decides' },
         options: [o('founder', 'Le docteur', 'The doctor'), o('partners', 'Les associés', 'The partners'), o('management', 'La direction', 'Management')],
       },
       {
-        key: 'reporting.rhythm', type: 'choice', fr: 'Suivi des résultats', en: 'Reporting',
+        key: 'reporting.rhythm', type: 'choice', fr: 'À quel rythme suivre les résultats ?', en: 'How often should we report results?', short: { fr: 'Suivi des résultats', en: 'Reporting' },
         options: [o('monthly', 'Chaque mois', 'Monthly'), o('quarterly', 'Chaque trimestre', 'Quarterly'), o('none', 'Pas nécessaire', 'Not needed')],
       },
       {
-        key: 'reporting.format', type: 'chips', fr: 'Sous quelle forme', en: 'How',
+        key: 'reporting.format', type: 'chips', fr: 'Sous quelle forme ?', en: 'In what form?', short: { fr: 'Sous quelle forme', en: 'How' },
         options: [o('call', 'Un appel', 'A call'), o('report', 'Un rapport écrit', 'A written report'), o('dashboard', 'Un tableau de bord', 'A dashboard')],
       },
     ],
@@ -226,7 +227,7 @@ export const SECTIONS = [
     fr: 'Notes',
     en: 'Notes',
     fields: [
-      { key: 'notes', type: 'long', fr: 'Tout ce qu’il faut retenir', en: 'Anything else to remember' },
+      { key: 'notes', type: 'long', fr: 'Tout ce qu’il faut retenir', en: 'Anything else to remember', short: { fr: 'Tout ce qu’il faut retenir', en: 'Anything else to remember' } },
     ],
   },
 ];
@@ -290,7 +291,7 @@ export function summarise(answers = {}, entities = [], lang = 'fr') {
       else if (field.type === 'chips') text = value.map((id) => optionLabel(field, id, lang)).join(', ');
       else if (field.type === 'choice') text = optionLabel(field, value, lang);
       else text = String(value);
-      lines.push({ label: t(field, lang), value: text });
+      lines.push({ label: t(field.short ?? field, lang), value: text });
     }
     if (lines.length) out.push({ id: section.id, title: t(section, lang), lines });
   }

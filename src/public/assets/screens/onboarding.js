@@ -44,6 +44,9 @@ const UI = {
   hold: { fr: 'maintenir 2 secondes', en: 'hold for 2 seconds' },
   noEntities: { fr: 'Aucune activité renseignée.', en: 'No business listed.' },
   done: { fr: 'sections remplies', en: 'sections answered' },
+  networks: { fr: 'Réseaux à gérer', en: 'Networks to run' },
+  today: { fr: 'Aujourd’hui', en: 'Today' },
+  perWeek: { fr: 'Publications par semaine', en: 'Posts a week' },
 };
 
 /* ------------------------------------------------------------ saving --- */
@@ -72,7 +75,7 @@ function saver(id, onState) {
       // Keep what failed; the next change (or leaving the page) sends it again.
       pending = { ...batch, ...pending };
       onState('unsaved');
-      toast(error?.message || 'Not saved — check the connection');
+      toast(error?.message || 'Pas enregistré. Vérifiez la connexion. / Not saved. Check the connection.');
     }).finally(() => { inFlight = null; });
     await inFlight;
   }
@@ -153,7 +156,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
 
   const root = el('div', `ob${safe ? ' is-safe' : ''}`);
   root.dataset.prospect = String(id);
-  if (safe && typeof document !== 'undefined') document.title = `${brandName(form.brand)} — ${t(UI.title, 'fr')}`;
+  if (safe && typeof document !== 'undefined') document.title = `${brandName(form.brand)} · ${t(UI.title, 'fr')}`;
 
   let saveState = 'saved';
   const saveDot = el('span', 'ob-save is-saved');
@@ -257,26 +260,28 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
     if (!chosen.length) { host.appendChild(el('p', 'ob-muted', t(UI.noEntities, lang))); return; }
     for (const entity of chosen) {
       const keys = socialKeys(entity.id);
+      // One business: three short questions, each with its label beside it.
       const row = el('div', 'ob-social');
       row.appendChild(el('b', 'ob-social__name', entity.name));
-      row.appendChild(optionButtons({
+      const line = (label, control) => {
+        const r = el('div', 'ob-social__line');
+        r.appendChild(el('span', 'ob-social__label', label));
+        r.appendChild(control);
+        row.appendChild(r);
+      };
+      line(t(UI.networks, lang), optionButtons({
         options: SOCIAL.networks, selected: answers[keys.networks], multi: true, lang, small: true,
         onChange: (v) => set(keys.networks, v),
       }));
-      const pair = el('div', 'ob-social__pair');
-      pair.appendChild(optionButtons({ options: SOCIAL.state, selected: answers[keys.state], lang, small: true, onChange: (v) => set(keys.state, v) }));
-      const per = el('div', 'ob-social__per');
-      per.appendChild(el('span', null, lang === 'en' ? 'Posts a week' : 'Publications / semaine'));
-      per.appendChild(optionButtons({ options: SOCIAL.perWeek, selected: answers[keys.perWeek], lang, small: true, onChange: (v) => set(keys.perWeek, v) }));
-      pair.appendChild(per);
-      row.appendChild(pair);
+      line(t(UI.today, lang), optionButtons({ options: SOCIAL.state, selected: answers[keys.state], lang, small: true, onChange: (v) => set(keys.state, v) }));
+      line(t(UI.perWeek, lang), optionButtons({ options: SOCIAL.perWeek, selected: answers[keys.perWeek], lang, small: true, onChange: (v) => set(keys.perWeek, v) }));
       host.appendChild(row);
     }
   }
 
   function fieldNode(field, socialHosts) {
     const wrap = el('div', 'ob-field');
-    wrap.appendChild(el('p', 'ob-label', t(field, lang)));
+    if (t(field, lang)) wrap.appendChild(el('p', 'ob-label', t(field, lang)));
     if (field.type === 'choice' || field.type === 'chips') {
       wrap.appendChild(optionButtons({
         options: field.options, selected: answers[field.key], multi: field.type === 'chips', lang,
@@ -325,8 +330,8 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
 
       const node = el('section', 'ob-sec');
       node.id = `ob-${section.id}`;
+      // The number lives in the list of steps; the heading is just the subject.
       const head = el('div', 'ob-sec__head');
-      head.appendChild(el('span', 'ob-num', String(index + 1).padStart(2, '0')));
       head.appendChild(el('h2', null, t(section, lang)));
       node.appendChild(head);
       if (section.intro) node.appendChild(el('p', 'ob-intro', t(section.intro, lang)));
@@ -345,7 +350,6 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
     const sum = el('section', 'ob-sec ob-sec--summary');
     sum.id = 'ob-summary';
     const head = el('div', 'ob-sec__head');
-    head.appendChild(el('span', 'ob-num', '—'));
     head.appendChild(el('h2', null, t(UI.summary, lang)));
     sum.appendChild(head);
     sum.appendChild(summaryHost);
