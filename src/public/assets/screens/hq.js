@@ -148,7 +148,8 @@ function counts(home, todo, navigate) {
 
 /* ---------- the site card: one business at a time, a real screenshot ---------- */
 function siteCard(store, navigate) {
-  const businesses = store.merged.filter((p) => p.kind === 'business');
+  // Only a business with a live site has something to show here.
+  const businesses = store.merged.filter((p) => p.kind === 'business' && p.links?.live?.url);
   const c = el('section', 'card tight sitecard');
   let current = businesses[0];
   try {
@@ -169,7 +170,11 @@ function siteCard(store, navigate) {
   frame.appendChild(bar);
   const shot = el('div', 'frame__shot');
   frame.appendChild(shot);
-  c.appendChild(frame);
+  // A small monitor: the screen at the screenshot's own 16:10, on a stand.
+  const monitor = el('div', 'monitor');
+  monitor.appendChild(frame);
+  monitor.appendChild(el('i', 'monitor__stand'));
+  c.appendChild(monitor);
 
   const row = el('div', 'site-row');
   const text = el('div');
@@ -245,7 +250,8 @@ function siteCard(store, navigate) {
 /* ---------- clients: one row each, with the ways to reach them ---------- */
 function clientsCard(store, navigate) {
   ensureProjectStyles();
-  const clients = store.merged.filter((p) => p.kind !== 'business');
+  // Clients only: potential clients live on Projects and Pipeline, not here.
+  const clients = store.merged.filter((p) => p.kind === 'client');
   const c = card('Clients', { right: `${clients.length}` });
   const scroll = el('div', 'scroll');
   const list = el('div', 'cl-list');
