@@ -118,18 +118,18 @@ describe('isRunnable', () => {
     expect(isRunnable(axelAubin)).toBe(false);
   });
 
-  it('is never true for Realis Studio, which has no local block', () => {
-    expect(realisStudio.local).toBeUndefined();
-    for (const kind of ['running', 'stopped', 'failed', 'starting']) {
-      expect(isRunnable({ ...realisStudio, state: { kind } })).toBe(false);
+  it('is never true for a project without a local block', () => {
+    for (const base of [realisStudio, andyssarchives]) {
+      const withoutLocal = { ...base, local: undefined };
+      for (const kind of ['running', 'stopped', 'failed', 'starting']) {
+        expect(isRunnable({ ...withoutLocal, state: { kind } })).toBe(false);
+      }
     }
   });
 
-  it('is never true for andyssarchives, which has no local block', () => {
-    expect(andyssarchives.local).toBeUndefined();
-    for (const kind of ['running', 'stopped', 'failed', 'starting']) {
-      expect(isRunnable({ ...andyssarchives, state: { kind } })).toBe(false);
-    }
+  it('knows Realis Studio and andyssarchives as services HQ can start (projects.json, 16 Oct)', () => {
+    expect(realisStudio.local.services.map((s) => s.port)).toEqual([4322]);
+    expect(andyssarchives.local.services.map((s) => s.port)).toEqual([4173]);
   });
 
   it('is false when local.services is present but empty', () => {

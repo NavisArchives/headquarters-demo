@@ -26,7 +26,8 @@ const SIMPLE_LINK_KEYS = ['live', 'reference', 'repo'];
 const SIMPLE_LINK_FIELDS = ['url', 'label'];
 const ADMIN_FIELDS = ['url', 'label', 'how', 'auth', 'local_only', 'note', 'restart'];
 const RESTART_FIELDS = ['command', 'note'];
-const LOCAL_FIELDS = ['url', 'command', 'service', 'cwd', 'note'];
+const LOCAL_FIELDS = ['url', 'command', 'service', 'cwd', 'note', 'lab'];
+const LAB_FIELDS = ['label', 'path'];
 const TOOL_FIELDS = ['name', 'url', 'command', 'purpose'];
 const PROBE_FIELDS = ['probe', 'worker', 'url', 'method', 'expect', 'extra'];
 const EXTRA_PROBE_FIELDS = ['id', 'label', 'probe', 'url', 'method', 'expect'];
@@ -215,6 +216,22 @@ function checkLinks(errors, at, project) {
       if (local.note !== undefined && !isText(local.note)) {
         errors.push(`${lat}.note must be a non-empty string`);
       }
+      // Lab versions are paths on this same server: /lab/v1/, /lab/v2/.
+      if (local.lab !== undefined) {
+        if (!Array.isArray(local.lab) || local.lab.length === 0) {
+          errors.push(`${lat}.lab must be a non-empty array`);
+        } else {
+          local.lab.forEach((lab, i) => {
+            const labAt = `${lat}.lab[${i}]`;
+            if (!isObject(lab)) { errors.push(`${labAt} must be an object`); return; }
+            checkKeys(errors, labAt, lab, LAB_FIELDS);
+            if (!isText(lab.label)) errors.push(`${labAt}.label must be a non-empty string`);
+            if (typeof lab.path !== 'string' || !/^\/[\w./-]*$/.test(lab.path)) {
+              errors.push(`${labAt}.path must be a path on the same server, like /lab/v1/`);
+            }
+          });
+        }
+      }
     }
   }
 
@@ -252,6 +269,19 @@ export function validateRegistry(data) {
   const errors = [];
   const seen = new Set();
   const parents = [];
+  const ports = new Map(); // port -> "slug/service", across every project
+
+  data.forEach((project, index) => {
+    for (const service of Array.isArray(project?.local?.services) ? project.local.services : []) {
+      if (!Number.isInteger(service?.port)) continue;
+      const owner = `${project.slug}/${service.id}`;
+      if (ports.has(service.port)) {
+        errors.push(`projects[${index}].local.services "${service.id}" uses port ${service.port}, already ${ports.get(service.port)}'s`);
+      } else {
+        ports.set(service.port, owner);
+      }
+    }
+  });
 
   data.forEach((project, index) => {
     const at = `projects[${index}]`;

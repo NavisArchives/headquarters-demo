@@ -9,6 +9,7 @@ import { input, button, send, notice } from '../forms.js';
 // and a missing fact is written out as a missing fact, never left blank.
 
 import { relativeTime } from '../lib.js';
+import { openLocal, labLinks, serviceFor, serviceState } from '../local-launch.js';
 import { moneyBlock } from './finance.js';
 import { orderCard } from './orders.js';
 import {
@@ -87,6 +88,22 @@ function extLink(href, text, className = 'rx-a') {
   return a;
 }
 
+/**
+ * A local address. A plain click starts its service when it is not running,
+ * waits for the port, then opens it (local-launch.js); a middle-click or a
+ * copied link is still the bare address.
+ */
+function localLink(project, href, text, className = 'rx-a') {
+  const a = extLink(href, text, className);
+  a.title = 'Starts it if it is not running, then opens it';
+  a.addEventListener('click', (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button === 1) return;
+    event.preventDefault?.();
+    openLocal(project, href);
+  });
+  return a;
+}
+
 /** An anchor that stays inside HQ (the Leads screen, another project page). */
 function inLink(href, text, navigate, className = 'rx-a') {
   const a = el('a', className, text);
@@ -159,18 +176,24 @@ export function extraFor(project, url) {
 }
 
 /**
- * What the Local row may honestly promise. HQ only has a reading on a port it
- * probes, and `buildStatus` only ever emits none/unknown/up/down — so "Open"
- * is offered when, and only when, something answered there.
+ * What the Local row can say about its address. The port's service comes
+ * from projects.json and its state from the Mac (/api/services), not from the
+ * status probe, which only ever reads the live site; that is why Aubin's
+ * row used to say "HQ does not watch this port". `live` is the /api/services
+ * reading, or null before it has arrived.
  */
-export function localHint(project) {
-  if (project?.status?.probe !== 'local') {
-    return { action: 'Start', note: 'HQ does not watch this port — start it below, then open.' };
-  }
-  const kind = project?.state?.kind;
-  if (kind === 'up' || kind === 'running') return { action: 'Open', note: null };
-  return { action: 'Start', note: 'Not running — run the command below, then open.' };
+export function localHint(project, live = null) {
+  const url = project?.links?.local?.url;
+  const service = url ? serviceFor(project, url) : null;
+  if (!service) return { state: 'none', title: 'HQ opens this address; nothing in projects.json starts it' };
+  if (service.manual) return { state: 'manual', title: 'Started by hand or by launchd, not by HQ' };
+  const state = serviceState(project, service, live);
+  if (state === 'running') return { state, title: 'Running: a click opens it' };
+  if (state === 'stopped') return { state, title: 'Not running: a click starts it, then opens it' };
+  return { state, title: 'A click starts it if needed, then opens it (needs HQ on the Mac)' };
 }
+
+const HINT_DOT = { running: 'd-ok', stopped: 'd-idle', unknown: 'd-idle', manual: 'd-warn', none: 'd-idle' };
 
 /* ---------------------------------------------------------------- pills --- */
 
@@ -187,7 +210,7 @@ export function reachPills(project, navigate) {
     const label = adminEntries(project).length > 1 && admin.label ? admin.label : 'Admin';
     wrap.appendChild(anyLink(admin.url, label, navigate, 'rx-pill'));
   }
-  if (links.local?.url) wrap.appendChild(extLink(links.local.url, 'Local', 'rx-pill'));
+  if (links.local?.url) wrap.appendChild(localLink(project, links.local.url, 'Local', 'rx-pill'));
 
   if (!wrap.childElementCount) {
     wrap.appendChild(el('span', 'rx-pill rx-ghost', project.stage === 'not_started' ? 'Not started' : 'Nothing to open yet'));
@@ -389,21 +412,34 @@ function adminValue(project, navigate) {
   return value;
 }
 
-function localValue(project) {
+function localValue(project, live = null) {
   const local = project.links?.local;
   const value = el('div', 'rx-v');
   if (!local?.url) {
     value.appendChild(missing('No local server — nothing to run on this Mac.'));
     return value;
   }
-  const hint = localHint(project);
-  value.appendChild(lineWith(
-    extLink(local.url, local.url),
-    el('span', 'rx-out', hint.action),
-  ));
-  if (hint.note) value.appendChild(el('p', 'rx-sub', hint.note));
+  const hint = localHint(project, live);
+  const dot = el('i', `dot ${HINT_DOT[hint.state] ?? 'd-idle'}`);
+  dot.title = hint.title;
+  dot.setAttribute('aria-label', hint.title);
+  value.appendChild(lineWith(localLink(project, local.url, local.url), dot));
+  // The lab versions live on the same server, one path each.
+  const labs = labLinks(project);
+  if (labs.length) {
+    const list = el('div', 'rx-labs');
+    for (const lab of labs) {
+      const row = el('div', 'rx-lab');
+      row.appendChild(el('span', 'rx-k', `Lab · ${lab.label}`));
+      row.appendChild(localLink(project, lab.url, lab.url));
+      list.appendChild(row);
+    }
+    value.appendChild(list);
+  }
+  // The command stays where HQ cannot start it itself: no service for this
+  // port, or no Mac to ask.
   const command = localCommand(project);
-  if (command) value.appendChild(commandChip(command));
+  if (command && (hint.state === 'none' || hint.state === 'unknown')) value.appendChild(commandChip(command));
   if (local.note) value.appendChild(el('p', 'rx-sub', local.note));
   return value;
 }
@@ -468,9 +504,10 @@ export function reachBlock(project, navigate, projects = []) {
   const tools = el('div', 'rx-reach rx-toolsrow');
   tools.appendChild(reachRow('Tools', toolsValue(project, navigate)));
   card.appendChild(tools);
-  // A start or a stop below changes what this row may promise, so the card
-  // hands back the one way to repaint it without rebuilding the page.
-  card.refreshLocal = (fresh) => local.replaceChildren(...[...localValue(fresh).children]);
+  // The Mac's reading of the services arrives after the page, and a start
+  // or a stop below changes it, so the card hands back the one way to
+  // repaint this row without rebuilding the page.
+  card.refreshLocal = (fresh, live = null) => local.replaceChildren(...[...localValue(fresh, live).children]);
   return card;
 }
 
@@ -743,15 +780,15 @@ export async function renderProjectDetail(ctx, slug) {
 
   if (project.local) {
     const { services, bridge } = await loadServices();
+    if (reach.refreshLocal) reach.refreshLocal(project, { services, bridge });
     left.appendChild(servicesBlock(project, {
       services,
       bridge,
-      // The status the screen already has is the one the Local pill reads, so
-      // a start or a stop re-reads it and repaints that row in place.
+      // A start or a stop here re-reads the Mac and repaints the Local row.
       onRefresh: async () => {
         await ctx.reloadShellData?.();
-        const fresh = ctx.store.merged.find((p) => p.slug === slug);
-        if (fresh && reach.refreshLocal) reach.refreshLocal(fresh);
+        const fresh = ctx.store.merged.find((p) => p.slug === slug) ?? project;
+        if (reach.refreshLocal) reach.refreshLocal(fresh, await loadServices());
       },
     }));
   }

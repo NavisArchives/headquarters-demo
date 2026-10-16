@@ -16,9 +16,18 @@
       },
       "local": {
         "url": "http://localhost:4321",
-        "command": "npm run dev",
-        "cwd": "/Users/demo/sites/kestrel-studio",
-        "note": "package.json pins 4321"
+        "service": "site",
+        "note": "package.json pins 4321",
+        "lab": [
+          {
+            "label": "V1",
+            "path": "/lab/v1/"
+          },
+          {
+            "label": "V2",
+            "path": "/lab/v2/"
+          }
+        ]
       },
       "tools": [
         {
@@ -34,7 +43,22 @@
       ]
     },
     "deploy": "npm run deploy",
-    "note": "Copy for all three languages lives in src/i18n/; a missing key fails the build."
+    "note": "Copy for all three languages lives in src/i18n/; a missing key fails the build.",
+    "local": {
+      "path": "/Users/demo/sites/kestrel-studio",
+      "services": [
+        {
+          "id": "site",
+          "label": "Site",
+          "run": [
+            "npm",
+            "run",
+            "dev"
+          ],
+          "port": 4321
+        }
+      ]
+    }
   },
   {
     "slug": "fieldnote",

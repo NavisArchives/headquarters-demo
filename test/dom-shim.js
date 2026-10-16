@@ -159,6 +159,7 @@ export function installDom() {
   const document = {
     head,
     documentElement: new Element('html'),
+    body: new Element('body'),
     title: '',
     createElement: (tagName) => new Element(tagName),
     createTextNode: (text) => new TextNode(text),
