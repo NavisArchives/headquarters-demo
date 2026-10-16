@@ -159,15 +159,30 @@
   .td-card { order: -1; }
 }
 
-/* ---- the site card (Andy, 16 Oct): no address bar, no frame around it, the
-   whole screenshot at its own 16:10, as large as the space allows ---- */
-.sitecard .frame { border: 0; background: none; border-radius: 0; overflow: visible; }
-.sitecard .frame__dots, .sitecard .frame__url { display: none; }
-.sitecard .frame__bar { padding: 0 0 10px; background: none; border: 0; }
-.sitecard .frame__tabs { margin-left: 0; }
-.sitecard .frame__shot { flex: 1 1 auto; min-height: 0; aspect-ratio: auto; background: none; display: flex; justify-content: center; align-items: flex-start; }
-.sitecard .frame__shot img { width: auto; height: auto; max-width: 100%; max-height: 100%; aspect-ratio: 16 / 10; object-fit: contain; border-radius: 10px; border: 1px solid var(--line); }
+/* ---- the site card (Andy, 16 Oct): a window with the three Mac dots, the
+   screenshot as wide as the card, the sites as floating circles on its left ---- */
+.sitecard { position: relative; overflow: visible; }
+.sitecard .frame { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--soft-2); }
+.sitecard .frame__bar { padding: 9px 12px; background: var(--soft); border: 0; border-bottom: 1px solid var(--line-soft); gap: 0; }
+.sitecard .frame__url { display: none; }
+.sitecard .frame__dots i { width: 11px; height: 11px; }
+.sitecard .frame__dots i:nth-child(1) { background: #ff5f57; }
+.sitecard .frame__dots i:nth-child(2) { background: #febc2e; }
+.sitecard .frame__dots i:nth-child(3) { background: #28c840; }
+.sitecard .frame__shot { flex: 1 1 auto; min-height: 0; }
+.sitecard .frame__shot img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.sitecard .frame__tabs {
+  position: absolute; left: -22px; top: 26px; z-index: 2; margin: 0; padding: 0;
+  display: grid; gap: 10px; background: none; border: 0;
+}
+.sitecard .frame__tabs button {
+  width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; font-weight: 600; font-size: 13px; letter-spacing: .02em;
+  background: var(--card); color: var(--ink-2); border: 1px solid var(--line); box-shadow: var(--shadow);
+}
+.sitecard .frame__tabs button:hover { border-color: var(--green); color: var(--ink); }
+.sitecard .frame__tabs button[aria-selected="true"] { background: var(--green); border-color: var(--green); color: var(--on-green); }
 @media (max-width: 1100px) {
   .sitecard .frame__shot { aspect-ratio: 16 / 10; flex: none; }
-  .sitecard .frame__shot img { width: 100%; height: 100%; }
+  .sitecard .frame__tabs { position: static; display: flex; padding: 0 0 10px; order: -1; }
 }

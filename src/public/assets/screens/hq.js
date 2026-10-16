@@ -166,7 +166,7 @@ function siteCard(store, navigate) {
   bar.appendChild(url);
   const tabs = el('div', 'frame__tabs');
   tabs.setAttribute('role', 'tablist');
-  bar.appendChild(tabs);
+  c.appendChild(tabs); // floating circles beside the card, not inside the window
   frame.appendChild(bar);
   const shot = el('div', 'frame__shot');
   frame.appendChild(shot);
@@ -201,8 +201,12 @@ function siteCard(store, navigate) {
     url.textContent = live.replace(/^https?:\/\//, '').replace(/\/$/, '') || current.name;
     tabs.replaceChildren();
     for (const p of businesses) {
-      const t = el('button', null, p.name);
+      // A floating circle: the initials, the name on hover.
+      const initials = p.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+      const t = el('button', null, initials);
       t.type = 'button';
+      t.title = p.name;
+      t.setAttribute('aria-label', p.name);
       t.setAttribute('role', 'tab');
       t.setAttribute('aria-selected', String(p === current));
       t.addEventListener('click', () => { current = p; try { localStorage.setItem(SHOT_KEY, p.slug); } catch { /* */ } paint(); });
