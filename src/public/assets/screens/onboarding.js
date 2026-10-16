@@ -13,7 +13,7 @@ import { toast } from '../leads-ui.js';
 import {
   SECTIONS, SOCIAL, LANGS, SEP, t, socialKeys, sectionAnswered, progress, summarise,
 } from '../onboarding-form.js';
-import { enterSafeView, leaveSafeView, holdButton, safePath } from '../safe-view.js';
+import { enterSafeView, holdButton, safePath, leaveClientView } from '../safe-view.js';
 import { identity } from '../identity.js';
 
 export function ensureOnboardingCss() {
@@ -394,9 +394,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
       className: 'ob-leave',
       onDone: async () => {
         await store.flush();
-        leaveSafeView();
-        document.title = 'Headquarters';
-        ctx.navigate?.(`/pipeline/${id}`, { replace: true });
+        leaveClientView(id, ctx.navigate);
       },
     });
     // In the top bar's corner: never on top of an answer, on an iPad or a laptop.

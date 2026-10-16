@@ -44,6 +44,7 @@ const FORM = {
 beforeEach(() => {
   installDom();
   globalThis.localStorage = memoryStorage();
+  globalThis.sessionStorage = memoryStorage();
 });
 
 describe('the questionnaire', () => {
@@ -145,7 +146,10 @@ describe('the onboarding screen', () => {
 });
 
 describe('safe view', () => {
-  it('is remembered on the device until it is left on purpose', () => {
+  it('is remembered in this tab until it is left on purpose, and a questionnaire address is always it', () => {
+    expect(safe.onboardingIdIn('/onboarding/7')).toBe(7);
+    expect(safe.onboardingIdIn('/pipeline/7')).toBeNull();
+    expect(globalThis.localStorage.getItem('hq.safeView')).toBeNull();
     expect(safe.safeViewId()).toBeNull();
     safe.enterSafeView(7);
     expect(safe.safeViewId()).toBe(7);

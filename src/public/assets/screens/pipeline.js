@@ -9,7 +9,7 @@ import { apiFetch } from '../api.js';
 import { openModal, toast } from '../leads-ui.js';
 import { dueBadge, localDay } from '../todos.js';
 import { progress, summarise } from '../onboarding-form.js';
-import { enterSafeView, safePath } from '../safe-view.js';
+import { openClientView } from '../safe-view.js';
 import { identity } from '../identity.js';
 
 export function ensurePipelineCss() {
@@ -248,9 +248,10 @@ export async function renderProspect(ctx = {}, id) {
     left.appendChild(el('h1', null, p.name));
     left.appendChild(el('p', 'pl-sub', [p.organisation, p.brand === 'archive' ? identity().brandUgc : identity().brandWeb].filter(Boolean).join(' · ')));
     head.appendChild(left);
-    const start = el('button', 'btn primary', 'Onboarding →');
+    const start = el('button', 'btn primary', 'Onboarding ↗');
     start.type = 'button';
-    start.addEventListener('click', () => navigate?.(`/onboarding/${p.id}`));
+    start.title = 'Opens the client’s questionnaire, white and full page, in its own window. HQ stays here.';
+    start.addEventListener('click', () => openClientView(p.id, navigate));
     head.appendChild(start);
     root.appendChild(head);
 
@@ -348,14 +349,11 @@ export async function renderProspect(ctx = {}, id) {
     ob.appendChild(meter);
     ob.appendChild(el('p', 'pl-sub', `${done} of ${total} sections answered`));
     const obActs = el('div', 'pl-acts');
-    const openForm = el('button', 'btn', 'Open the questionnaire');
+    const openForm = el('button', 'btn primary', 'Open the questionnaire ↗');
     openForm.type = 'button';
-    openForm.addEventListener('click', () => navigate?.(`/onboarding/${p.id}`));
-    const safeBtn = el('button', 'btn primary', 'Safe view');
-    safeBtn.type = 'button';
-    safeBtn.title = 'Only this questionnaire, for the client to see. Leaving takes a 2-second hold.';
-    safeBtn.addEventListener('click', () => { enterSafeView(p.id); navigate?.(safePath(p.id), { replace: true }); });
-    obActs.append(safeBtn, openForm);
+    openForm.title = 'The client’s page: white, full page, in its own window. To leave it, hold “Quitter” for 2 seconds.';
+    openForm.addEventListener('click', () => openClientView(p.id, navigate));
+    obActs.append(openForm);
     ob.appendChild(obActs);
     const groups = summarise(p.onboarding, p.entities, 'en');
     if (groups.length) {

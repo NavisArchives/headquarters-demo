@@ -20,8 +20,11 @@
   } catch (e) { /* private window: Forest it is */ }
   // Safe view (safe-view.js): a client is looking. Hide HQ's chrome before the
   // first paint, so a reload never flashes the navigation.
+  // It belongs to one tab (sessionStorage), and a questionnaire address is
+  // always safe view. The old device-wide flag is cleared once.
+  try { localStorage.removeItem('hq.safeView'); } catch (e) { /* no storage */ }
   try {
-    if (localStorage.getItem('hq.safeView')) {
+    if (sessionStorage.getItem('hq.safeView') || /^\/onboarding\/\d+$/.test(location.pathname)) {
       document.documentElement.classList.add('safe-view');
       document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff');
     }

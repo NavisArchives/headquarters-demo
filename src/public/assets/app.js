@@ -14,7 +14,7 @@ import { renderFinance, renderInvoicePage, invoiceFonts } from './screens/financ
 import { renderAdmin } from './screens/admin.js';
 import { renderPipeline, renderProspect } from './screens/pipeline.js';
 import { renderOnboarding } from './screens/onboarding.js';
-import { safeViewId, safePath, leaveSafeView, holdButton } from './safe-view.js';
+import { safeViewId, safePath, enterSafeView, leaveSafeView, holdButton, onboardingIdIn } from './safe-view.js';
 
 /* ---- palette: Forest (default) or Marine, remembered per browser ---- */
 const THEMES = [['forest', '●', 'Forest', '#101613'], ['marine', '◆', 'Marine', '#0B1626']];
@@ -262,6 +262,11 @@ async function renderRoute() {
   const version = ++renderVersion;
   // Safe view: a client is looking. Every address leads back to the one
   // questionnaire, the back button included, and HQ's chrome stays empty.
+  // A questionnaire page is always the client's page (Andy, 16 Oct: "the
+  // save mode needs to be the basic mode"), so opening one turns this tab
+  // into safe view.
+  const askedFor = onboardingIdIn(location.pathname);
+  if (askedFor && safeViewId() !== askedFor && !safeViewId()) enterSafeView(askedFor);
   const safeId = safeViewId();
   document.documentElement.classList.toggle('safe-view', Boolean(safeId));
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', safeId ? '#ffffff' : THEMES.find(([id]) => id === currentTheme())[3]);
