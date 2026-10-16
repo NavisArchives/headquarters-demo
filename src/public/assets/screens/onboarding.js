@@ -190,9 +190,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
   const kicker = el('small');
   brand.appendChild(kicker);
   top.appendChild(brand);
-  const heading = el('div', 'ob-heading');
-  heading.appendChild(el('b', null, [form.name, form.organisation].filter(Boolean).join(SEP)));
-  top.appendChild(heading);
+  top.appendChild(el('div', 'ob-heading'));
   const tools = el('div', 'ob-tools');
   const langs = el('div', 'ob-lang');
   langs.setAttribute('role', 'group');
@@ -343,6 +341,11 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
 
     steps.replaceChildren();
     main.replaceChildren();
+    // Who this is for, as the page's title, above the first section.
+    const title = el('header', 'ob-title');
+    title.appendChild(el('h1', null, form.name));
+    if (form.organisation) title.appendChild(el('p', null, form.organisation));
+    main.appendChild(title);
     const socialHosts = [];
     const entityHosts = [];
     SECTIONS.forEach((section, index) => {

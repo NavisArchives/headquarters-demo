@@ -102,7 +102,8 @@ describe('the onboarding screen', () => {
     expect(sent.map((r) => r.url)).toEqual(['/api/prospects/7/onboarding']);
     expect(markup).toContain('REALIS STUDIO');
     expect(markup).toContain('Questionnaire de démarrage');
-    expect(markup).toContain('Dr Hélène Marchal\u2002·\u2002Clinique des Tilleuls');
+    expect(markup).toContain('<h1>Dr Hélène Marchal</h1>');
+    expect(markup).toContain('<p>Clinique des Tilleuls</p>');
     expect(markup).toContain('class="hold ob-leave"');
     expect(markup).not.toContain('Safe view');
     expect(markup).not.toContain('← Prospect');
