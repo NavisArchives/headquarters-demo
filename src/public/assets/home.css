@@ -172,7 +172,7 @@
 .sitecard .frame__shot { flex: 1 1 auto; min-height: 0; }
 .sitecard .frame__shot img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .sitecard .frame__tabs {
-  position: absolute; left: -22px; top: 26px; z-index: 2; margin: 0; padding: 0;
+  position: absolute; left: -60px; top: 18px; z-index: 2; margin: 0; padding: 0;
   display: grid; gap: 10px; background: none; border: 0;
 }
 .sitecard .frame__tabs button {
@@ -186,3 +186,11 @@
   .sitecard .frame__shot { aspect-ratio: 16 / 10; flex: none; }
   .sitecard .frame__tabs { position: static; display: flex; padding: 0 0 10px; order: -1; }
 }
+/* Where the page has no room beside the card, the circles sit inside its left edge. */
+@media (min-width: 1101px) and (max-width: 1379px) {
+  .sitecard { padding-left: 76px; }
+  .sitecard .frame__tabs { left: 18px; }
+}
+/* The missions ring sits in the middle of its card, the legend under it. */
+.ring { margin: auto; }
+.ring__legend { margin-top: 0; }
