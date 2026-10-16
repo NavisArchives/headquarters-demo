@@ -184,10 +184,13 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
 
   /* ---- the top bar: the studio, who it is for, the language, saving ---- */
   const top = el('header', 'ob-top');
-  top.appendChild(el('div', 'ob-brand', brandName(form.brand)));
-  const heading = el('div', 'ob-heading');
+  // The studio, with what this is underneath; then who it is for.
+  const brand = el('div', 'ob-brand');
+  brand.appendChild(el('b', null, brandName(form.brand)));
   const kicker = el('small');
-  heading.appendChild(kicker);
+  brand.appendChild(kicker);
+  top.appendChild(brand);
+  const heading = el('div', 'ob-heading');
   heading.appendChild(el('b', null, [form.name, form.organisation].filter(Boolean).join(SEP)));
   top.appendChild(heading);
   const tools = el('div', 'ob-tools');

@@ -170,11 +170,7 @@ function siteCard(store, navigate) {
   frame.appendChild(bar);
   const shot = el('div', 'frame__shot');
   frame.appendChild(shot);
-  // A small monitor: the screen at the screenshot's own 16:10, on a stand.
-  const monitor = el('div', 'monitor');
-  monitor.appendChild(frame);
-  monitor.appendChild(el('i', 'monitor__stand'));
-  c.appendChild(monitor);
+  c.appendChild(frame);
 
   const row = el('div', 'site-row');
   const text = el('div');

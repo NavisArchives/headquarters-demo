@@ -136,22 +136,6 @@
   .topbar-inner > .email-chip { grid-column: 1 / -1; }
   .brand-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
   .brand { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
-  /* HQ | Photo | Studio: one switch across Andy's apps, the same one Captured
-     by Andy carries. Only on the Mac, where the photo app lives (app.js); there
-     it takes the place of the domain line under the wordmark, so the top bar
-     keeps its width. */
-  .app-switch {
-    display: inline-grid; grid-template-columns: repeat(3, auto); flex: none;
-    padding: 2px; border-radius: 999px; background: var(--card); border: 1px solid var(--line);
-  }
-  .app-switch[hidden] { display: none; }
-  .brand-wrap:has(.app-switch:not([hidden])) .brand i { display: none; }
-  .app-switch button {
-    font: inherit; font-size: var(--micro); color: var(--ink-2); background: none; border: 0;
-    border-radius: 999px; padding: 0 10px; min-height: 24px; cursor: pointer;
-  }
-  .app-switch button:hover { color: var(--ink); }
-  .app-switch button[aria-pressed="true"] { background: var(--green); color: var(--on-green); font-weight: 600; cursor: default; }
   .brand b { font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
   .brand i {
     font-family: var(--mono); font-size: var(--micro); font-style: normal;
@@ -1020,7 +1004,6 @@
     .topbar-inner { column-gap: 8px; }
   }
 
-  @media (max-width: 700px) { .app-switch { display: none; } }
 
   /* Safe view: the client sees the questionnaire and nothing of HQ. */
   html.safe-view, html.safe-view body { background: #ffffff; color-scheme: light; }
@@ -1038,11 +1021,6 @@
   <div class="wrap topbar-inner">
     <div class="brand-wrap">
       <div class="brand"><b>HEADQUARTERS</b><i>hq.example.com</i></div>
-      <div class="app-switch" id="app-switch" role="group" aria-label="App" hidden>
-        <button type="button" aria-pressed="true" title="Headquarters">HQ</button>
-        <button type="button" aria-pressed="false" data-mode="photo" title="Captured by Andy · Photo">Photo</button>
-        <button type="button" aria-pressed="false" data-mode="studio" title="Captured by Andy · Studio">Studio</button>
-      </div>
     </div>
     <nav class="pills" id="nav" aria-label="Sections"></nav>
     <div class="topbar-end">

@@ -179,24 +179,8 @@ function renderHeader() {
 
   document.getElementById('avatar').textContent = initials(store.email);
   if (!renderUserMenu.done) { renderUserMenu(); renderUserMenu.done = true; }
-  if (!renderAppSwitch.done) { renderAppSwitch(); renderAppSwitch.done = true; }
 }
 
-/**
- * HQ | Photo | Studio. Photo and Studio are Captured by Andy, the desktop app
- * on the Mac; its link (capturedbyandy://open?mode=…) brings it to the front
- * in that mode. Shown only on the Mac's own HQ — a phone has no photo app.
- */
-function renderAppSwitch() {
-  const bar = document.getElementById('app-switch');
-  if (!bar) return;
-  bar.hidden = !['localhost', '127.0.0.1'].includes(window.location.hostname);
-  for (const button of bar.querySelectorAll('button[data-mode]')) {
-    button.addEventListener('click', () => {
-      window.location.href = `capturedbyandy://open?mode=${button.dataset.mode}`;
-    });
-  }
-}
 
 function showSessionEndedBanner() {
   sessionEnded = true;

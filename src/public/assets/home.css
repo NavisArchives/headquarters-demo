@@ -159,17 +159,15 @@
   .td-card { order: -1; }
 }
 
-/* ---- the site card as a small monitor (Andy, 16 Oct): the whole screenshot,
-   at its own 16:10, in a bezel on a stand ---- */
-.monitor { display: flex; flex-direction: column; align-items: center; }
-.monitor .frame { width: 100%; flex: none; padding: 7px; background: #05080a; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 18px 40px -24px rgba(0,0,0,.7); }
-.monitor .frame__bar { border-radius: 9px 9px 0 0; }
-.monitor .frame__shot { border-radius: 0 0 9px 9px; }
-.monitor__stand { display: block; width: 22%; height: 16px; margin-top: -1px; background: linear-gradient(var(--line), var(--soft)); clip-path: polygon(30% 0, 70% 0, 82% 100%, 18% 100%); }
-.monitor__stand::after { content: ''; }
-/* The screenshot decides the height now; the page may scroll on a small screen. */
-@media (min-width: 1100px) and (min-height: 700px) {
-  .home { height: auto; grid-template-rows: auto auto; }
-  .home-left { grid-template-rows: auto auto; }
-  .home-right { grid-template-rows: 440px auto; }
+/* ---- the site card (Andy, 16 Oct): no address bar, no frame around it, the
+   whole screenshot at its own 16:10, as large as the space allows ---- */
+.sitecard .frame { border: 0; background: none; border-radius: 0; overflow: visible; }
+.sitecard .frame__dots, .sitecard .frame__url { display: none; }
+.sitecard .frame__bar { padding: 0 0 10px; background: none; border: 0; }
+.sitecard .frame__tabs { margin-left: 0; }
+.sitecard .frame__shot { flex: 1 1 auto; min-height: 0; aspect-ratio: auto; background: none; display: flex; justify-content: center; align-items: flex-start; }
+.sitecard .frame__shot img { width: auto; height: auto; max-width: 100%; max-height: 100%; aspect-ratio: 16 / 10; object-fit: contain; border-radius: 10px; border: 1px solid var(--line); }
+@media (max-width: 1100px) {
+  .sitecard .frame__shot { aspect-ratio: 16 / 10; flex: none; }
+  .sitecard .frame__shot img { width: 100%; height: 100%; }
 }

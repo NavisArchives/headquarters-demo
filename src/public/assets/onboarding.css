@@ -31,9 +31,10 @@
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 24px;
   padding: 18px var(--ob-side); background: var(--ob-bg); border-bottom: 1px solid var(--ob-line);
 }
-.ob-brand { font-family: var(--ob-mono); font-weight: 700; letter-spacing: .14em; font-size: 13px; white-space: nowrap; }
-.ob-heading { display: grid; gap: 2px; min-width: 0; }
-.ob-heading small { font-size: 13px; color: var(--ob-muted); }
+.ob-brand { display: grid; gap: 3px; white-space: nowrap; padding-right: 24px; border-right: 1px solid var(--ob-line); }
+.ob-brand b { font-family: var(--ob-mono); font-weight: 700; letter-spacing: .14em; font-size: 13px; }
+.ob-brand small { font-size: 13px; color: var(--ob-muted); }
+.ob-heading { display: grid; min-width: 0; }
 .ob-heading b { font-family: var(--ob-sans); font-weight: 400; font-size: 18px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ob-tools { display: flex; align-items: center; gap: 12px; }
 .ob-lang { display: inline-grid; grid-auto-flow: column; border: 1px solid var(--ob-ink); }
