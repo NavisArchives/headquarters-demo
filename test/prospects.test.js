@@ -130,6 +130,16 @@ describe('a prospect', () => {
   });
 });
 
+describe('a business’s links', () => {
+  it('keeps its web addresses and refuses anything that is not one', async () => {
+    await withDatabase(async (database) => {
+      const p = await pdb.createProspect(database, { name: 'x', entities: [{ name: 'Clinic', links: ['https://clinic.example/', 'https://www.instagram.com/clinic/'] }] });
+      expect(p.entities[0].links).toEqual(['https://clinic.example/', 'https://www.instagram.com/clinic/']);
+      await expect(pdb.createProspect(database, { name: 'x', entities: [{ name: 'C', links: ['javascript:alert(1)'] }] })).rejects.toThrow('http');
+    });
+  });
+});
+
 describe('the onboarding answers', () => {
   it('are merged key by key: a list replaces the old list, null clears one answer', async () => {
     await withDatabase(async (database) => {

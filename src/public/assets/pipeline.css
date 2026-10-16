@@ -89,3 +89,7 @@ a.pl-row__v:hover { text-decoration: underline; }
 }
 .pl-text:hover { color: var(--ink); text-decoration: underline; }
 .pl-text.is-danger:hover { color: var(--red); }
+
+.pl-entity__links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+.pl-entity__links a { font-size: 12.5px; color: var(--green); text-decoration: none; overflow-wrap: anywhere; min-height: 24px; display: inline-flex; align-items: center; }
+.pl-entity__links a:hover { text-decoration: underline; }

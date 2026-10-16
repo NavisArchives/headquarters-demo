@@ -89,7 +89,15 @@ export function cleanEntities(value) {
     let id = typeof raw.id === 'string' && ENTITY_ID.test(raw.id) ? raw.id : slug(name);
     if (seen.has(id)) id = `${id.slice(0, 36)}-${index + 1}`;
     seen.add(id);
-    return { id, name, kind };
+    // Its own web addresses: the site, then Instagram, Facebook… (http/https only).
+    const links = Array.isArray(raw.links) ? raw.links : (raw.url ? [raw.url] : []);
+    if (links.length > 6) throw new ValidationError('at most 6 links per business', 'entities');
+    const clean = links.map((u) => {
+      const text = cleanText(u, 'entities', { required: true, max: 300 });
+      if (!/^https?:\/\/[^\s]+$/i.test(text)) throw new ValidationError('a business link must start with http:// or https://', 'entities');
+      return text;
+    });
+    return clean.length ? { id, name, kind, links: clean } : { id, name, kind };
   });
 }
 

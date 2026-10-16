@@ -308,6 +308,17 @@ export async function renderProspect(ctx = {}, id) {
       const text = el('div');
       text.appendChild(el('b', null, entity.name));
       if (entity.kind) text.appendChild(el('small', null, entity.kind));
+      if (entity.links?.length) {
+        const links = el('div', 'pl-entity__links');
+        for (const href of entity.links) {
+          const a = el('a', null, href.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''));
+          a.href = href;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          links.appendChild(a);
+        }
+        text.appendChild(links);
+      }
       item.appendChild(text);
       const remove = el('button', 'pl-text', 'Remove');
       remove.type = 'button';
