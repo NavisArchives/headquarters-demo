@@ -105,3 +105,22 @@ export function missionRow(mission) {
 
   return row;
 }
+
+/**
+ * On a desktop screen, cap a box at the space left below its top, so the page
+ * itself never scrolls and the box scrolls inside (Andy, 16 Oct). Measured
+ * after layout and on resize; smaller screens keep the ordinary page scroll.
+ */
+export function fillViewport(node, { bottom = 24, min = 220 } = {}) {
+  if (typeof window === 'undefined' || !window.matchMedia) return;
+  const desktop = window.matchMedia('(min-width: 1100px) and (min-height: 700px)');
+  const fit = () => {
+    if (!node.isConnected) { window.removeEventListener('resize', fit); return; }
+    if (!desktop.matches) { node.style.maxHeight = ''; node.style.overflowY = ''; return; }
+    const top = node.getBoundingClientRect().top + window.scrollY;
+    node.style.maxHeight = `${Math.max(min, window.innerHeight - top - bottom)}px`;
+    node.style.overflowY = 'auto';
+  };
+  window.addEventListener('resize', fit);
+  requestAnimationFrame(() => requestAnimationFrame(fit));
+}

@@ -47,6 +47,12 @@ function renderUserMenu() {
       list.appendChild(b);
     }
     list.appendChild(el('hr', 'umenu__rule'));
+    // Admin lives here, behind the initials, not in the top menu (Andy, 16 Oct).
+    const admin = el('button', 'umenu__item', 'Admin');
+    admin.type = 'button';
+    admin.setAttribute('role', 'menuitem');
+    admin.addEventListener('click', () => { toggle(false); navigate('/admin'); });
+    list.appendChild(admin);
     const out = el('a', 'umenu__item', 'Sign out');
     // Behind Access the session is Access's; locally it is the password cookie.
     out.href = store.email ? '/cdn-cgi/access/logout' : '/logout';
@@ -67,7 +73,6 @@ const NAV = [
   { path: '/leads', label: 'Leads', short: 'Leads', match: (r) => r.name === 'leads' },
   { path: '/pipeline', label: 'Pipeline', short: 'Pipeline', match: (r) => ['pipeline', 'prospect', 'onboarding'].includes(r.name) },
   { path: '/finance', label: 'Finance', short: 'Finance', match: (r) => r.name === 'finance' || r.name === 'invoice' },
-  { path: '/admin', label: 'Admin', short: 'Admin', match: (r) => r.name === 'admin' },
 ];
 
 /** Shared, mutable app state. Screens read it via `ctx.store`. */

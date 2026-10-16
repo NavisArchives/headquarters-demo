@@ -202,3 +202,5 @@ a.ms-chip:hover { border-color: var(--green); }
   .ms-titlebtn { min-height: 40px; display: flex; align-items: center; }
 }
 .ms-card.is-done .ms-titlebtn:hover { color: var(--ground); }
+/* Each column scrolls on its own (fillViewport sets its height on a desktop). */
+.ms-col { scrollbar-width: thin; padding-right: 4px; }

@@ -11,7 +11,7 @@
 // you. Every write goes straight back to D1. The only thing this screen
 // remembers locally is which tab and sort you left it on.
 
-import { el, clear, hero, emptyState } from '../dom.js';
+import { el, fillViewport, clear, hero, emptyState } from '../dom.js';
 import { apiFetch, ApiError } from '../api.js';
 import {
   toast, download, copyText, closeAllModals,
@@ -648,6 +648,8 @@ export async function renderLeads(ctx) {
     table.appendChild(body);
     wrap.appendChild(table);
     tableCard.appendChild(wrap);
+    // The list scrolls inside its card; the filters above it stay put.
+    fillViewport(wrap, { bottom: 110 }); // room for the key hints under it
 
     const hints = el('div', 'keyhints');
     for (const [key, what] of [['/', 'search'], ['j k', 'move'], ['↵', 'open'], ['1–8', 'stage'], ['s', 'star'], ['esc', 'close']]) {

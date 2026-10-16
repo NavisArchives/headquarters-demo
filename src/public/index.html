@@ -574,6 +574,8 @@
 
   /* ---------- leads table ---------- */
   .leads .tablewrap { overflow-x: auto; }
+  /* The column names stay on top while the list scrolls inside its card. */
+  .leads .tablewrap thead th { position: sticky; top: 0; z-index: 1; background: var(--card); }
   .leads table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 760px; }
   @media (max-width: 620px) {
     /* On a phone the table keeps the star, the status, the lead and the fit;

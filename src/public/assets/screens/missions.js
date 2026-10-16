@@ -13,7 +13,7 @@
 // reason, delete, and a proposal's Accept / Decline with the reply's own
 // words attached.
 
-import { el } from '../dom.js';
+import { el, fillViewport } from '../dom.js';
 import { missionToProject } from './orders.js';
 import { openMyInfo } from './myinfo.js';
 import { apiFetch, ApiError } from '../api.js';
@@ -697,6 +697,8 @@ export async function renderMissions(ctx = {}) {
 
     stack.appendChild(cols);
     host.replaceChildren(stack);
+    // Each column scrolls on its own; the page and its header stay put.
+    for (const col of cols.children) fillViewport(col);
   }
 
   async function refresh() {
