@@ -26,7 +26,7 @@ const SIMPLE_LINK_KEYS = ['live', 'reference', 'repo'];
 const SIMPLE_LINK_FIELDS = ['url', 'label'];
 const ADMIN_FIELDS = ['url', 'label', 'how', 'auth', 'local_only', 'note', 'restart'];
 const RESTART_FIELDS = ['command', 'note'];
-const LOCAL_FIELDS = ['url', 'command', 'service', 'cwd', 'note', 'lab'];
+const LOCAL_FIELDS = ['url', 'command', 'service', 'cwd', 'note'];
 const LAB_FIELDS = ['label', 'path'];
 const TOOL_FIELDS = ['name', 'url', 'command', 'purpose'];
 const PROBE_FIELDS = ['probe', 'worker', 'url', 'method', 'expect', 'extra'];
@@ -216,22 +216,6 @@ function checkLinks(errors, at, project) {
       if (local.note !== undefined && !isText(local.note)) {
         errors.push(`${lat}.note must be a non-empty string`);
       }
-      // Lab versions are paths on this same server: /lab/v1/, /lab/v2/.
-      if (local.lab !== undefined) {
-        if (!Array.isArray(local.lab) || local.lab.length === 0) {
-          errors.push(`${lat}.lab must be a non-empty array`);
-        } else {
-          local.lab.forEach((lab, i) => {
-            const labAt = `${lat}.lab[${i}]`;
-            if (!isObject(lab)) { errors.push(`${labAt} must be an object`); return; }
-            checkKeys(errors, labAt, lab, LAB_FIELDS);
-            if (!isText(lab.label)) errors.push(`${labAt}.label must be a non-empty string`);
-            if (typeof lab.path !== 'string' || !/^\/[\w./-]*$/.test(lab.path)) {
-              errors.push(`${labAt}.path must be a path on the same server, like /lab/v1/`);
-            }
-          });
-        }
-      }
     }
   }
 
@@ -393,6 +377,33 @@ export function validateRegistry(data) {
           // Mac bridge refuses to run them.
           if (s.manual !== undefined && typeof s.manual !== 'boolean') {
             errors.push(`${sat}.manual must be a boolean`);
+          }
+          // Kept running by the keeper (tools/office), restarted when it stops.
+          if (s.keep !== undefined && typeof s.keep !== 'boolean') {
+            errors.push(`${sat}.keep must be a boolean`);
+          }
+          if (s.keep === true && s.manual === true) {
+            errors.push(`${sat} cannot be both kept and manual: launchd or a human runs a manual service`);
+          }
+          // Its own folder (a worktree, a tool inside the project), when not the project's.
+          if (s.cwd !== undefined && (typeof s.cwd !== 'string' || !s.cwd.startsWith('/'))) {
+            errors.push(`${sat}.cwd must be an absolute path`);
+          }
+          // Lab versions are paths on this same server: /lab/v1/, /lab/v2/.
+          if (s.lab !== undefined) {
+            if (!Array.isArray(s.lab) || s.lab.length === 0) {
+              errors.push(`${sat}.lab must be a non-empty array`);
+            } else {
+              s.lab.forEach((lab, i) => {
+                const labAt = `${sat}.lab[${i}]`;
+                if (!isObject(lab)) { errors.push(`${labAt} must be an object`); return; }
+                checkKeys(errors, labAt, lab, LAB_FIELDS);
+                if (!isText(lab.label)) errors.push(`${labAt}.label must be a non-empty string`);
+                if (typeof lab.path !== 'string' || !/^\/[\w./?=&-]*$/.test(lab.path)) {
+                  errors.push(`${labAt}.path must be a path on the same server, like /lab/v1/`);
+                }
+              });
+            }
           }
           if (s.env !== undefined) {
             if (typeof s.env !== 'object' || s.env === null || Array.isArray(s.env)) {

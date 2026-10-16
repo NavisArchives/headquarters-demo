@@ -66,7 +66,7 @@ describe('worker', () => {
     const response = await worker.fetch(get('/api/projects'), makeEnv(), ctx);
     const body = await response.json();
     expect(body.email).toBe('owner@example.com');
-    expect(body.projects.length).toBe(6); // LEADS is part of HQ itself, not a project
+    expect(body.projects.length).toBe(8); // LEADS is part of HQ itself, not a project
   });
 
   it('serves the page shell for a project detail route', async () => {

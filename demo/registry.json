@@ -17,17 +17,7 @@
       "local": {
         "url": "http://localhost:4321",
         "service": "site",
-        "note": "package.json pins 4321",
-        "lab": [
-          {
-            "label": "V1",
-            "path": "/lab/v1/"
-          },
-          {
-            "label": "V2",
-            "path": "/lab/v2/"
-          }
-        ]
+        "note": "package.json pins 4321"
       },
       "tools": [
         {
@@ -55,7 +45,17 @@
             "run",
             "dev"
           ],
-          "port": 4321
+          "port": 4321,
+          "lab": [
+            {
+              "label": "V1",
+              "path": "/lab/v1/"
+            },
+            {
+              "label": "V2",
+              "path": "/lab/v2/"
+            }
+          ]
         }
       ]
     }

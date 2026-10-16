@@ -22,14 +22,26 @@ export function serviceFor(project, url) {
   return byName ?? services.find((s) => s.port === port) ?? null;
 }
 
-/** The lab versions, as full addresses on the project's local server. */
+/**
+ * The lab versions, as full addresses: each service lists its own, as paths
+ * on its own port. A lab of a service other than the one the Local link
+ * names carries that service's name too.
+ */
 export function labLinks(project) {
-  const base = project?.links?.local?.url;
-  if (!base) return [];
-  return (project.links.local.lab ?? []).map((lab) => ({
-    label: lab.label,
-    url: new URL(lab.path, base.endsWith('/') ? base : `${base}/`).toString(),
-  }));
+  const link = project?.links?.local ?? {};
+  const out = [];
+  for (const service of project?.local?.services ?? []) {
+    if (!Array.isArray(service.lab)) continue;
+    const main = link.service === service.id && link.url;
+    const origin = main ? new URL(link.url).origin : `http://localhost:${service.port}`;
+    for (const lab of service.lab) {
+      out.push({
+        label: main ? lab.label : `${service.label} · ${lab.label}`,
+        url: new URL(lab.path, `${origin}/`).toString(),
+      });
+    }
+  }
+  return out;
 }
 
 /** What the bridge says about one service: running, stopped, or unknown. */

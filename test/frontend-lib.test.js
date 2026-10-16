@@ -128,8 +128,8 @@ describe('isRunnable', () => {
   });
 
   it('knows Realis Studio and andyssarchives as services HQ can start (projects.json, 16 Oct)', () => {
-    expect(realisStudio.local.services.map((s) => s.port)).toEqual([4322]);
-    expect(andyssarchives.local.services.map((s) => s.port)).toEqual([4173]);
+    expect(realisStudio.local.services.map((s) => s.port)).toEqual([4322, 4324]);
+    expect(andyssarchives.local.services.map((s) => s.port)).toEqual([4173, 4180, 4187]);
   });
 
   it('is false when local.services is present but empty', () => {
