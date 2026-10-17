@@ -110,3 +110,13 @@ export async function openLocal(project, url, { api = apiFetch, opener = (u) => 
   go();
   return 'started';
 }
+
+/** The phone address (same Wi-Fi) of the service serving `url`, keeping its path; null when none. */
+export function lanUrl(project, url, live) {
+  const service = serviceFor(project, url);
+  if (!service?.lan || !live?.bridge) return null;
+  const row = (live.services ?? []).find((s) => s.slug === project.slug && s.name === service.id);
+  if (!row?.lan_url) return null;
+  const at = new URL(url);
+  return `${row.lan_url}${at.pathname === '/' ? '/' : at.pathname}${at.search}`;
+}

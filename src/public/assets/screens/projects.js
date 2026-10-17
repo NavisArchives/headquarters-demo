@@ -9,7 +9,7 @@ import { input, button, send, notice } from '../forms.js';
 // and a missing fact is written out as a missing fact, never left blank.
 
 import { relativeTime } from '../lib.js';
-import { openLocal, labLinks, serviceFor, serviceState } from '../local-launch.js';
+import { openLocal, labLinks, serviceFor, serviceState, lanUrl } from '../local-launch.js';
 import { moneyBlock } from './finance.js';
 import { orderCard } from './orders.js';
 import {
@@ -424,6 +424,14 @@ function localValue(project, live = null) {
   dot.title = hint.title;
   dot.setAttribute('aria-label', hint.title);
   value.appendChild(lineWith(localLink(project, local.url, local.url), dot));
+  // On the phone, over the same Wi-Fi: the Mac's own address for this port.
+  const phone = lanUrl(project, local.url, live);
+  if (phone) {
+    const row = el('div', 'rx-lab');
+    row.appendChild(el('span', 'rx-k', 'Phone · Wi-Fi'));
+    row.appendChild(extLink(phone, phone));
+    value.appendChild(row);
+  }
   // The lab versions live on the same server, one path each.
   const labs = labLinks(project);
   if (labs.length) {
@@ -432,6 +440,12 @@ function localValue(project, live = null) {
       const row = el('div', 'rx-lab');
       row.appendChild(el('span', 'rx-k', `Lab · ${lab.label}`));
       row.appendChild(localLink(project, lab.url, lab.url));
+      const labPhone = lanUrl(project, lab.url, live);
+      if (labPhone) {
+        const p = extLink(labPhone, 'phone', 'rx-a rx-phone');
+        p.title = labPhone;
+        row.appendChild(p);
+      }
       list.appendChild(row);
     }
     value.appendChild(list);

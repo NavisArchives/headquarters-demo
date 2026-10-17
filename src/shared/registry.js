@@ -385,6 +385,10 @@ export function validateRegistry(data) {
           if (s.keep === true && s.manual === true) {
             errors.push(`${sat} cannot be both kept and manual: launchd or a human runs a manual service`);
           }
+          // Listens on the Wi-Fi too (started with --host), so HQ shows a phone link.
+          if (s.lan !== undefined && typeof s.lan !== 'boolean') {
+            errors.push(`${sat}.lan must be a boolean`);
+          }
           // Its own folder (a worktree, a tool inside the project), when not the project's.
           if (s.cwd !== undefined && (typeof s.cwd !== 'string' || !s.cwd.startsWith('/'))) {
             errors.push(`${sat}.cwd must be an absolute path`);
