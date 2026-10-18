@@ -8,7 +8,7 @@ import { el } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { openModal, toast } from '../leads-ui.js';
 import { dueBadge, localDay } from '../todos.js';
-import { progress, summarise } from '../onboarding-form.js';
+import { progress, summarise, TEMPLATES, TEMPLATE_NAMES } from '../onboarding-form.js';
 import { openClientView } from '../safe-view.js';
 import { identity } from '../identity.js';
 
@@ -352,7 +352,19 @@ export async function renderProspect(ctx = {}, id) {
 
     /* onboarding */
     const ob = card('Onboarding', 'pl-ob');
-    const { done, total } = progress(p.onboarding);
+    const sections = TEMPLATES[p.template] ?? TEMPLATES.full;
+    const pick = el('div', 'pl-seg');
+    pick.setAttribute('role', 'group');
+    pick.setAttribute('aria-label', 'Questionnaire');
+    for (const [key, label] of Object.entries(TEMPLATE_NAMES)) {
+      const b = el('button', 'pl-seg__btn', label);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String((p.template ?? 'full') === key));
+      b.addEventListener('click', () => { if ((p.template ?? 'full') !== key) patch({ template: key }, `Questionnaire · ${label}`); });
+      pick.appendChild(b);
+    }
+    ob.appendChild(pick);
+    const { done, total } = progress(p.onboarding, sections);
     const meter = el('div', 'pl-meter');
     const fill = el('i');
     fill.style.width = `${Math.round((done / total) * 100)}%`;
@@ -365,8 +377,51 @@ export async function renderProspect(ctx = {}, id) {
     openForm.title = 'The client’s page: white, full page, in its own window. To leave it, hold “Quitter” for 2 seconds.';
     openForm.addEventListener('click', () => openClientView(p.id, navigate));
     obActs.append(openForm);
-    ob.appendChild(obActs);
-    const groups = summarise(p.onboarding, p.entities, 'en');
+
+    // The live mirror: a read-only page the client follows on his own screen
+    // during a video call (/live/<token>, 7 days, no notes, no contact details).
+    const liveOn = p.live_token && p.live_expires_at && p.live_expires_at > new Date().toISOString();
+    const copyLive = el('button', 'btn', 'Copy live link');
+    copyLive.type = 'button';
+    copyLive.title = 'A read-only page that follows this questionnaire as you fill it in. Works 7 days, no login.';
+    copyLive.addEventListener('click', async () => {
+      try {
+        const { live } = await apiFetch(`/api/prospects/${id}/live`, { method: 'POST' });
+        const until = new Date(live.expires_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+        try {
+          await navigator.clipboard.writeText(live.url);
+          toast(`Live link copied · works until ${until}`);
+        } catch {
+          // No clipboard (an older browser, no focus): show it to copy by hand.
+          const { modal } = openModal({ className: 'narrow pl-modal', label: 'Live link' });
+          const field = el('input', 'text-input');
+          field.readOnly = true;
+          field.value = live.url;
+          modal.append(el('h2', null, 'Live link'), field, el('p', 'pl-sub', `Works until ${until}. Copy it, then paste it to the client.`));
+          field.select();
+        }
+        if (!liveOn) paint();
+      } catch (error) { toast(error?.message || 'Could not make the live link'); }
+    });
+    obActs.append(copyLive);
+    if (liveOn) {
+      const stop = el('button', 'pl-text is-danger', 'Stop live link');
+      stop.type = 'button';
+      stop.addEventListener('click', async () => {
+        try {
+          await apiFetch(`/api/prospects/${id}/live`, { method: 'DELETE' });
+          toast('Live link stopped');
+          paint();
+        } catch (error) { toast(error?.message || 'Could not stop the live link'); }
+      });
+      obActs.append(stop);
+      const until = new Date(p.live_expires_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+      ob.appendChild(obActs);
+      ob.appendChild(el('p', 'pl-sub', `Live link on · until ${until}`));
+    } else {
+      ob.appendChild(obActs);
+    }
+    const groups = summarise(p.onboarding, p.entities, 'en', sections);
     if (groups.length) {
       const sum = el('div', 'pl-sum');
       for (const group of groups) {

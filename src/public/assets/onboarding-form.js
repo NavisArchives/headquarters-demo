@@ -237,6 +237,87 @@ export const SECTIONS = [
   },
 ];
 
+/**
+ * "Site web (léger)": the six questions of a first call for a site alone
+ * (NIRMATA, 18 Oct, from the Fontaine call prep). French only; keys under
+ * `light.` so they never mix with the full questionnaire's answers.
+ */
+const f = (fr) => ({ fr });
+const of = (id, fr) => ({ id, fr });
+export const LIGHT_SECTIONS = [
+  {
+    id: 'format', ...f('La formule'),
+    fields: [
+      {
+        key: 'light.format', type: 'choice', ...f('Quel type de site ?'), short: f('Formule'),
+        options: [of('managed', 'Un site que nous tenons à jour pour vous'), of('editor', 'Un site + un éditeur que vous utilisez vous-même'),
+          of('patients', 'Un site + un espace patients (formulaires, documents, infos pré/post-op)')],
+      },
+    ],
+  },
+  {
+    id: 'brand', ...f('Le nom'),
+    fields: [
+      {
+        key: 'light.brand', type: 'choice', ...f('Au nom de qui ?'), short: f('Au nom de'),
+        options: [of('person', 'À votre nom (Dr …)'), of('practice', 'Au nom du cabinet ou de la clinique')],
+      },
+      { key: 'light.brand.name', type: 'text', ...f('Le nom exact, tel qu’il doit apparaître'), short: f('Nom affiché') },
+    ],
+  },
+  {
+    id: 'languages', ...f('Les langues'),
+    fields: [
+      {
+        key: 'light.languages', type: 'choice', ...f('En quelles langues ?'), short: f('Langues'),
+        options: [of('fr', 'Français uniquement'), of('fr-nl-en', 'Français, néerlandais et anglais')],
+      },
+    ],
+  },
+  {
+    id: 'pages', ...f('Les pages'),
+    fields: [
+      {
+        key: 'light.areas', type: 'chips', ...f('Quelles interventions présenter en premier ?'), short: f('Interventions'),
+        options: [of('face', 'Visage'), of('breasts', 'Seins'), of('abdomen', 'Abdomen'), of('post-weight-loss', 'Après perte de poids'),
+          of('skin', 'Peau'), of('intimate', 'Chirurgie intime'), of('injections', 'Injections')],
+      },
+      {
+        key: 'light.pages', type: 'chips', ...f('Et aussi'), short: f('Autres pages'),
+        options: [of('about', 'À propos (parcours, formation)'), of('contact', 'Contact et rendez-vous')],
+      },
+      {
+        key: 'light.booking', type: 'choice', ...f('La prise de rendez-vous'), short: f('Rendez-vous'),
+        options: [of('keep', 'Garder l’actuelle (Doctoranytime, WhatsApp)'), of('new', 'En prévoir une nouvelle')],
+      },
+    ],
+  },
+  {
+    id: 'photos', ...f('Les photos'),
+    fields: [
+      {
+        key: 'light.photos', type: 'choice', ...f('Des photos professionnelles ?'), short: f('Photos'),
+        options: [of('have', 'J’en ai déjà'), of('shoot', 'À prévoir : une séance photo'), of('some', 'Quelques-unes, à compléter')],
+      },
+    ],
+  },
+  {
+    id: 'domain', ...f('Domaine et calendrier'),
+    fields: [
+      {
+        key: 'light.domain', type: 'choice', ...f('Avez-vous déjà un nom de domaine ?'), short: f('Nom de domaine'),
+        options: [of('yes', 'Oui'), of('no', 'Non, à réserver')],
+      },
+      { key: 'light.domain.name', type: 'text', ...f('Lequel ?'), short: f('Domaine') },
+      { key: 'light.timing', type: 'text', ...f('Mise en ligne souhaitée'), short: f('En ligne pour') },
+    ],
+  },
+];
+
+/** The questionnaires a prospect can get, by the `template` stored on it. */
+export const TEMPLATES = { full: SECTIONS, light: LIGHT_SECTIONS };
+export const TEMPLATE_NAMES = { full: 'Complet', light: 'Site web (léger)' };
+
 /** The text of a label or an option in a language, French when missing. */
 export const t = (thing, lang) => (thing?.[lang] ?? thing?.fr ?? '');
 
@@ -260,9 +341,9 @@ export function sectionAnswered(section, answers = {}) {
 }
 
 /** How many sections have an answer, out of how many. */
-export function progress(answers = {}) {
-  const done = SECTIONS.filter((section) => sectionAnswered(section, answers)).length;
-  return { done, total: SECTIONS.length };
+export function progress(answers = {}, sections = SECTIONS) {
+  const done = sections.filter((section) => sectionAnswered(section, answers)).length;
+  return { done, total: sections.length };
 }
 
 /** An option's label for a stored id; an id no option has is shown as it is. */
@@ -275,10 +356,10 @@ function optionLabel(field, id, lang) {
  * by section, in the questionnaire's order. Feeds the summary on screen and,
  * later, the proposal.
  */
-export function summarise(answers = {}, entities = [], lang = 'fr') {
+export function summarise(answers = {}, entities = [], lang = 'fr', sections = SECTIONS) {
   const nameOf = (id) => entities.find((e) => e.id === id)?.name ?? id;
   const out = [];
-  for (const section of SECTIONS) {
+  for (const section of sections) {
     const lines = [];
     for (const field of section.fields) {
       if (field.type === 'social') {

@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { sqlStatements } from '../scripts/sql-statements.mjs';
 import * as pdb from '../src/worker/prospects-db.js';
 import { handleProspects } from '../src/worker/api/prospects.js';
+import { handleLive, liveModel } from '../src/worker/live.js';
 
 /**
  * Prospects and the onboarding questionnaire (migration 0016), on the engine
@@ -195,7 +196,7 @@ describe('/api/prospects', () => {
       await call(database, 'PATCH', `/api/prospects/${prospect.id}/onboarding`, { answers: { 'team.size': '6-10' } });
       const res = await call(database, 'GET', `/api/prospects/${prospect.id}/onboarding`);
       const body = await res.json();
-      expect(Object.keys(body.onboarding).sort()).toEqual(['answers', 'brand', 'entities', 'id', 'name', 'organisation', 'updated_at']);
+      expect(Object.keys(body.onboarding).sort()).toEqual(['answers', 'brand', 'entities', 'id', 'name', 'organisation', 'template', 'updated_at']);
       const text = JSON.stringify(body);
       for (const secret of ['helene@example.com', 'price anchor', 'meeting', 'surgeons-demo/marchal', '1a116b914055d29d', 'Rue des Tilleuls']) {
         expect(text).not.toContain(secret);
@@ -213,6 +214,89 @@ describe('/api/prospects', () => {
       expect(badAnswers.status).toBe(400);
       expect((await call(database, 'GET', '/api/prospects/abc')).status).toBe(404);
       expect(await call(database, 'GET', '/api/todos')).toBeNull();
+    });
+  });
+});
+
+const live = (database, path, method = 'GET') => {
+  const url = new URL(`https://hq.example.com${path}`);
+  return handleLive(new Request(url, { method }), { DB: database }, url);
+};
+
+describe('the light questionnaire and the live mirror (migration 0017)', () => {
+  it('takes the light template and refuses one that does not exist', async () => {
+    await withDatabase(async (database) => {
+      const made = await pdb.createProspect(database, { ...MARCHAL, template: 'light' });
+      expect(made.template).toBe('light');
+      expect((await pdb.createProspect(database, { name: 'Dr X' })).template).toBe('full');
+      await expect(pdb.updateProspect(database, made.id, { template: 'short' })).rejects.toThrow(/template/);
+      expect((await pdb.getOnboarding(database, made.id)).template).toBe('light');
+    });
+  });
+
+  it('gives one public link per prospect, the same one twice, for 7 days, and stops it on revoke', async () => {
+    await withDatabase(async (database) => {
+      const { prospect } = await (await call(database, 'POST', '/api/prospects', { ...MARCHAL, template: 'light' })).json();
+      const first = await (await call(database, 'POST', `/api/prospects/${prospect.id}/live`)).json();
+      expect(first.live.url).toMatch(/^https:\/\/hq\.example\.com\/live\/[0-9a-f]{64}$/);
+      const again = await (await call(database, 'POST', `/api/prospects/${prospect.id}/live`)).json();
+      expect(again.live.url).toBe(first.live.url);
+      const days = (Date.parse(first.live.expires_at) - Date.now()) / 86400000;
+      expect(days).toBeGreaterThan(6.99);
+      expect(days).toBeLessThanOrEqual(7);
+
+      const path = new URL(first.live.url).pathname;
+      const page = await live(database, path);
+      expect(page.status).toBe(200);
+      expect(page.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+      expect(page.headers.get('X-Robots-Tag')).toContain('noindex');
+      const html = await page.text();
+      expect(html).toContain('Dr Hélène Marchal');
+      expect(html).toContain('Quel type de site ?');
+
+      await call(database, 'PATCH', `/api/prospects/${prospect.id}/onboarding`, { answers: { 'light.languages': 'fr-nl-en', 'light.timing': 'Janvier' } });
+      const model = await (await live(database, `${path}.json`)).json();
+      expect(model.html).toContain('<span class="opt on">Français, néerlandais et anglais</span>');
+      expect(model.html).toContain('Janvier');
+      expect(model.updated_at).toBeTruthy();
+
+      // Nothing internal, ever: notes, contact details, stage, lead, thread.
+      const everything = html + JSON.stringify(model);
+      for (const secret of ['helene@example.com', 'price anchor', 'Meeting at the clinic', 'surgeons-demo/marchal', '1a116b914055d29d', 'Rue des Tilleuls']) {
+        expect(everything).not.toContain(secret);
+      }
+
+      expect((await call(database, 'DELETE', `/api/prospects/${prospect.id}/live`)).status).toBe(204);
+      expect((await live(database, path)).status).toBe(404);
+      expect((await live(database, `${path}.json`)).status).toBe(404);
+      const fresh = await (await call(database, 'POST', `/api/prospects/${prospect.id}/live`)).json();
+      expect(fresh.live.url).not.toBe(first.live.url);
+    });
+  });
+
+  it('answers 404 for an expired link, a wrong token, a malformed path or a write', async () => {
+    await withDatabase(async (database) => {
+      const made = await pdb.createProspect(database, MARCHAL);
+      const old = await pdb.ensureLiveLink(database, made.id, Date.now() - 8 * 86400000);
+      expect((await live(database, `/live/${old.token}`)).status).toBe(404);
+      const now = await pdb.ensureLiveLink(database, made.id);
+      expect(now.token).not.toBe(old.token);
+      expect((await live(database, `/live/${now.token}`)).status).toBe(200);
+      expect((await live(database, `/live/${'0'.repeat(64)}`)).status).toBe(404);
+      expect((await live(database, '/live/abc')).status).toBe(404);
+      expect((await live(database, `/live/${now.token}`, 'POST')).status).toBe(404);
+      expect(await live(database, '/pipeline')).toBeNull();
+    });
+  });
+
+  it('escapes what a client or Andy typed', () => {
+    const model = liveModel({ name: '<script>x</script>', brand: 'realis', template: 'light', entities: [], answers: { 'light.timing': '"><img src=x>' } });
+    expect(model.brand).toBe('REALIS STUDIO');
+    return import('../src/worker/live.js').then(({ livePage }) => {
+      const html = livePage(model, 'n');
+      expect(html).not.toContain('<script>x');
+      expect(html).not.toContain('<img src=x>');
+      expect(html).toContain('&lt;script&gt;');
     });
   });
 });

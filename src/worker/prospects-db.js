@@ -7,6 +7,10 @@ import { ValidationError, nowIso, cleanDay } from './db.js';
 /** The pipeline, in order. Won and lost are where a deal ends. */
 export const PROSPECT_STAGES = Object.freeze(['lead', 'meeting', 'onboarding', 'proposal', 'contract', 'won', 'lost']);
 export const PROSPECT_BRANDS = Object.freeze(['realis', 'archive']);
+/** The questionnaires (onboarding-form.js TEMPLATES): the full one, and "Site web (léger)". */
+export const PROSPECT_TEMPLATES = Object.freeze(['full', 'light']);
+/** How long a live mirror link works. */
+export const LIVE_DAYS = 7;
 
 const TEXT_MAX = 200;
 const NOTES_MAX = 20000;
@@ -19,7 +23,7 @@ const ANSWER_KEY = /^[a-z0-9_.-]{1,80}$/;
 const ENTITY_ID = /^[a-z0-9-]{1,40}$/;
 
 const LIST_COLUMNS = `p.id, p.name, p.organisation, p.email, p.phone, p.address, p.brand, p.stage, p.next_step, p.next_at,
-  p.lead_uid, p.gmail_thread, p.entities, p.notes, p.onboarding_updated_at, p.lost_reason, p.position, p.created_at, p.updated_at,
+  p.lead_uid, p.gmail_thread, p.entities, p.notes, p.template, p.live_token, p.live_expires_at, p.onboarding_updated_at, p.lost_reason, p.position, p.created_at, p.updated_at,
   (SELECT COUNT(*) FROM json_each(p.onboarding)) AS onboarding_answers,
   l.name AS lead_name`;
 
@@ -149,7 +153,7 @@ export async function getProspect(db, id) {
 }
 
 const WRITABLE = ['name', 'organisation', 'email', 'phone', 'address', 'brand', 'stage', 'next_step', 'next_at',
-  'lead_uid', 'gmail_thread', 'entities', 'notes', 'lost_reason', 'position'];
+  'lead_uid', 'gmail_thread', 'entities', 'notes', 'template', 'lost_reason', 'position'];
 
 async function cleanField(db, field, value) {
   switch (field) {
@@ -170,6 +174,9 @@ async function cleanField(db, field, value) {
     }
     case 'entities': return JSON.stringify(cleanEntities(value));
     case 'notes': return cleanText(value ?? '', 'notes', { max: NOTES_MAX }) ?? '';
+    case 'template':
+      if (!PROSPECT_TEMPLATES.includes(value)) throw new ValidationError('template must be full or light', 'template');
+      return value;
     case 'lost_reason': return cleanText(value, 'lost_reason', { max: 500 });
     case 'position':
       if (!Number.isInteger(value)) throw new ValidationError('position must be a whole number', 'position');
@@ -227,18 +234,75 @@ export async function deleteProspect(db, id) {
 export async function getOnboarding(db, id) {
   assertId(id);
   const row = await db.prepare(
-    'SELECT id, name, organisation, brand, entities, onboarding, onboarding_updated_at FROM prospects WHERE id = ?',
+    `SELECT ${SAFE_COLUMNS} FROM prospects WHERE id = ?`,
   ).bind(id).first();
-  if (!row) return null;
+  return row ? safeForm(row) : null;
+}
+
+const SAFE_COLUMNS = 'id, name, organisation, brand, template, entities, onboarding, onboarding_updated_at';
+
+function safeForm(row) {
   return {
     id: row.id,
     name: row.name,
     organisation: row.organisation,
     brand: row.brand,
+    template: row.template ?? 'full',
     entities: parseJson(row.entities, []),
     answers: parseJson(row.onboarding, {}),
     updated_at: row.onboarding_updated_at,
   };
+}
+
+/* ---- the live mirror (/live/<token>) ---- */
+
+export const LIVE_TOKEN = /^[0-9a-f]{64}$/;
+
+function newToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * The live link of a prospect's questionnaire: the one that works now, or a
+ * new one valid LIVE_DAYS days. Copying twice gives the same link, so the one
+ * already sent keeps working. Null when there is no such prospect.
+ */
+export async function ensureLiveLink(db, id, now = Date.now()) {
+  assertId(id);
+  const row = await db.prepare('SELECT live_token, live_expires_at FROM prospects WHERE id = ?').bind(id).first();
+  if (!row) return null;
+  const at = new Date(now).toISOString();
+  if (row.live_token && row.live_expires_at && row.live_expires_at > at) {
+    return { token: row.live_token, expires_at: row.live_expires_at };
+  }
+  const token = newToken();
+  const expires = new Date(now + LIVE_DAYS * 86400000).toISOString();
+  await db.prepare('UPDATE prospects SET live_token = ?, live_expires_at = ?, updated_at = ? WHERE id = ?')
+    .bind(token, expires, at, id).run();
+  return { token, expires_at: expires };
+}
+
+/** Stop the live link at once. False when there is no such prospect. */
+export async function revokeLiveLink(db, id) {
+  assertId(id);
+  const result = await db.prepare('UPDATE prospects SET live_token = NULL, live_expires_at = NULL, updated_at = ? WHERE id = ?')
+    .bind(nowIso(), id).run();
+  return (result?.meta?.changes ?? 0) > 0;
+}
+
+/**
+ * What the live mirror shows for a token: the safe fields only, and only
+ * while the link has not expired or been revoked. Null otherwise.
+ */
+export async function getLiveView(db, token, now = Date.now()) {
+  if (typeof token !== 'string' || !LIVE_TOKEN.test(token)) return null;
+  const row = await db.prepare(
+    `SELECT ${SAFE_COLUMNS}, live_token, live_expires_at FROM prospects WHERE live_token = ?`,
+  ).bind(token).first();
+  if (!row || row.live_token !== token) return null;
+  if (!row.live_expires_at || row.live_expires_at <= new Date(now).toISOString()) return null;
+  return { ...safeForm(row), expires_at: row.live_expires_at };
 }
 
 /** One answer: a choice, a list of choices, a number, yes/no, or text. Null clears it. */

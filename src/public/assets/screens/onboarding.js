@@ -11,7 +11,7 @@ import { el } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { toast } from '../leads-ui.js';
 import {
-  SECTIONS, SOCIAL, LANGS, SEP, t, socialKeys, sectionAnswered, progress, summarise,
+  TEMPLATES, SOCIAL, SEP, t, socialKeys, sectionAnswered, progress, summarise,
 } from '../onboarding-form.js';
 import { enterSafeView, holdButton, safePath, leaveClientView } from '../safe-view.js';
 import { identity } from '../identity.js';
@@ -23,11 +23,6 @@ export function ensureOnboardingCss() {
   link.rel = 'stylesheet';
   link.href = '/assets/onboarding.css';
   document.head.appendChild(link);
-}
-
-const LANG_KEY = 'hq.onboarding.lang';
-function savedLang() {
-  try { return LANGS.includes(localStorage.getItem(LANG_KEY)) ? localStorage.getItem(LANG_KEY) : 'fr'; } catch { return 'fr'; }
 }
 
 /** The studio the client sees: Realis Studio, or andyssarchives (the demo has its own names). */
@@ -152,7 +147,9 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
   const { onboarding: form } = await apiFetch(`/api/prospects/${id}/onboarding`);
   const answers = { ...(form.answers ?? {}) };
   const entities = form.entities ?? [];
-  let lang = savedLang();
+  // French only (Andy, 16 Oct): no language switch on the client's screen.
+  const lang = 'fr';
+  const SECTIONS = TEMPLATES[form.template] ?? TEMPLATES.full;
 
   const root = el('div', `ob${safe ? ' is-safe' : ''}`);
   root.dataset.prospect = String(id);
@@ -182,7 +179,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
     paintSummary();
   };
 
-  /* ---- the top bar: the studio, who it is for, the language, saving ---- */
+  /* ---- the top bar: the studio, who it is for, saving ---- */
   const top = el('header', 'ob-top');
   // The studio, with what this is underneath; then who it is for.
   const brand = el('div', 'ob-brand');
@@ -192,21 +189,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
   top.appendChild(brand);
   top.appendChild(el('div', 'ob-heading'));
   const tools = el('div', 'ob-tools');
-  const langs = el('div', 'ob-lang');
-  langs.setAttribute('role', 'group');
-  langs.setAttribute('aria-label', 'Langue / Language');
-  for (const code of LANGS) {
-    const b = el('button', null, code.toUpperCase());
-    b.type = 'button';
-    b.dataset.lang = code;
-    b.addEventListener('click', () => {
-      lang = code;
-      try { localStorage.setItem(LANG_KEY, code); } catch { /* this visit only */ }
-      paintAll();
-    });
-    langs.appendChild(b);
-  }
-  tools.append(langs, saveDot);
+  tools.append(saveDot);
   if (!safe) {
     const back = el('button', 'ob-ghost', '← Prospect');
     back.type = 'button';
@@ -234,7 +217,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
 
   const meter = el('div', 'ob-meter');
   function refreshProgress() {
-    const { done, total } = progress(answers);
+    const { done, total } = progress(answers, SECTIONS);
     meter.textContent = `${done} / ${total} ${t(UI.done, lang)}`;
     for (const link of steps.querySelectorAll('a[data-section]')) {
       const section = SECTIONS.find((s) => s.id === link.dataset.section);
@@ -245,7 +228,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
   const summaryHost = el('div', 'ob-summary');
   function paintSummary() {
     summaryHost.replaceChildren();
-    const groups = summarise(answers, entities, lang);
+    const groups = summarise(answers, entities, lang, SECTIONS);
     if (!groups.length) { summaryHost.appendChild(el('p', 'ob-muted', t(UI.summaryEmpty, lang))); return; }
     for (const group of groups) {
       const block = el('div', 'ob-sum-group');
@@ -336,7 +319,6 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
 
   function paintAll() {
     kicker.textContent = t(UI.title, lang);
-    for (const b of langs.children) b.setAttribute('aria-pressed', String(b.dataset.lang === lang));
     paintSave();
 
     steps.replaceChildren();
@@ -408,5 +390,9 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
   }
 
   paintAll();
+  // The steps strip sits right under the bar, whatever height the bar has.
+  if (safe && typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => { root.style.setProperty('--ob-top-h', `${top.getBoundingClientRect().height}px`); });
+  }
   return root;
 }

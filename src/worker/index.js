@@ -20,6 +20,7 @@ import { liveOnly } from '../shared/registry.js';
 import { handlePixel } from './px.js';
 import { handleBrevoHook } from './brevo-hook.js';
 import { handleCalendarFeed } from './calendar.js';
+import { handleLive } from './live.js';
 
 const keyCache = createKeyCache();
 
@@ -65,6 +66,11 @@ export default {
     // no session. A secret in the path is its only gate (see calendar.js).
     const calendar = await handleCalendarFeed(request, env, url);
     if (calendar) return calendar;
+
+    // The live mirror of a questionnaire, for the same reason: the client
+    // follows it with no session. A secret in the path is its only gate (live.js).
+    const live = await handleLive(request, env, url);
+    if (live) return live;
 
     // The install manifest and its icons are public by design: Chrome fetches
     // them without cookies when it offers "Install Headquarters". They carry

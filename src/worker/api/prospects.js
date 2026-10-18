@@ -1,11 +1,14 @@
 import { ValidationError } from '../db.js';
 import {
   listProspects, getProspect, createProspect, updateProspect, deleteProspect, getOnboarding, saveOnboarding,
+  ensureLiveLink, revokeLiveLink,
 } from '../prospects-db.js';
+import { PUBLIC_ORIGIN } from '../calendar.js';
 
 const COLLECTION = '/api/prospects';
 const ITEM = /^\/api\/prospects\/([^/]+)$/;
 const ONBOARDING = /^\/api\/prospects\/([^/]+)\/onboarding$/;
+const LIVE = /^\/api\/prospects\/([^/]+)\/live$/;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -45,11 +48,33 @@ const idOf = (text) => {
  */
 export async function handleProspects(request, env, url) {
   const onboarding = ONBOARDING.exec(url.pathname);
+  const live = LIVE.exec(url.pathname);
   const item = ITEM.exec(url.pathname);
   const isCollection = url.pathname === COLLECTION;
-  if (!onboarding && !item && !isCollection) return null;
+  if (!onboarding && !live && !item && !isCollection) return null;
 
   try {
+    // The live mirror's link: POST gives the one that works (or a new one,
+    // 7 days), DELETE stops it at once.
+    if (live) {
+      const id = idOf(live[1]);
+      if (!id) return json({ error: 'no such prospect' }, 404);
+      if (request.method === 'POST') {
+        const link = await ensureLiveLink(env.DB, id);
+        if (!link) return json({ error: 'no such prospect' }, 404);
+        // The address the client opens: always the public one, also when
+        // copied from the Mac (same database). The demo keeps its own.
+        const origin = env.DEMO === 'on' ? url.origin : PUBLIC_ORIGIN;
+        return json({ live: { expires_at: link.expires_at, url: `${origin}/live/${link.token}` } });
+      }
+      if (request.method === 'DELETE') {
+        return await revokeLiveLink(env.DB, id)
+          ? new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
+          : json({ error: 'no such prospect' }, 404);
+      }
+      return json({ error: 'method not allowed' }, 405);
+    }
+
     if (onboarding) {
       const id = idOf(onboarding[1]);
       if (!id) return json({ error: 'no such prospect' }, 404);

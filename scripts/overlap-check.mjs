@@ -37,7 +37,7 @@ async function sessionCookie() {
 const DEMO_SLUGS = JSON.parse(readFileSync(resolve(root, 'demo/registry.json'), 'utf8')).map((p) => p.slug);
 const ROUTES = [
   '/', '/projects', ...DEMO_SLUGS.slice(0, 2).map((slug) => `/p/${slug}`),
-  '/missions', '/leads', '/pipeline', '/pipeline/1', '/onboarding/1', '/finance', '/finance/1', '/admin',
+  '/missions', '/leads', '/pipeline', '/pipeline/1', '/pipeline/8', '/onboarding/1', '/onboarding/8', '/finance', '/finance/1', '/admin',
 ];
 // 1024 and 768 as well: the top bar changes layout at 900 px, and nothing
 // between the desktop and the phone width was being looked at.
