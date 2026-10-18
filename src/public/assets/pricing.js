@@ -8,7 +8,8 @@
 // "à chiffrer" in the estimate.
 
 export const PRICES = {
-  site: { label: 'Un site', once: 1200, monthly: 70 },
+  // Andy, 19 Oct: "2000 is very reasonable for a website … and 100 a month."
+  site: { label: 'Un site', once: 2000, monthly: 100 },
   // Waiting for Andy's confirmation (NIRMATA proposed +€800 from his Morel tiers).
   cms: { label: 'Un éditeur', once: null, monthly: null },
   portal: { label: 'Un portail pour vous', once: null, monthly: null },
@@ -21,16 +22,20 @@ export const PRICES = {
 
 /**
  * PRICE POINTS Andy reads from during a call (F32: "with this, with that,
- * without that"), on his side only. Source: the tiers he sent Dr Morel on
- * 14 Oct (reply to her budget question): from €1,200, €2,000 with management
- * and booking, €3,000 with a shoot day; care €70 a month. Change them here.
+ * without that"), on his side only. Andy, 19 Oct: the site €2,000 and €100 a
+ * month. The two bigger tiers wait for his prices (null = "à chiffrer").
+ * `quoted` reminds him what one prospect was already told, so a meeting
+ * never contradicts an email.
  */
 export const PRICE_POINTS = {
-  monthly: 70,
+  monthly: 100,
   tiers: [
-    { label: 'Site seul', once: 1200, includes: 'Le site, en ligne, tenu à jour par nous' },
-    { label: 'Site + gestion + prise de rendez-vous', once: 2000, includes: 'Un éditeur pour modifier vous-même, la prise de rendez-vous intégrée' },
-    { label: 'Site + gestion + RDV + journée de tournage', once: 3000, includes: 'Tout ce qui précède, et une journée photo/vidéo au cabinet' },
+    { label: 'Site seul', once: 2000, includes: 'Le site, en ligne, tenu à jour par nous' },
+    { label: 'Site + gestion + prise de rendez-vous', once: null, includes: 'Un éditeur pour modifier vous-même, la prise de rendez-vous intégrée' },
+    { label: 'Site + gestion + RDV + journée de tournage', once: null, includes: 'Tout ce qui précède, et une journée photo/vidéo au cabinet' },
+  ],
+  quoted: [
+    { email: 'claire.morel@clinicplast.example', text: 'Dr Morel was quoted on 14 Oct: from €1,200 · €2,000 with management + booking · €3,000 with a shoot day · €70/month.' },
   ],
 };
 

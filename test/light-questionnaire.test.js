@@ -30,10 +30,10 @@ describe('the light questionnaire (Andy, F27)', () => {
 });
 
 describe('the budget estimate (HQ only)', () => {
-  it('prices a site at €1,200 + €70/month and leaves unpriced options "à chiffrer"', () => {
-    expect(PRICES.site).toMatchObject({ once: 1200, monthly: 70 });
+  it('prices a site at €2,000 + €100/month and leaves unpriced options "à chiffrer"', () => {
+    expect(PRICES.site).toMatchObject({ once: 2000, monthly: 100 });
     const site = estimate({ 'light.needs': ['site'] });
-    expect(priceText(site)).toBe('€1,200 + €70/month');
+    expect(priceText(site)).toBe('€2,000 + €100/month');
     expect(site.pending).toBe(0);
     const more = estimate({ 'light.needs': ['site', 'patients'], 'light.pro_photos': 'shoot' });
     expect(more.lines.map((l) => l.id)).toEqual(['site', 'patients', 'photo']);
@@ -45,7 +45,7 @@ describe('the budget estimate (HQ only)', () => {
   it('uses whatever Andy fills into the price table', () => {
     const prices = { ...PRICES, cms: { label: 'CMS', once: 400, monthly: 10 } };
     const est = estimate({ 'light.needs': ['site', 'cms'] }, prices);
-    expect([est.once, est.monthly, est.pending]).toEqual([1600, 80, 0]);
+    expect([est.once, est.monthly, est.pending]).toEqual([2400, 110, 0]);
   });
 
   it('never reaches the live mirror', () => {
@@ -53,7 +53,7 @@ describe('the budget estimate (HQ only)', () => {
       answers: { 'light.needs': ['site', 'patients'], 'light.practice': 'solo', 'light.practice.name': 'Hidden Name' } });
     const html = livePage(model, 'n');
     expect(html).toContain('Vos patients échangent avec vous\u00a0');
-    expect(html).not.toMatch(/€|1200|1,200|Budget|à chiffrer/);
+    expect(html).not.toMatch(/€|2,000|Budget|à chiffrer/);
     expect(html).not.toContain('Hidden Name');
     expect(html).not.toContain('Quel est le nom du cabinet');
   });
@@ -105,10 +105,10 @@ describe('F32: the Fontaine dry run', () => {
 });
 
 describe('F32: price points for Andy', () => {
-  it('lists the tiers he quoted (from €1,200, €2,000, €3,000; €70 a month)', async () => {
+  it('lists the site at €2,000 and €100 a month (Andy, 19 Oct), the bigger tiers waiting for his price', async () => {
     const { PRICE_POINTS } = await import('../src/public/assets/pricing.js');
-    expect(PRICE_POINTS.tiers.map((x) => x.once)).toEqual([1200, 2000, 3000]);
-    expect(PRICE_POINTS.monthly).toBe(70);
+    expect(PRICE_POINTS.tiers.map((x) => x.once)).toEqual([2000, null, null]);
+    expect(PRICE_POINTS.monthly).toBe(100);
   });
 
   it('keeps a hidden panel hidden (a grid would otherwise override [hidden])', async () => {
