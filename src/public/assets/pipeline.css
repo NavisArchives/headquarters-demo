@@ -108,10 +108,24 @@ a.pl-row__v:hover { text-decoration: underline; }
 .pl-entity__links a { font-size: 12.5px; color: var(--green); text-decoration: none; overflow-wrap: anywhere; min-height: 24px; display: inline-flex; align-items: center; }
 .pl-entity__links a:hover { text-decoration: underline; }
 
-/* Which questionnaire: the full one, or "Site web (léger)". */
-.pl-seg { display: inline-grid; grid-auto-flow: column; justify-self: start; width: max-content; max-width: 100%; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; }
-.pl-seg__btn { font: inherit; font-size: 13px; min-height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; white-space: nowrap; }
-.pl-seg__btn[aria-pressed="true"] { background: var(--ink); color: var(--card); }
+/* Which questionnaire (F31): a template, then tailored per prospect. */
+.pl-setup { display: grid; gap: 10px; margin-bottom: 14px; }
+.pl-setup__top { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pl-setup__pick { flex: 1 1 220px; min-width: 0; min-height: 36px; }
+.pl-setup__more { border: 1px solid var(--line-soft); border-radius: 14px; padding: 4px 12px; }
+.pl-setup__more summary { cursor: pointer; padding: 8px 0; font-size: 13.5px; color: var(--ink-2); }
+.pl-setup__more[open] { padding-bottom: 12px; }
+.pl-setup__sec { padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.pl-setup__sec.is-off { opacity: .65; }
+.pl-setup__fields { display: grid; gap: 4px; padding: 6px 0 0 26px; }
+.pl-check { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: 14px; cursor: pointer; }
+.pl-check b { font-weight: 500; }
+.pl-check.is-small { font-size: 13px; color: var(--ink-2); min-height: 28px; }
+.pl-check.is-own { justify-content: space-between; cursor: default; }
+.pl-check input { width: 16px; height: 16px; accent-color: var(--green); flex: none; }
+.pl-setup__add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-top: 4px; }
+.pl-setup__add.is-media { grid-template-columns: minmax(0, 1fr); }
+.pl-setup__add.is-media .btn { justify-self: start; }
 
 /* The light questionnaire's budget: Andy's eyes only. */
 .pl-budget { margin-top: 18px; padding: 14px 16px; border-radius: 14px; border: 1px dashed var(--line); }

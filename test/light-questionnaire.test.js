@@ -7,11 +7,11 @@ const fieldOf = (key) => LIGHT_SECTIONS.flatMap((s) => s.fields).find((f) => f.k
 
 describe('the light questionnaire (Andy, F27)', () => {
   it('has six sections, starts with "Un site" ticked, and asks what Andy reads aloud', () => {
-    expect(LIGHT_SECTIONS.map((s) => s.fr)).toEqual(['La formule', 'Le nom', 'Les langues', 'Les pages', 'Les photos', 'Domaine et calendrier']);
+    expect(LIGHT_SECTIONS.map((s) => s.fr)).toEqual(['La formule', 'Site personnel ou site du cabinet\u00a0?', 'Les langues', 'Les pages', 'Les photos', 'Domaine et calendrier']);
     const needs = fieldOf('light.needs');
     expect(needs.fr).toBe('Quels sont vos besoins\u00a0?');
     expect(needs.preset).toEqual(['site']);
-    expect(needs.options.map((o) => o.fr)).toEqual(['Un site', 'Un système de gestion', 'Un portail pour vous', 'Un espace patients', 'Le paquet réseaux sociaux', 'Le paquet photo']);
+    expect(needs.options.map((o) => o.fr)).toEqual(['Un site', 'Un éditeur (vous modifiez vous-même)', 'Un portail pour vous', 'Un espace patients', 'Réseaux sociaux', 'Paquet photo']);
     expect(needs.options.every((o) => !/^Un site \+/.test(o.fr))).toBe(true);
     expect(fieldOf('light.pro_photos').hint.fr).toMatch(/incluses dans le paquet photo/);
   });

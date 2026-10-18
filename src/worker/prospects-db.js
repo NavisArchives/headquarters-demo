@@ -3,6 +3,9 @@
 // are: one subject per module.
 
 import { ValidationError, nowIso, cleanDay } from './db.js';
+import {
+  cleanConfig, configFor, resolveSections, fieldShown, clientWritable, BUILTIN_TEMPLATES,
+} from '../public/assets/onboarding-form.js';
 
 /** The pipeline, in order. Won and lost are where a deal ends. */
 export const PROSPECT_STAGES = Object.freeze(['lead', 'meeting', 'onboarding', 'proposal', 'contract', 'won', 'lost']);
@@ -23,7 +26,7 @@ const ANSWER_KEY = /^[a-z0-9_.-]{1,80}$/;
 const ENTITY_ID = /^[a-z0-9-]{1,40}$/;
 
 const LIST_COLUMNS = `p.id, p.name, p.organisation, p.email, p.phone, p.address, p.brand, p.stage, p.next_step, p.next_at,
-  p.lead_uid, p.gmail_thread, p.entities, p.notes, p.template, p.live_token, p.live_expires_at, p.onboarding_updated_at, p.lost_reason, p.position, p.created_at, p.updated_at,
+  p.lead_uid, p.gmail_thread, p.entities, p.notes, p.template, p.form_config, p.live_token, p.live_expires_at, p.onboarding_updated_at, p.lost_reason, p.position, p.created_at, p.updated_at,
   (SELECT COUNT(*) FROM json_each(p.onboarding)) AS onboarding_answers,
   l.name AS lead_name`;
 
@@ -120,9 +123,12 @@ function parseJson(text, fallback) {
 
 function shape(row) {
   if (!row) return row;
-  const { onboarding, ...rest } = row;
+  const { onboarding, form_config: formConfig, ...rest } = row;
+  const own = formConfig ? parseJson(formConfig, null) : null;
   return {
     ...rest,
+    form_config: own,
+    config: configFor({ form_config: own, template: row.template }),
     entities: parseJson(row.entities, []),
     ...(onboarding !== undefined ? { onboarding: parseJson(onboarding, {}) } : {}),
   };
@@ -153,7 +159,7 @@ export async function getProspect(db, id) {
 }
 
 const WRITABLE = ['name', 'organisation', 'email', 'phone', 'address', 'brand', 'stage', 'next_step', 'next_at',
-  'lead_uid', 'gmail_thread', 'entities', 'notes', 'template', 'lost_reason', 'position'];
+  'lead_uid', 'gmail_thread', 'entities', 'notes', 'template', 'form_config', 'lost_reason', 'position'];
 
 async function cleanField(db, field, value) {
   switch (field) {
@@ -174,6 +180,9 @@ async function cleanField(db, field, value) {
     }
     case 'entities': return JSON.stringify(cleanEntities(value));
     case 'notes': return cleanText(value ?? '', 'notes', { max: NOTES_MAX }) ?? '';
+    case 'form_config':
+      if (value === null) return null;
+      try { return JSON.stringify(cleanConfig(value)); } catch (error) { throw new ValidationError(error.message, 'form_config'); }
     case 'template':
       if (!PROSPECT_TEMPLATES.includes(value)) throw new ValidationError('template must be full or light', 'template');
       return value;
@@ -186,7 +195,8 @@ async function cleanField(db, field, value) {
 }
 
 export async function createProspect(db, input = {}) {
-  const fields = { name: input.name, stage: input.stage ?? 'lead', brand: input.brand ?? 'realis' };
+  // A new prospect starts on the base questionnaire (F31); 'full' is Dr Renard's.
+  const fields = { name: input.name, stage: input.stage ?? 'lead', brand: input.brand ?? 'realis', template: input.template ?? 'light' };
   for (const field of WRITABLE) if (input[field] !== undefined && !(field in fields)) fields[field] = input[field];
   const columns = [];
   const values = [];
@@ -239,7 +249,7 @@ export async function getOnboarding(db, id) {
   return row ? safeForm(row) : null;
 }
 
-const SAFE_COLUMNS = 'id, name, organisation, brand, template, entities, onboarding, onboarding_updated_at';
+const SAFE_COLUMNS = 'id, name, organisation, brand, template, form_config, entities, onboarding, onboarding_updated_at';
 
 function safeForm(row) {
   return {
@@ -248,6 +258,7 @@ function safeForm(row) {
     organisation: row.organisation,
     brand: row.brand,
     template: row.template ?? 'full',
+    config: configFor({ form_config: row.form_config ? parseJson(row.form_config, null) : null, template: row.template }),
     entities: parseJson(row.entities, []),
     answers: parseJson(row.onboarding, {}),
     updated_at: row.onboarding_updated_at,
@@ -256,11 +267,23 @@ function safeForm(row) {
 
 /* ---- the live mirror (/live/<token>) ---- */
 
-export const LIVE_TOKEN = /^[0-9a-f]{64}$/;
+// The first links were 64 hex characters; since F31 a link reads
+// /live/<name>-<6 characters> (30 bits, with expiry and a cap on wrong tries).
+// Both keep working until they expire.
+export const LIVE_TOKEN = /^(?:[0-9a-f]{64}|[a-z0-9]{1,24}-[a-z2-7]{6})$/;
+const CODE_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
 
-function newToken() {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+/** "Dr Luc Fontaine" → "fontaine": the family name, readable in a link. */
+export function linkName(name) {
+  const words = String(name).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w && !['dr', 'docteur', 'prof', 'pr'].includes(w));
+  return (words.at(-1) ?? 'client').slice(0, 24) || 'client';
+}
+
+function newToken(name) {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  const code = [...bytes].map((b) => CODE_ALPHABET[b & 31]).join('');
+  return `${linkName(name)}-${code}`;
 }
 
 /**
@@ -270,17 +293,26 @@ function newToken() {
  */
 export async function ensureLiveLink(db, id, now = Date.now()) {
   assertId(id);
-  const row = await db.prepare('SELECT live_token, live_expires_at FROM prospects WHERE id = ?').bind(id).first();
+  const row = await db.prepare('SELECT name, live_token, live_expires_at FROM prospects WHERE id = ?').bind(id).first();
   if (!row) return null;
   const at = new Date(now).toISOString();
   if (row.live_token && row.live_expires_at && row.live_expires_at > at) {
     return { token: row.live_token, expires_at: row.live_expires_at };
   }
-  const token = newToken();
   const expires = new Date(now + LIVE_DAYS * 86400000).toISOString();
-  await db.prepare('UPDATE prospects SET live_token = ?, live_expires_at = ?, updated_at = ? WHERE id = ?')
-    .bind(token, expires, at, id).run();
-  return { token, expires_at: expires };
+  // A clash with another prospect's link is a one-in-a-billion: try again.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const token = newToken(row.name);
+    try {
+      // eslint-disable-next-line no-await-in-loop -- one write, retried only on a clash
+      await db.prepare('UPDATE prospects SET live_token = ?, live_expires_at = ?, updated_at = ? WHERE id = ?')
+        .bind(token, expires, at, id).run();
+      return { token, expires_at: expires };
+    } catch (error) {
+      if (!/UNIQUE/i.test(String(error?.message))) throw error;
+    }
+  }
+  throw new Error('could not make a live link');
 }
 
 /** Stop the live link at once. False when there is no such prospect. */
@@ -355,4 +387,84 @@ export async function saveOnboarding(db, id, changes) {
     return null;
   }
   return { answers: parseJson(row.onboarding, {}), updated_at: row.onboarding_updated_at };
+}
+
+/* ---- the client typing on his live page (F31) ---- */
+
+export const CLIENT_WRITES_PER_MINUTE = 30;
+const CLIENT_TEXT_MAX = { text: 300, long: 2000 };
+
+export class TooManyWrites extends Error {}
+
+/**
+ * The client writes one open text answer through his live link: only a text
+ * question his questionnaire shows right now, only text, short. Checked first,
+ * counted (at most 30 a minute), then saved like Andy's own answers.
+ */
+export async function clientWrite(db, token, key, value, now = Date.now()) {
+  const form = await getLiveView(db, token, now);
+  if (!form) return null;
+  const field = resolveSections(form.config).flatMap((s) => s.fields).find((f) => f.key === key);
+  if (!field || !clientWritable(field) || !fieldShown(field, form.answers)) throw new ValidationError('this answer is not yours to write', 'key');
+  if (value !== null && typeof value !== 'string') throw new ValidationError('text only', 'value');
+  const text = value === null ? null : value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+  if (text !== null && text.length > CLIENT_TEXT_MAX[field.type]) throw new ValidationError(`at most ${CLIENT_TEXT_MAX[field.type]} characters`, 'value');
+
+  const minute = new Date(now).toISOString().slice(0, 16);
+  const counted = await db.prepare(
+    `UPDATE prospects SET live_write_count = CASE WHEN live_write_minute = ? THEN live_write_count + 1 ELSE 1 END,
+       live_write_minute = ? WHERE live_token = ? RETURNING live_write_count`,
+  ).bind(minute, minute, token).first();
+  if (!counted) return null;
+  if (counted.live_write_count > CLIENT_WRITES_PER_MINUTE) throw new TooManyWrites('too many changes: wait a minute');
+  return saveOnboarding(db, form.id, { [key]: text === '' ? null : text });
+}
+
+/* ---- wrong live links: a cap per address and minute ---- */
+
+export const LIVE_MISSES_PER_MINUTE = 20;
+
+/** Whether this address has tried too many wrong links this minute. */
+export async function liveBlocked(db, address, now = Date.now()) {
+  const minute = new Date(now).toISOString().slice(0, 16);
+  const row = await db.prepare('SELECT count FROM live_misses WHERE address = ? AND minute = ?').bind(address, minute).first();
+  return (row?.count ?? 0) >= LIVE_MISSES_PER_MINUTE;
+}
+
+/** Count one wrong link, and forget counts older than an hour. */
+export async function recordLiveMiss(db, address, now = Date.now()) {
+  const minute = new Date(now).toISOString().slice(0, 16);
+  const hourAgo = new Date(now - 3600000).toISOString().slice(0, 16);
+  await db.batch([
+    db.prepare(`INSERT INTO live_misses (address, minute, count) VALUES (?, ?, 1)
+                ON CONFLICT (address, minute) DO UPDATE SET count = count + 1`).bind(address, minute),
+    db.prepare('DELETE FROM live_misses WHERE minute < ?').bind(hourAgo),
+  ]);
+}
+
+/* ---- saved questionnaire templates (F31) ---- */
+
+/** The built-in templates, then the ones Andy saved. */
+export async function listTemplates(db) {
+  const { results } = await db.prepare('SELECT id, name, config, updated_at FROM onboarding_templates ORDER BY name').all();
+  return [
+    ...BUILTIN_TEMPLATES.map((tpl) => ({ id: tpl.id, name: tpl.name, builtin: true, config: tpl.config })),
+    ...(results ?? []).map((r) => ({ id: `saved-${r.id}`, name: r.name, builtin: false, config: parseJson(r.config, null), updated_at: r.updated_at })),
+  ];
+}
+
+/** Save a setup under a name; the same name again replaces it. */
+export async function saveTemplate(db, input = {}) {
+  const name = cleanText(input.name, 'name', { required: true, max: 80 });
+  if (BUILTIN_TEMPLATES.some((tpl) => tpl.name.toLowerCase() === name.toLowerCase())) {
+    throw new ValidationError('that name is a built-in template: choose another', 'name');
+  }
+  let config;
+  try { config = cleanConfig(input.config); } catch (error) { throw new ValidationError(error.message, 'config'); }
+  const at = nowIso();
+  await db.prepare(
+    `INSERT INTO onboarding_templates (name, config, created_at, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (name) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`,
+  ).bind(name, JSON.stringify(config), at, at).run();
+  return (await listTemplates(db)).find((tpl) => tpl.name === name);
 }

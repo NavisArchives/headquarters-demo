@@ -196,7 +196,7 @@ describe('/api/prospects', () => {
       await call(database, 'PATCH', `/api/prospects/${prospect.id}/onboarding`, { answers: { 'team.size': '6-10' } });
       const res = await call(database, 'GET', `/api/prospects/${prospect.id}/onboarding`);
       const body = await res.json();
-      expect(Object.keys(body.onboarding).sort()).toEqual(['answers', 'brand', 'entities', 'id', 'name', 'organisation', 'template', 'updated_at']);
+      expect(Object.keys(body.onboarding).sort()).toEqual(['answers', 'brand', 'config', 'entities', 'id', 'name', 'organisation', 'template', 'updated_at']);
       const text = JSON.stringify(body);
       for (const secret of ['helene@example.com', 'price anchor', 'meeting', 'surgeons-demo/marchal', '1a116b914055d29d', 'Rue des Tilleuls']) {
         expect(text).not.toContain(secret);
@@ -228,7 +228,7 @@ describe('the light questionnaire and the live mirror (migration 0017)', () => {
     await withDatabase(async (database) => {
       const made = await pdb.createProspect(database, { ...MARCHAL, template: 'light' });
       expect(made.template).toBe('light');
-      expect((await pdb.createProspect(database, { name: 'Dr X' })).template).toBe('full');
+      expect((await pdb.createProspect(database, { name: 'Dr X' })).template).toBe('light');
       await expect(pdb.updateProspect(database, made.id, { template: 'short' })).rejects.toThrow(/template/);
       expect((await pdb.getOnboarding(database, made.id)).template).toBe('light');
     });
@@ -238,7 +238,7 @@ describe('the light questionnaire and the live mirror (migration 0017)', () => {
     await withDatabase(async (database) => {
       const { prospect } = await (await call(database, 'POST', '/api/prospects', { ...MARCHAL, template: 'light' })).json();
       const first = await (await call(database, 'POST', `/api/prospects/${prospect.id}/live`)).json();
-      expect(first.live.url).toMatch(/^https:\/\/hq\.example\.com\/live\/[0-9a-f]{64}$/);
+      expect(first.live.url).toMatch(/^https:\/\/hq\.example\.com\/live\/marchal-[a-z2-7]{6}$/);
       const again = await (await call(database, 'POST', `/api/prospects/${prospect.id}/live`)).json();
       expect(again.live.url).toBe(first.live.url);
       const days = (Date.parse(first.live.expires_at) - Date.now()) / 86400000;
@@ -298,6 +298,94 @@ describe('the light questionnaire and the live mirror (migration 0017)', () => {
       expect(html).not.toContain('<script>x');
       expect(html).not.toContain('<img src=x>');
       expect(html).toContain('&lt;script&gt;');
+    });
+  });
+});
+
+const post = (database, path, body, ip = '203.0.113.7') => {
+  const url = new URL(`https://hq.example.com${path}`);
+  return handleLive(new Request(url, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip } }), { DB: database }, url);
+};
+
+describe('F31: tailored questionnaires, templates, the client typing, short links (migration 0018)', () => {
+  it('tailors one prospect: sections, hidden questions, own questions, videos; refuses junk', async () => {
+    await withDatabase(async (database) => {
+      const made = await pdb.createProspect(database, { name: 'Dr Y' });
+      expect(made.config.sections[0]).toBe('format');
+      const config = { ...made.config, off: ['light.languages'], custom: [{ key: 'custom.a1', section: 'pages', label: 'Une page sur la recherche ?' }],
+        media: [{ url: 'https://cdn.example.com/reel.mp4', poster: 'https://cdn.example.com/reel.jpg', title: 'Interview' }] };
+      const saved = await pdb.updateProspect(database, made.id, { form_config: config });
+      expect(saved.config.custom[0].label).toBe('Une page sur la recherche ?');
+      const form = await pdb.getOnboarding(database, made.id);
+      expect(form.config.off).toEqual(['light.languages']);
+      await expect(pdb.updateProspect(database, made.id, { form_config: { sections: ['nope'] } })).rejects.toThrow(/unknown section/);
+      await expect(pdb.updateProspect(database, made.id, { form_config: { ...config, media: [{ url: 'javascript:alert(1)' }] } })).rejects.toThrow(/https/);
+      // Back to the built-in setup.
+      expect((await pdb.updateProspect(database, made.id, { form_config: null })).config.sections).toContain('domain');
+    });
+  });
+
+  it('lists the two built-in templates and saves Andy’s under a name, replacing the same name', async () => {
+    await withDatabase(async (database) => {
+      const list = await (await call(database, 'GET', '/api/onboarding-templates')).json();
+      expect(list.templates.map((x) => x.name)).toEqual(['Base (site)', 'Complet (Dr Renard)']);
+      const config = { sections: ['format', 'domain'], off: [], custom: [], media: [] };
+      expect((await call(database, 'POST', '/api/onboarding-templates', { name: 'Court', config })).status).toBe(201);
+      await call(database, 'POST', '/api/onboarding-templates', { name: 'Court', config: { ...config, sections: ['format'] } });
+      const again = await (await call(database, 'GET', '/api/onboarding-templates')).json();
+      expect(again.templates.filter((x) => x.name === 'Court').map((x) => x.config.sections)).toEqual([['format']]);
+      expect((await call(database, 'POST', '/api/onboarding-templates', { name: 'Base (site)', config })).status).toBe(400);
+    });
+  });
+
+  it('lets the client type an open answer, and nothing else', async () => {
+    await withDatabase(async (database) => {
+      const made = await pdb.createProspect(database, { ...MARCHAL, template: 'light' });
+      const { token } = await pdb.ensureLiveLink(database, made.id);
+      expect(token).toMatch(/^marchal-[a-z2-7]{6}$/);
+      await pdb.saveOnboarding(database, made.id, { 'light.domain': 'yes' });
+      const ok = await post(database, `/live/${token}/answer`, { key: 'light.domain.name', value: 'drmarchal.be' });
+      expect(ok.status).toBe(200);
+      expect((await pdb.getOnboarding(database, made.id)).answers['light.domain.name']).toBe('drmarchal.be');
+      // A choice stays Andy's; a hidden question is not open; too long is refused.
+      expect((await post(database, `/live/${token}/answer`, { key: 'light.languages', value: 'fr' })).status).toBe(400);
+      expect((await post(database, `/live/${token}/answer`, { key: 'light.practice.name', value: 'X' })).status).toBe(400);
+      expect((await post(database, `/live/${token}/answer`, { key: 'light.domain.name', value: 'x'.repeat(301) })).status).toBe(400);
+      expect((await post(database, `/live/${token}/answer`, { key: 'light.domain.name', value: { a: 1 } })).status).toBe(400);
+      // At most 30 a minute.
+      let last;
+      for (let i = 0; i < 31; i += 1) last = await post(database, `/live/${token}/answer`, { key: 'light.start.date', value: `mars ${i}` });
+      expect(last.status).toBe(429);
+      // A revoked link writes nothing.
+      await pdb.revokeLiveLink(database, made.id);
+      expect((await post(database, `/live/${token}/answer`, { key: 'light.start.date', value: 'avril' })).status).toBe(404);
+    });
+  });
+
+  it('keeps the first 64-character links working until they expire', async () => {
+    await withDatabase(async (database) => {
+      const made = await pdb.createProspect(database, MARCHAL);
+      const old = 'a'.repeat(64);
+      await database.prepare('UPDATE prospects SET live_token = ?, live_expires_at = ? WHERE id = ?')
+        .bind(old, new Date(Date.now() + 86400000).toISOString(), made.id).run();
+      expect((await live(database, `/live/${old}`)).status).toBe(200);
+      // Copying again gives the same one while it works.
+      expect((await pdb.ensureLiveLink(database, made.id)).token).toBe(old);
+    });
+  });
+
+  it('stops answering an address after 20 wrong links in a minute', async () => {
+    await withDatabase(async (database) => {
+      const made = await pdb.createProspect(database, MARCHAL);
+      const { token } = await pdb.ensureLiveLink(database, made.id);
+      const get = (path) => {
+        const url = new URL(`https://hq.example.com${path}`);
+        return handleLive(new Request(url, { headers: { 'CF-Connecting-IP': '198.51.100.9' } }), { DB: database }, url);
+      };
+      for (let i = 0; i < 20; i += 1) expect((await get(`/live/marchal-aaaa${String.fromCharCode(97 + (i % 26))}${i % 2 ? 'b' : 'c'}`)).status).toBe(404);
+      expect((await get(`/live/${token}`)).status).toBe(429);
+      // Another address is not affected.
+      expect((await live(database, `/live/${token}`)).status).toBe(200);
     });
   });
 });

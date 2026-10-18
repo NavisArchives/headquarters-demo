@@ -98,8 +98,10 @@ INSERT INTO prospects (id, name, organisation, email, address, brand, stage, nex
   'Finish the questionnaire', date('now'), '[{"id":"clinique-aurore","name":"Clinique Aurore","kind":"Clinique"}]', '', '{}', NULL, '2026-09-20T14:20:00Z', '2026-09-20T14:20:00Z'),
  (6, 'Vermeer & Co', 'Notaries', 'office@vermeer.example', NULL, 'realis', 'won', '', NULL, '[]', '', '{}', NULL, '2026-08-01T10:00:00Z', '2026-09-01T10:00:00Z'),
  (7, 'Brasserie Nova', 'Restaurant', NULL, NULL, 'archive', 'lost', '', NULL, '[]', '', '{}', NULL, '2026-09-08T10:00:00Z', '2026-09-08T10:30:00Z');
--- A surgeon on the short "Site web (léger)" questionnaire (migration 0017).
+-- A surgeon on the base questionnaire (migrations 0017–0018), tailored: one
+-- own question and one example video.
 INSERT INTO prospects (id, name, organisation, email, brand, stage, next_step, next_at, template, entities, notes, onboarding, onboarding_updated_at, created_at, updated_at) VALUES
  (8, 'Dr Paul Lemaire', 'Clinique Lemaire', 'paul@lemaire.example', 'realis', 'meeting', 'Call (Google Meet)', date('now', '+2 days') || 'T11:00', 'light',
   '[]', 'Internal: website 1,200 + 70/month.', '{"light.needs":["site","patients"],"light.practice":"clinic","light.practice.name":"Clinique Lemaire","light.languages":"fr","light.areas":["face","breasts"],"light.pro_photos":"shoot"}',
   '2026-09-21T10:00:00Z', '2026-09-21T09:00:00Z', '2026-09-21T10:00:00Z');
+UPDATE prospects SET form_config = '{"sections":["format","brand","languages","pages","photos","domain","inspiration"],"off":[],"custom":[{"key":"custom.demo1","section":"pages","label":"Une page sur vos travaux de recherche ?"}],"media":[{"url":"https://example.com/interview-reel","title":"Interview, format court"}]}' WHERE id = 8;

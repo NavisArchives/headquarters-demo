@@ -1,11 +1,12 @@
 import { ValidationError } from '../db.js';
 import {
   listProspects, getProspect, createProspect, updateProspect, deleteProspect, getOnboarding, saveOnboarding,
-  ensureLiveLink, revokeLiveLink,
+  ensureLiveLink, revokeLiveLink, listTemplates, saveTemplate,
 } from '../prospects-db.js';
 import { PUBLIC_ORIGIN } from '../calendar.js';
 
 const COLLECTION = '/api/prospects';
+const TEMPLATES = '/api/onboarding-templates';
 const ITEM = /^\/api\/prospects\/([^/]+)$/;
 const ONBOARDING = /^\/api\/prospects\/([^/]+)\/onboarding$/;
 const LIVE = /^\/api\/prospects\/([^/]+)\/live$/;
@@ -51,9 +52,17 @@ export async function handleProspects(request, env, url) {
   const live = LIVE.exec(url.pathname);
   const item = ITEM.exec(url.pathname);
   const isCollection = url.pathname === COLLECTION;
-  if (!onboarding && !live && !item && !isCollection) return null;
+  const isTemplates = url.pathname === TEMPLATES;
+  if (!onboarding && !live && !item && !isCollection && !isTemplates) return null;
 
   try {
+    // The questionnaire templates: the built-in ones and those Andy saved.
+    if (isTemplates) {
+      if (request.method === 'GET') return json({ templates: await listTemplates(env.DB) });
+      if (request.method === 'POST') return json({ template: await saveTemplate(env.DB, await readJsonObject(request)) }, 201);
+      return json({ error: 'method not allowed' }, 405);
+    }
+
     // The live mirror's link: POST gives the one that works (or a new one,
     // 7 days), DELETE stops it at once.
     if (live) {

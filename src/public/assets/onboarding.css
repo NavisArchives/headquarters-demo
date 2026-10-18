@@ -157,8 +157,8 @@ html.safe-view #main { max-width: none; padding: 0; margin: 0; }
 #main > .ob-leave { position: fixed; left: 20px; bottom: 20px; z-index: 20; }
 .ob-leave:hover { color: var(--ob-ink); border-color: var(--ob-ink); }
 
-/* ---- iPad and smaller: the steps become a strip under the top bar ---- */
-@media (max-width: 1100px) {
+/* ---- phone: the steps become a strip under the top bar (the side list stays down to a tablet: F31) ---- */
+@media (max-width: 760px) {
   .ob-top { padding: 14px 20px; gap: 6px 18px; }
   .ob-form { max-width: none; }
   .ob-body { grid-template-columns: minmax(0, 1fr); }
@@ -177,7 +177,7 @@ html.safe-view #main { max-width: none; padding: 0; margin: 0; }
   .ob-form { border-left: 0; padding: 0 24px 120px; }
   .ob-sec { scroll-margin-top: 60px; }
 }
-@media (max-width: 1100px) {
+@media (max-width: 760px) {
   /* On a narrow screen the bar (Quitter) stays on screen, the steps right under it. */
   .ob.is-safe .ob-top { position: sticky; top: 0; }
   .ob.is-safe .ob-steps { top: var(--ob-top-h, 76px); }
@@ -198,3 +198,11 @@ html.safe-view #main { max-width: none; padding: 0; margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   .hold.is-holding .hold__fill { transition-duration: 0s !important; }
 }
+
+/* Example videos (Inspiration réseaux sociaux): portrait, side by side. */
+.ob-media { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; margin-top: 18px; }
+.ob-media__item { margin: 0; display: grid; gap: 6px; }
+.ob-media__item video, .ob-media__item img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; background: var(--ob-band); display: block; }
+.ob-media__link { display: grid; color: var(--ob-ink); text-decoration: none; border: 1px solid var(--ob-line); }
+.ob-media__link span { padding: 10px 12px; font-size: 14px; }
+.ob-media__item figcaption { font-size: 13.5px; color: var(--ob-muted); }

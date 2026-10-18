@@ -8,7 +8,7 @@ import { el } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { openModal, toast } from '../leads-ui.js';
 import { dueBadge, localDay } from '../todos.js';
-import { progress, summarise, TEMPLATES, TEMPLATE_NAMES } from '../onboarding-form.js';
+import { progress, summarise, resolveSections, LIBRARY, t } from '../onboarding-form.js';
 import { openClientView } from '../safe-view.js';
 import { estimate, priceText } from '../pricing.js';
 import { identity } from '../identity.js';
@@ -333,6 +333,190 @@ function row(label, value, href) {
   return r;
 }
 
+/* ------------------------------------------------- questionnaire setup --- */
+
+/**
+ * Which questionnaire this prospect gets (F31): a template to start from, and
+ * per prospect the sections and questions on or off, Andy's own questions,
+ * and example videos. "Save as template" keeps the current setup by name.
+ */
+let setupOpen = false; // the "Tailor" panel stays open across saves
+
+async function questionnaireSetup(p, save) {
+  const config = structuredClone(p.config);
+  const box = el('div', 'pl-setup');
+  const top = el('div', 'pl-setup__top');
+  let templates = [];
+  try { templates = (await apiFetch('/api/onboarding-templates')).templates; } catch { /* the setup still works without the list */ }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const pick = el('select', 'text-input pl-setup__pick');
+  pick.setAttribute('aria-label', 'Questionnaire template');
+  const current = templates.find((tpl) => same(tpl.config, config));
+  const custom = el('option', null, current ? 'Template…' : 'Tailored for this prospect');
+  custom.value = '';
+  pick.appendChild(custom);
+  for (const tpl of templates) {
+    const option = el('option', null, tpl.builtin ? tpl.name : `${tpl.name} (saved)`);
+    option.value = tpl.id;
+    pick.appendChild(option);
+  }
+  pick.value = current?.id ?? '';
+  pick.addEventListener('change', () => {
+    const tpl = templates.find((x) => x.id === pick.value);
+    if (tpl) save(structuredClone(tpl.config), `Questionnaire · ${tpl.name}`);
+  });
+  const saveAs = el('button', 'btn small', 'Save as template');
+  saveAs.type = 'button';
+  saveAs.addEventListener('click', () => {
+    const { modal, close } = openModal({ className: 'narrow pl-modal', label: 'Save as template' });
+    modal.appendChild(el('h2', null, 'Save this questionnaire as a template'));
+    const name = el('input', 'text-input');
+    name.placeholder = 'Name, e.g. Chirurgien · site + réseaux';
+    name.maxLength = 80;
+    name.setAttribute('aria-label', 'Template name');
+    modal.appendChild(name);
+    const acts = el('div', 'pl-acts');
+    const ok = el('button', 'btn primary', 'Save template');
+    ok.type = 'button';
+    ok.addEventListener('click', async () => {
+      try {
+        const { template } = await send('/api/onboarding-templates', 'POST', { name: name.value, config });
+        close();
+        toast(`Template saved · ${template.name}`);
+      } catch (error) { toast(error?.message || 'Could not save the template'); }
+    });
+    const no = el('button', 'btn quiet', 'Cancel');
+    no.type = 'button';
+    no.addEventListener('click', close);
+    acts.append(ok, no);
+    modal.appendChild(acts);
+    queueMicrotask(() => name.focus());
+  });
+  top.append(pick, saveAs);
+  box.appendChild(top);
+
+  // Tailor it: every section the library has, the ones in use first.
+  const more = el('details', 'pl-setup__more');
+  more.appendChild(el('summary', null, `Tailor the questions · ${config.sections.length} sections`));
+  // Built only while open: a closed panel holds nothing (a folded form still
+  // reports boxes in some browsers, which the layout gates read as overlaps).
+  const body = el('div', 'pl-setup__body');
+  const build = () => { body.replaceChildren(...tailorBlocks(config, save)); };
+  more.addEventListener('toggle', () => {
+    setupOpen = more.open;
+    if (more.open) build(); else body.replaceChildren();
+  });
+  more.appendChild(body);
+  if (setupOpen) { more.open = true; build(); }
+  box.appendChild(more);
+  return box;
+}
+
+/** One block per section of the library: on/off, its questions, Andy's own, the videos. */
+function tailorBlocks(config, save) {
+  const blocks = [];
+  const order = [...config.sections, ...Object.keys(LIBRARY).filter((id) => !config.sections.includes(id))];
+  for (const sectionId of order) {
+    const section = LIBRARY[sectionId];
+    const on = config.sections.includes(sectionId);
+    const block = el('div', `pl-setup__sec${on ? '' : ' is-off'}`);
+    const head = el('label', 'pl-check');
+    const box1 = el('input');
+    box1.type = 'checkbox';
+    box1.checked = on;
+    box1.addEventListener('change', () => {
+      config.sections = box1.checked ? [...config.sections, sectionId] : config.sections.filter((x) => x !== sectionId);
+      if (!config.sections.length) { box1.checked = true; toast('A questionnaire needs at least one section'); return; }
+      save(config, `${box1.checked ? 'Added' : 'Removed'} · ${t(section, 'fr')}`);
+    });
+    head.append(box1, el('b', null, t(section, 'fr')));
+    block.appendChild(head);
+    if (on && sectionId !== 'inspiration') {
+      const list = el('div', 'pl-setup__fields');
+      for (const field of section.fields) {
+        const label = t(field.short ?? field, 'fr') || t(field, 'fr');
+        if (!label) continue;
+        const row = el('label', 'pl-check is-small');
+        const box2 = el('input');
+        box2.type = 'checkbox';
+        box2.checked = !config.off.includes(field.key);
+        box2.addEventListener('change', () => {
+          config.off = box2.checked ? config.off.filter((k) => k !== field.key) : [...config.off, field.key];
+          save(config, `${box2.checked ? 'Shown' : 'Hidden'} · ${label}`);
+        });
+        row.append(box2, el('span', null, label));
+        list.appendChild(row);
+      }
+      for (const own of config.custom.filter((q) => q.section === sectionId)) {
+        const row = el('div', 'pl-check is-small is-own');
+        row.appendChild(el('span', null, own.label));
+        const drop = el('button', 'pl-text', 'Remove');
+        drop.type = 'button';
+        drop.addEventListener('click', () => { config.custom = config.custom.filter((q) => q.key !== own.key); save(config, 'Question removed'); });
+        row.appendChild(drop);
+        list.appendChild(row);
+      }
+      const add = el('form', 'pl-setup__add');
+      const input = el('input', 'text-input');
+      input.placeholder = 'Add your own question (free text)';
+      input.maxLength = 200;
+      input.setAttribute('aria-label', `Own question in ${t(section, 'fr')}`);
+      const go = el('button', 'btn small', 'Add');
+      go.type = 'submit';
+      add.append(input, go);
+      add.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (!input.value.trim()) return;
+        const key = `custom.${Date.now().toString(36).slice(-8)}`;
+        config.custom = [...config.custom, { key, section: sectionId, label: input.value.trim() }];
+        save(config, 'Question added');
+      });
+      list.appendChild(add);
+      block.appendChild(list);
+    }
+    if (on && sectionId === 'inspiration') {
+      const list = el('div', 'pl-setup__fields');
+      for (const [index, item] of config.media.entries()) {
+        const row = el('div', 'pl-check is-small is-own');
+        row.appendChild(el('span', null, item.title || item.url));
+        const drop = el('button', 'pl-text', 'Remove');
+        drop.type = 'button';
+        drop.addEventListener('click', () => { config.media = config.media.filter((_, i) => i !== index); save(config, 'Video removed'); });
+        row.appendChild(drop);
+        list.appendChild(row);
+      }
+      if (!config.media.length) list.appendChild(el('p', 'pl-sub', 'Shown to the client only once it has a video.'));
+      const add = el('form', 'pl-setup__add is-media');
+      const url = el('input', 'text-input');
+      url.placeholder = 'Video link (https://…mp4, or Instagram / YouTube)';
+      url.setAttribute('aria-label', 'Video link');
+      const poster = el('input', 'text-input');
+      poster.placeholder = 'Poster image link (optional)';
+      poster.setAttribute('aria-label', 'Poster image link');
+      const title = el('input', 'text-input');
+      title.placeholder = 'Caption (optional)';
+      title.maxLength = 120;
+      title.setAttribute('aria-label', 'Caption');
+      const go = el('button', 'btn small', 'Add video');
+      go.type = 'submit';
+      add.append(url, poster, title, go);
+      add.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (!url.value.trim()) return;
+        const item = { url: url.value.trim() };
+        if (poster.value.trim()) item.poster = poster.value.trim();
+        if (title.value.trim()) item.title = title.value.trim();
+        config.media = [...config.media, item];
+        save(config, 'Video added');
+      });
+      list.appendChild(add);
+      block.appendChild(list);
+    }
+    blocks.push(block);
+  }
+  return blocks;
+}
+
 export async function renderProspect(ctx = {}, id) {
   ensurePipelineCss();
   const navigate = ctx.navigate;
@@ -465,18 +649,8 @@ export async function renderProspect(ctx = {}, id) {
 
     /* onboarding */
     const ob = card('Onboarding', 'pl-ob');
-    const sections = TEMPLATES[p.template] ?? TEMPLATES.full;
-    const pick = el('div', 'pl-seg');
-    pick.setAttribute('role', 'group');
-    pick.setAttribute('aria-label', 'Questionnaire');
-    for (const [key, label] of Object.entries(TEMPLATE_NAMES)) {
-      const b = el('button', 'pl-seg__btn', label);
-      b.type = 'button';
-      b.setAttribute('aria-pressed', String((p.template ?? 'full') === key));
-      b.addEventListener('click', () => { if ((p.template ?? 'full') !== key) patch({ template: key }, `Questionnaire · ${label}`); });
-      pick.appendChild(b);
-    }
-    ob.appendChild(pick);
+    const sections = resolveSections(p.config);
+    ob.appendChild(await questionnaireSetup(p, (config, message) => patch({ form_config: config }, message)));
     const { done, total } = progress(p.onboarding, sections);
     const meter = el('div', 'pl-meter');
     const fill = el('i');
@@ -535,7 +709,7 @@ export async function renderProspect(ctx = {}, id) {
       ob.appendChild(obActs);
     }
     // The budget, for Andy only: from what was ticked in "La formule" (pricing.js).
-    if (p.template === 'light') {
+    if (p.config.sections.includes('format')) {
       const est = estimate(p.onboarding);
       const box = el('div', 'pl-budget');
       box.appendChild(el('h3', null, 'Budget estimate · internal'));

@@ -11,7 +11,7 @@ import { el } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { toast } from '../leads-ui.js';
 import {
-  TEMPLATES, SOCIAL, SEP, t, socialKeys, sectionAnswered, progress, summarise, fieldShown,
+  SOCIAL, SEP, t, socialKeys, sectionAnswered, progress, summarise, fieldShown, resolveSections, clientWritable, configFor,
 } from '../onboarding-form.js';
 import { enterSafeView, holdButton, safePath, leaveClientView } from '../safe-view.js';
 import { identity } from '../identity.js';
@@ -139,6 +139,34 @@ function textControl({ value, long, label, onChange }) {
   return input;
 }
 
+/** Example videos: a poster and controls, nothing loaded before a click. */
+function mediaGrid(items) {
+  const grid = el('div', 'ob-media');
+  for (const item of items) {
+    const fig = el('figure', 'ob-media__item');
+    if (/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(item.url)) {
+      const video = el('video');
+      video.controls = true;
+      video.preload = 'none';
+      video.playsInline = true;
+      if (item.poster) video.poster = item.poster;
+      video.src = item.url;
+      fig.appendChild(video);
+    } else {
+      const link = el('a', 'ob-media__link');
+      link.href = item.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      if (item.poster) { const img = el('img'); img.src = item.poster; img.alt = ''; img.loading = 'lazy'; link.appendChild(img); }
+      link.appendChild(el('span', null, '▶ Voir la vidéo'));
+      fig.appendChild(link);
+    }
+    if (item.title) fig.appendChild(el('figcaption', null, item.title));
+    grid.appendChild(fig);
+  }
+  return grid;
+}
+
 /* ------------------------------------------------------------- screen --- */
 
 /**
@@ -152,7 +180,8 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
   const entities = form.entities ?? [];
   // French only (Andy, 16 Oct): no language switch on the client's screen.
   const lang = 'fr';
-  const SECTIONS = TEMPLATES[form.template] ?? TEMPLATES.full;
+  // The prospect's own questionnaire (F31): its sections, questions and videos.
+  const SECTIONS = resolveSections(form.config ?? configFor(form));
 
   const root = el('div', `ob${safe ? ' is-safe' : ''}`);
   root.dataset.prospect = String(id);
@@ -175,7 +204,11 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
     if (state === 'saved' || state === 'failed') { saveState = state; paintSave(); }
   });
 
+  // When Andy last typed in each answer: the client's words never overwrite it mid-sentence.
+  const typedAt = {};
+  const textInputs = {};
   const set = (key, value, wait = 250) => {
+    typedAt[key] = Date.now();
     if (value === null) delete answers[key]; else answers[key] = value;
     store.queue(key, value, wait);
     for (const toggle of conditionals) toggle();
@@ -332,10 +365,12 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
       socialRows(host);
       wrap.appendChild(host);
     } else {
-      wrap.appendChild(textControl({
+      const input = textControl({
         value: answers[field.key], long: field.type === 'long', label: t(field, lang),
         onChange: (v) => set(field.key, v, 900),
-      }));
+      });
+      if (clientWritable(field)) textInputs[field.key] = input;
+      wrap.appendChild(input);
     }
     return wrap;
   }
@@ -354,6 +389,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
     const socialHosts = [];
     const entityHosts = [];
     conditionals.length = 0;
+    for (const key of Object.keys(textInputs)) delete textInputs[key];
     SECTIONS.forEach((section, index) => {
       const link = el('a');
       link.appendChild(el('span', 'ob-step__num', String(index + 1).padStart(2, '0')));
@@ -373,7 +409,8 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
       head.appendChild(el('h2', null, t(section, lang)));
       node.appendChild(head);
       if (section.intro) node.appendChild(el('p', 'ob-intro', t(section.intro, lang)));
-      for (const field of section.fields) node.appendChild(fieldNode(field, socialHosts, entityHosts));
+      if (section.media) node.appendChild(mediaGrid(section.media));
+      else for (const field of section.fields) node.appendChild(fieldNode(field, socialHosts, entityHosts));
       main.appendChild(node);
     });
     const sumLink = el('a', 'ob-steps__sum', t(UI.summary, lang));
@@ -433,6 +470,25 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
   }
 
   paintAll();
+
+  // What the client types on his live page shows here within ~2 seconds (F31).
+  // Only the open text answers come in, and never one Andy is typing or just typed.
+  const poll = setInterval(async () => {
+    if (!root.isConnected) { clearInterval(poll); return; }
+    let fresh;
+    try { fresh = (await apiFetch(`/api/prospects/${id}/onboarding`)).onboarding.answers; } catch { return; }
+    let changed = false;
+    for (const [key, input] of Object.entries(textInputs)) {
+      const theirs = fresh[key] ?? null;
+      const ours = answers[key] ?? null;
+      if (theirs === ours || document.activeElement === input || Date.now() - (typedAt[key] ?? 0) < 5000) continue;
+      if (theirs === null) delete answers[key]; else answers[key] = theirs;
+      input.value = theirs ?? '';
+      changed = true;
+    }
+    if (changed) { for (const toggle of conditionals) toggle(); refreshProgress(); paintSummary(); }
+  }, 2000);
+
   // The steps strip sits right under the bar, whatever height the bar has.
   if (safe && typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(() => { root.style.setProperty('--ob-top-h', `${top.getBoundingClientRect().height}px`); });

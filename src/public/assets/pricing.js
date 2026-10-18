@@ -9,11 +9,14 @@
 
 export const PRICES = {
   site: { label: 'Un site', once: 1200, monthly: 70 },
-  cms: { label: 'Un système de gestion', once: null, monthly: null },
+  // Waiting for Andy's confirmation (NIRMATA proposed +€800 from his Morel tiers).
+  cms: { label: 'Un éditeur', once: null, monthly: null },
   portal: { label: 'Un portail pour vous', once: null, monthly: null },
   patients: { label: 'Un espace patients', once: null, monthly: null },
-  social: { label: 'Le paquet réseaux sociaux', once: null, monthly: null },
-  photo: { label: 'Le paquet photo', once: null, monthly: null },
+  // A 6-month package: a shoot day + editing = 33 reels + interviews. Andy gives the price.
+  social: { label: 'Réseaux sociaux (6 mois)', once: null, monthly: null },
+  // Waiting for Andy's confirmation (NIRMATA proposed +€1,800 from his Morel tiers).
+  photo: { label: 'Paquet photo', once: null, monthly: null },
 };
 
 /**

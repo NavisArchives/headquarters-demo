@@ -261,22 +261,21 @@ export const LIGHT_SECTIONS = [
         key: 'light.needs', type: 'chips', ...f('Quels sont vos besoins ?'), short: f('Besoins'), preset: ['site'],
         options: [
           of('site', 'Un site'),
-          of('cms', 'Un système de gestion', 'Vous modifiez le site vous-même.'),
+          of('cms', 'Un éditeur (vous modifiez vous-même)'),
           of('portal', 'Un portail pour vous'),
           of('patients', 'Un espace patients', 'Vos patients échangent avec vous : photos, notes vocales, messages. Comme sur WhatsApp, mais dans votre espace sécurisé.'),
-          of('social', 'Le paquet réseaux sociaux'),
-          of('photo', 'Le paquet photo'),
+          of('social', 'Réseaux sociaux'),
+          of('photo', 'Paquet photo'),
         ],
       },
     ],
   },
   {
-    id: 'brand', ...f('Le nom'),
+    id: 'brand', ...f('Site personnel ou site du cabinet ?'),
     fields: [
       {
-        key: 'light.practice', type: 'choice',
-        ...f('Le site concerne votre pratique individuelle, ou un cabinet ou une clinique avec plusieurs praticiens ?'), short: f('Le site concerne'),
-        options: [of('solo', 'Pratique individuelle'), of('clinic', 'Cabinet ou clinique (plusieurs praticiens)')],
+        key: 'light.practice', type: 'choice', ...f(''), short: f('Le site'),
+        options: [of('solo', 'Site personnel (Dr …)'), of('clinic', 'Site du cabinet / de la clinique')],
       },
       { key: 'light.practice.name', type: 'text', ...f('Quel est le nom du cabinet ?'), short: f('Nom du cabinet'), when: { key: 'light.practice', is: 'clinic' } },
     ],
@@ -303,8 +302,14 @@ export const LIGHT_SECTIONS = [
         options: [of('about', 'À propos (parcours, formation)'), of('contact', 'Contact et rendez-vous')],
       },
       {
-        key: 'light.booking', type: 'choice', ...f('La prise de rendez-vous'), short: f('Rendez-vous'),
-        options: [of('keep', 'Garder l’actuelle (Doctoranytime, WhatsApp)'), of('new', 'En prévoir une nouvelle')],
+        key: 'light.booking.now', type: 'chips', ...f('Comment vos patients prennent-ils rendez-vous aujourd’hui ?'), short: f('Rendez-vous aujourd’hui'),
+        options: [of('doctoranytime', 'Doctoranytime'), of('whatsapp', 'WhatsApp'), of('phone', 'Téléphone / secrétariat'),
+          of('clinic', 'Via la clinique ou l’hôpital'), of('doctena', 'Doctena'), of('rosa', 'Rosa'), of('other', 'Autre')],
+      },
+      { key: 'light.booking.other', type: 'text', ...f('Lequel ?'), short: f('Autre prise de rendez-vous'), when: { key: 'light.booking.now', has: 'other' } },
+      {
+        key: 'light.booking', type: 'choice', ...f(''), short: f('Prise de rendez-vous'),
+        options: [of('keep', 'Garder l’actuel'), of('new', 'Prévoir une nouvelle prise de rendez-vous')],
       },
     ],
   },
@@ -335,9 +340,84 @@ export const LIGHT_SECTIONS = [
   },
 ];
 
-/** The questionnaires a prospect can get, by the `template` stored on it. */
+/**
+ * Example videos (interviews, reels) to show the client: links Andy adds per
+ * prospect (form_config.media). Shown only when there is one; not a question,
+ * so it never counts in the progress.
+ */
+export const INSPIRATION = {
+  id: 'inspiration', ...f('Inspiration réseaux sociaux'), info: true,
+  fields: [{ key: 'media', type: 'media', ...f('') }],
+};
+
+/** Every section a questionnaire can use, by id. */
+export const LIBRARY = Object.fromEntries([...LIGHT_SECTIONS, INSPIRATION, ...SECTIONS].map((s) => [s.id, s]));
+
+/**
+ * The templates in the code (F31): the base one every new prospect gets, and
+ * the full one Dr Renard was onboarded with. Templates Andy saves live in the
+ * database (onboarding_templates). A config: the sections in order, the
+ * questions turned off, Andy's own questions, and the example videos.
+ */
+export const BUILTIN_TEMPLATES = [
+  { id: 'base', name: 'Base (site)', config: { sections: [...LIGHT_SECTIONS.map((s) => s.id), 'inspiration'], off: [], custom: [], media: [] } },
+  { id: 'full', name: 'Complet (Dr Renard)', config: { sections: SECTIONS.map((s) => s.id), off: [], custom: [], media: [] } },
+];
+export const builtinConfig = (id) => structuredClone(BUILTIN_TEMPLATES.find((tpl) => tpl.id === id)?.config ?? BUILTIN_TEMPLATES[0].config);
+
+/** The config a prospect uses: its own, else the one its old `template` column names. */
+export function configFor(prospect = {}) {
+  if (prospect.form_config && typeof prospect.form_config === 'object') return prospect.form_config;
+  // Before F31 every prospect had the full questionnaire unless set to 'light'.
+  return builtinConfig(prospect.template === 'light' ? 'base' : 'full');
+}
+
+const CUSTOM_KEY = /^custom\.[a-z0-9]{1,12}$/;
+const httpsUrl = (u) => typeof u === 'string' && u.length <= 500 && /^https:\/\/[^\s"'<>]+$/i.test(u);
+
+/** A config as stored: only known sections, sane sizes, https links. Throws a message on anything else. */
+export function cleanConfig(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('the questionnaire setup must be an object');
+  const sections = Array.isArray(raw.sections) ? [...new Set(raw.sections)] : [];
+  if (!sections.length || sections.some((id) => !LIBRARY[id])) throw new Error('unknown section in the questionnaire');
+  const off = Array.isArray(raw.off) ? [...new Set(raw.off)] : [];
+  if (off.length > 200 || off.some((k) => typeof k !== 'string' || k.length > 80)) throw new Error('bad list of hidden questions');
+  const custom = Array.isArray(raw.custom) ? raw.custom : [];
+  if (custom.length > 30) throw new Error('at most 30 own questions');
+  const cleanCustom = custom.map((c) => {
+    if (!c || !CUSTOM_KEY.test(c.key) || !LIBRARY[c.section] || typeof c.label !== 'string' || !c.label.trim() || c.label.length > 200) {
+      throw new Error('an own question needs a section and a label of at most 200 characters');
+    }
+    return { key: c.key, section: c.section, label: c.label.trim() };
+  });
+  const media = Array.isArray(raw.media) ? raw.media : [];
+  if (media.length > 6) throw new Error('at most 6 example videos');
+  const cleanMedia = media.map((m) => {
+    if (!m || !httpsUrl(m.url) || (m.poster && !httpsUrl(m.poster)) || (m.title && (typeof m.title !== 'string' || m.title.length > 120))) {
+      throw new Error('a video needs an https link (and an https poster image, if any)');
+    }
+    return { url: m.url, ...(m.poster ? { poster: m.poster } : {}), ...(m.title ? { title: m.title.trim() } : {}) };
+  });
+  return { sections, off, custom: cleanCustom, media: cleanMedia };
+}
+
+/** The sections to show for a config: in its order, without the questions turned off, with Andy's own. */
+export function resolveSections(config) {
+  const c = config ?? builtinConfig('base');
+  const off = new Set(c.off ?? []);
+  return (c.sections ?? []).map((id) => LIBRARY[id]).filter(Boolean).map((section) => {
+    if (section.id === 'inspiration') return { ...section, media: c.media ?? [] };
+    const own = (c.custom ?? []).filter((q) => q.section === section.id)
+      .map((q) => ({ key: q.key, type: 'long', fr: q.label, short: { fr: q.label }, custom: true }));
+    return { ...section, fields: [...section.fields.filter((fd) => !off.has(fd.key)), ...own] };
+  }).filter((section) => section.fields.length && !(section.id === 'inspiration' && !section.media.length));
+}
+
+/** What the client may type himself on the live page: the open text questions, nothing else. */
+export const clientWritable = (field) => field.type === 'text' || field.type === 'long';
+
+/** Kept for older callers: the two questionnaires by their old names. */
 export const TEMPLATES = { full: SECTIONS, light: LIGHT_SECTIONS };
-export const TEMPLATE_NAMES = { full: 'Complet', light: 'Site web (léger)' };
 
 /** The text of a label or an option in a language, French when missing. */
 export const t = (thing, lang) => (thing?.[lang] ?? thing?.fr ?? '');
@@ -356,7 +436,8 @@ const filled = (value) => (Array.isArray(value) ? value.length > 0 : value !== u
 
 /** Whether a section has at least one answer. */
 /** Whether a field is asked, given the other answers (its `when`). */
-export const fieldShown = (field, answers = {}) => !field.when || answers[field.when.key] === field.when.is;
+export const fieldShown = (field, answers = {}) => !field.when
+  || ('has' in field.when ? Array.isArray(answers[field.when.key]) && answers[field.when.key].includes(field.when.has) : answers[field.when.key] === field.when.is);
 
 export function sectionAnswered(section, answers = {}) {
   return section.fields.filter((field) => fieldShown(field, answers)).some((field) => (field.type === 'social'
@@ -366,8 +447,9 @@ export function sectionAnswered(section, answers = {}) {
 
 /** How many sections have an answer, out of how many. */
 export function progress(answers = {}, sections = SECTIONS) {
-  const done = sections.filter((section) => sectionAnswered(section, answers)).length;
-  return { done, total: sections.length };
+  const asked = sections.filter((section) => !section.info);
+  const done = asked.filter((section) => sectionAnswered(section, answers)).length;
+  return { done, total: asked.length };
 }
 
 /** An option's label for a stored id; an id no option has is shown as it is. */
@@ -384,6 +466,7 @@ export function summarise(answers = {}, entities = [], lang = 'fr', sections = S
   const nameOf = (id) => entities.find((e) => e.id === id)?.name ?? id;
   const out = [];
   for (const section of sections) {
+    if (section.info) continue;
     const lines = [];
     for (const field of section.fields) {
       if (field.type === 'social') {
