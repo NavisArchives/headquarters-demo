@@ -200,3 +200,27 @@ describe('the pipeline board', () => {
     expect(whenLabel(null)).toEqual({ text: '', cls: '' });
   });
 });
+
+describe('the pipeline board, drag and drop (Andy, 18 Oct)', () => {
+  it('shows all seven stages in order, each with its count and a "Move to…" on every card', async () => {
+    stubFetch({
+      '/api/prospects': {
+        prospects: [
+          { id: 1, name: 'Dr A', organisation: '', stage: 'meeting', brand: 'realis', entities: [], onboarding_answers: 0 },
+          { id: 2, name: 'Dr B', organisation: '', stage: 'meeting', brand: 'realis', entities: [], onboarding_answers: 0 },
+          { id: 3, name: 'Atelier C', organisation: '', stage: 'lost', brand: 'realis', entities: [], onboarding_answers: 0 },
+        ],
+      },
+    });
+    const root = await renderPipeline({ navigate: () => {} });
+    const cols = [...root.querySelectorAll('.pl-col')];
+    expect(cols.map((c) => c.dataset.stage)).toEqual(['lead', 'meeting', 'onboarding', 'proposal', 'contract', 'won', 'lost']);
+    expect(cols.map((c) => c.querySelector('.pl-col__count').textContent)).toEqual(['0', '2', '0', '0', '0', '0', '1']);
+    const card = root.querySelector('.pl-card');
+    expect(card.draggable).toBe(true);
+    const move = card.querySelector('select.pl-card__move');
+    expect(move.getAttribute('aria-label')).toBe('Move Dr A to…');
+    // Every stage but its own.
+    expect([...move.querySelectorAll('option')].map((o) => o.value)).toEqual(['', 'lead', 'onboarding', 'proposal', 'contract', 'won', 'lost']);
+  });
+});

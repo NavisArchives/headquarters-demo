@@ -6,28 +6,44 @@
 .pl-sub { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; }
 .pl-empty { color: var(--muted); }
 
-/* ---- the board: five open stages, then won and lost ---- */
-.pl-cols { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; align-items: start; }
-.pl-col { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 12px; border-radius: 18px; background: var(--soft-2); border: 1px solid var(--line-soft); min-height: 160px; }
+/* ---- the board: the seven stages side by side; a card drags between them ---- */
+.pl-board { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; align-items: stretch; min-height: 0; }
+.pl-col { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; min-width: 0; min-height: 0; padding: 12px 10px; border-radius: 18px; background: var(--soft-2); border: 1px solid var(--line-soft); transition: border-color .12s, background .12s; }
 .pl-col__head { display: flex; justify-content: space-between; align-items: baseline; margin: 0; font-family: var(--mono); font-size: var(--micro); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .pl-col__head b { color: var(--ink); font-weight: 500; }
-.pl-col__line { margin: -4px 0 4px; font-size: var(--micro); color: var(--muted); }
+/* One line in every column, so the first cards of a row start at the same height. */
+.pl-col__line { margin: -4px 0 2px; font-size: var(--micro); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-col__list { display: grid; gap: 8px; align-content: start; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px; margin: -2px; }
+/* While a card is dragged, every column says it takes it; the one under the pointer says so louder. */
+.pl-board.is-dragging .pl-col { border-style: dashed; border-color: var(--line); }
+.pl-board.is-dragging .pl-col.is-over { border-color: var(--green); background: var(--card); }
 .pl-card {
-  display: grid; gap: 4px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; min-width: 0;
-  padding: 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--line);
+  display: grid; gap: 6px; min-width: 0; padding: 0; border-radius: 14px; background: var(--card); border: 1px solid var(--line); cursor: grab;
 }
 .pl-card:hover { border-color: var(--green); }
-.pl-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.pl-card.is-dragged { opacity: .45; }
+.pl-card__open { display: grid; gap: 4px; min-width: 0; padding: 12px 12px 0; text-align: left; font: inherit; color: var(--ink); background: none; border: 0; cursor: pointer; border-radius: 14px 14px 0 0; }
+/* The name gets the whole width; a brand tag sits under it, never beside it squeezing it. */
+.pl-card__head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .pl-card__head b { font-weight: 600; font-size: 14px; letter-spacing: -.01em; line-height: 1.3; overflow-wrap: anywhere; }
 .pl-card__org { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-card__next { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 12.5px; color: var(--ink-2); min-width: 0; }
-.pl-card__next > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-card__next { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; font-size: 12.5px; color: var(--ink-2); min-width: 0; }
+.pl-card__next > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .pl-card__facts { color: var(--muted); font-size: var(--micro); }
+.pl-card__move {
+  justify-self: start; margin: 0 8px 8px; font: inherit; font-size: var(--micro); color: var(--muted); background: transparent;
+  border: 1px solid var(--line-soft); border-radius: 999px; padding: 3px 8px; min-height: 26px; cursor: pointer; max-width: calc(100% - 16px);
+}
+.pl-card__move:hover, .pl-card__move:focus-visible { color: var(--ink); border-color: var(--line); }
 .pl-card.is-lost { opacity: .7; }
 .pl-tag { flex: none; font-family: var(--mono); font-size: var(--micro); color: var(--amber); background: var(--amber-soft); border-radius: 999px; padding: 1px 7px; }
-.pl-closed { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.pl-col.is-closed { min-height: 0; }
-.pl-closed__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+/* Narrower than a laptop: the columns scroll sideways, each wide enough to read. */
+@media (max-width: 1099px) {
+  .pl-board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(230px, 78vw); overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 6px; }
+  .pl-col { scroll-snap-align: start; min-height: 220px; }
+  /* On a phone "Move to…" is how a card moves: a finger-sized target. */
+  .pl-card__move { min-height: 40px; padding: 0 14px; font-size: 13px; }
+}
 
 /* the date pill, as on Home's list (todos.css has the colours) */
 .pl .td-due { font-family: var(--mono); font-size: var(--micro); white-space: nowrap; min-height: 22px; padding: 0 8px; border-radius: 999px; display: inline-grid; place-items: center; background: var(--soft); color: var(--muted); }
@@ -72,11 +88,9 @@ a.pl-row__v:hover { text-decoration: underline; }
 .pl-modal .pl-acts { margin-top: 20px; }
 
 @media (max-width: 1100px) {
-  .pl-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pl-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 700px) {
-  .pl-cols, .pl-closed { grid-template-columns: minmax(0, 1fr); }
   .pl-next, .pl-add { grid-template-columns: minmax(0, 1fr); }
   .pl-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .pl-sum dl { grid-template-columns: minmax(0, 1fr); }

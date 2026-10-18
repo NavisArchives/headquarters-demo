@@ -12,17 +12,29 @@ import { el } from './dom.js';
 let toastNode = null;
 let toastTimer = null;
 
-export function toast(message) {
+export function toast(message, { action } = {}) {
   if (!toastNode || !toastNode.isConnected) {
     toastNode = el('div', 'toast');
     toastNode.setAttribute('role', 'status');
     document.body.appendChild(toastNode);
   }
   toastNode.textContent = message;
+  // An action ("Undo"): a button in the toast, which then stays a little longer.
+  toastNode.classList.toggle('has-action', Boolean(action));
+  if (action) {
+    const button = el('button', 'toast__action', action.label);
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      clearTimeout(toastTimer);
+      toastNode.classList.remove('show');
+      action.onClick();
+    }, { once: true });
+    toastNode.append(' · ', button);
+  }
   // Let the node land before the class, so the transition actually runs.
   requestAnimationFrame(() => toastNode.classList.add('show'));
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastNode.classList.remove('show'), 2400);
+  toastTimer = setTimeout(() => toastNode.classList.remove('show'), action ? 6000 : 2400);
 }
 
 /* ---------------------------------------------------------------- *

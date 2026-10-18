@@ -25,9 +25,9 @@ export function ensurePipelineCss() {
 export const STAGES = [
   { id: 'lead', label: 'Lead', line: 'First contact' },
   { id: 'meeting', label: 'Meeting', line: 'A meeting is set' },
-  { id: 'onboarding', label: 'Onboarding', line: 'Needs being written down' },
+  { id: 'onboarding', label: 'Onboarding', line: 'Needs written down' },
   { id: 'proposal', label: 'Proposal', line: 'Proposal sent' },
-  { id: 'contract', label: 'Contract', line: 'Contract out for signing' },
+  { id: 'contract', label: 'Contract', line: 'Out for signing' },
   { id: 'won', label: 'Won', line: 'Signed' },
   { id: 'lost', label: 'Lost', line: 'Not this time' },
 ];
@@ -48,29 +48,94 @@ export function whenLabel(nextAt, today = localDay()) {
 
 /* ------------------------------------------------------------ board --- */
 
-function prospectCard(p, navigate) {
-  const card = el('button', `pl-card${p.stage === 'won' ? ' is-won' : ''}${p.stage === 'lost' ? ' is-lost' : ''}`);
-  card.type = 'button';
+/**
+ * One prospect on the board. The card drags to another column; "Move to…"
+ * does the same from a keyboard, a phone or a screen reader; a click on the
+ * name opens the prospect's page.
+ */
+function prospectCard(p, { navigate, onMove }) {
+  const card = el('article', `pl-card${p.stage === 'won' ? ' is-won' : ''}${p.stage === 'lost' ? ' is-lost' : ''}`);
+  card.draggable = true;
+  card.dataset.id = String(p.id);
+  card.addEventListener('dragstart', (event) => {
+    event.dataTransfer?.setData('text/plain', String(p.id));
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+    card.classList.add('is-dragged');
+    card.closest('.pl-board')?.classList.add('is-dragging');
+  });
+  card.addEventListener('dragend', () => {
+    card.classList.remove('is-dragged');
+    card.closest('.pl-board')?.classList.remove('is-dragging');
+  });
+
+  const openBtn = el('button', 'pl-card__open');
+  openBtn.type = 'button';
   const head = el('div', 'pl-card__head');
   const name = el('b', null, p.name);
   name.title = p.name;
   head.appendChild(name);
   if (p.brand === 'archive') head.appendChild(el('span', 'pl-tag', identity().brandUgc));
-  card.appendChild(head);
-  if (p.organisation) card.appendChild(el('small', 'pl-card__org', p.organisation));
+  openBtn.appendChild(head);
+  if (p.organisation) openBtn.appendChild(el('small', 'pl-card__org', p.organisation));
   if (p.next_step || p.next_at) {
     const next = el('div', 'pl-card__next');
     next.appendChild(el('span', null, p.next_step || 'Next step'));
     const when = whenLabel(p.next_at);
     if (when.text) next.appendChild(el('span', `td-due ${when.cls}`.trim(), when.text));
-    card.appendChild(next);
+    openBtn.appendChild(next);
   }
   const facts = [];
   if (p.entities?.length) facts.push(`${p.entities.length} business${p.entities.length === 1 ? '' : 'es'}`);
   if (p.onboarding_answers) facts.push('onboarding started');
-  if (facts.length) card.appendChild(el('small', 'pl-card__facts', facts.join(' · ')));
-  card.addEventListener('click', () => navigate?.(`/pipeline/${p.id}`));
+  if (facts.length) openBtn.appendChild(el('small', 'pl-card__facts', facts.join(' · ')));
+  openBtn.addEventListener('click', () => navigate?.(`/pipeline/${p.id}`));
+  card.appendChild(openBtn);
+
+  // The way to move without dragging: a native menu, right for touch and screen readers.
+  const move = el('select', 'pl-card__move');
+  move.setAttribute('aria-label', `Move ${p.name} to…`);
+  move.title = 'Move to…';
+  const placeholder = el('option', null, 'Move to…');
+  placeholder.value = '';
+  move.appendChild(placeholder);
+  for (const stage of STAGES) {
+    if (stage.id === p.stage) continue;
+    const option = el('option', null, stage.label);
+    option.value = stage.id;
+    move.appendChild(option);
+  }
+  move.addEventListener('change', () => {
+    const to = move.value;
+    move.value = '';
+    if (to) onMove(p.id, to);
+  });
+  card.appendChild(move);
   return card;
+}
+
+/** Won and lost end a deal and feed the funnel and finance: one line to confirm. */
+function confirmClose(p, stage) {
+  return new Promise((resolve) => {
+    let answered = false;
+    const { modal, close } = openModal({
+      className: 'narrow pl-modal', label: `Move to ${stage.label}`,
+      onClose: () => { if (!answered) resolve(false); },
+    });
+    modal.appendChild(el('h2', null, `Mark ${p.name} as ${stage.label.toLowerCase()}?`));
+    modal.appendChild(el('p', 'pl-sub', stage.id === 'won'
+      ? 'It counts as a signed client in the funnel and finance.'
+      : 'It leaves the open pipeline.'));
+    const acts = el('div', 'pl-acts');
+    const yes = el('button', 'btn primary', `Move to ${stage.label}`);
+    yes.type = 'button';
+    yes.addEventListener('click', () => { answered = true; close(); resolve(true); });
+    const no = el('button', 'btn quiet', 'Cancel');
+    no.type = 'button';
+    no.addEventListener('click', () => { answered = true; close(); resolve(false); });
+    acts.append(yes, no);
+    modal.appendChild(acts);
+    queueMicrotask(() => yes.focus());
+  });
 }
 
 function newProspectModal(onDone) {
@@ -155,8 +220,8 @@ export async function renderPipeline(ctx = {}) {
   const head = el('div', 'pl-head');
   const left = el('div');
   left.appendChild(el('h1', null, 'Pipeline'));
-  const open = prospects.filter((p) => OPEN.includes(p.stage)).length;
-  left.appendChild(el('p', 'pl-sub', `Potential clients, from first contact to a signed contract · ${open} open`));
+  const sub = el('p', 'pl-sub');
+  left.appendChild(sub);
   head.appendChild(left);
   const add = el('button', 'btn primary', '+ New prospect');
   add.type = 'button';
@@ -164,35 +229,82 @@ export async function renderPipeline(ctx = {}) {
   head.appendChild(add);
   root.appendChild(head);
 
-  const cols = el('div', 'pl-cols');
-  for (const stage of STAGES.filter((s) => OPEN.includes(s.id))) {
-    const col = el('section', 'pl-col');
-    const mine = prospects.filter((p) => p.stage === stage.id);
-    const eyebrow = el('p', 'pl-col__head');
-    eyebrow.appendChild(el('b', null, stage.label));
-    eyebrow.appendChild(el('span', null, String(mine.length)));
-    col.appendChild(eyebrow);
-    col.appendChild(el('p', 'pl-col__line', stage.line));
-    for (const p of mine) col.appendChild(prospectCard(p, navigate));
-    cols.appendChild(col);
-  }
-  root.appendChild(cols);
+  // The board: every stage, in order, as a column that takes a dropped card.
+  const board = el('div', 'pl-board');
+  root.appendChild(board);
+  const stageOf = (id) => STAGES.find((s) => s.id === id);
 
-  const closed = el('div', 'pl-closed');
-  for (const stage of STAGES.filter((s) => !OPEN.includes(s.id))) {
-    const mine = prospects.filter((p) => p.stage === stage.id);
-    const col = el('section', 'pl-col is-closed');
-    const eyebrow = el('p', 'pl-col__head');
-    eyebrow.appendChild(el('b', null, stage.label));
-    eyebrow.appendChild(el('span', null, String(mine.length)));
-    col.appendChild(eyebrow);
-    const list = el('div', 'pl-closed__list');
-    if (!mine.length) list.appendChild(el('p', 'pl-col__line', stage.id === 'won' ? 'Nothing signed yet.' : 'Nothing lost.'));
-    for (const p of mine) list.appendChild(prospectCard(p, navigate));
-    col.appendChild(list);
-    closed.appendChild(col);
+  function paint() {
+    board.replaceChildren();
+    for (const stage of STAGES) {
+      const mine = prospects.filter((p) => p.stage === stage.id);
+      const col = el('section', `pl-col${OPEN.includes(stage.id) ? '' : ' is-closed'}`);
+      col.dataset.stage = stage.id;
+      col.setAttribute('aria-label', `${stage.label}, ${mine.length}`);
+      const eyebrow = el('p', 'pl-col__head');
+      eyebrow.appendChild(el('b', null, stage.label));
+      eyebrow.appendChild(el('span', 'pl-col__count', String(mine.length)));
+      col.appendChild(eyebrow);
+      const line = el('p', 'pl-col__line', stage.line);
+      line.title = stage.line;
+      col.appendChild(line);
+      const list = el('div', 'pl-col__list');
+      for (const p of mine) list.appendChild(prospectCard(p, { navigate, onMove: move }));
+      col.appendChild(list);
+      col.addEventListener('dragover', (event) => {
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+        col.classList.add('is-over');
+      });
+      col.addEventListener('dragleave', (event) => {
+        if (!col.contains(event.relatedTarget)) col.classList.remove('is-over');
+      });
+      col.addEventListener('drop', (event) => {
+        event.preventDefault();
+        col.classList.remove('is-over');
+        board.classList.remove('is-dragging');
+        const id = Number(event.dataTransfer?.getData('text/plain'));
+        if (id) move(id, stage.id);
+      });
+      board.appendChild(col);
+    }
+    sub.textContent = `Potential clients, from first contact to a signed contract · ${prospects.filter((p) => OPEN.includes(p.stage)).length} open`;
   }
-  root.appendChild(closed);
+
+  // Move at once on screen, then save; put it back if the save fails.
+  async function move(id, to, { undo = false } = {}) {
+    const p = prospects.find((x) => x.id === id);
+    if (!p || p.stage === to) return;
+    const target = stageOf(to);
+    if (!undo && (to === 'won' || to === 'lost') && !(await confirmClose(p, target))) return;
+    const from = p.stage;
+    p.stage = to;
+    paint();
+    try {
+      await send(`/api/prospects/${id}`, 'PATCH', { stage: to });
+    } catch (error) {
+      p.stage = from;
+      paint();
+      toast(error?.message ? `Not moved: ${error.message}` : `Could not move ${p.name}`);
+      return;
+    }
+    if (undo) toast(`${p.name} is back in ${target.label}`);
+    else toast(`Moved ${p.name} to ${target.label}`, { action: { label: 'Undo', onClick: () => move(id, from, { undo: true }) } });
+  }
+
+  paint();
+  // No page scroll on a desktop (Andy's rule): the board takes the rest of the
+  // screen, every column the same height, and only a column's cards scroll.
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    const desktop = window.matchMedia('(min-width: 1100px) and (min-height: 640px)');
+    const fit = () => {
+      if (!board.isConnected) { window.removeEventListener('resize', fit); return; }
+      board.style.height = desktop.matches
+        ? `${Math.max(360, window.innerHeight - board.getBoundingClientRect().top - window.scrollY - 24)}px` : '';
+    };
+    window.addEventListener('resize', fit);
+    requestAnimationFrame(() => requestAnimationFrame(fit));
+  }
   if (!prospects.length) {
     root.appendChild(el('p', 'pl-empty', 'No prospects yet. A lead who wants to talk goes here: add them with "+ New prospect".'));
   }
