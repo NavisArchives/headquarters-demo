@@ -40,12 +40,10 @@
 
   "routes": [
     { "pattern": "hq.example.com", "custom_domain": true },
-    // The client's live questionnaire for Realis Studio clients, on Realis
-    // Studio's own domain (Andy, 19 Oct: brand separation). This host serves
-    // ONLY the live page (live.js handleLiveHost): never HQ, never the login.
-    { "pattern": "live.example.com", "custom_domain": true },
-    // The name handed out since 19 Oct (Andy prefers "onboarding"); the live.
-    // host above stays so links already shared keep working.
+    // The client's onboarding page for Realis Studio clients, on Realis
+    // Studio's own domain (Andy, 19 Oct: brand separation, and "only
+    // onboarding"). This host serves ONLY that page (live.js handleLiveHost):
+    // never HQ, never the login.
     { "pattern": "onboarding.example.com", "custom_domain": true }
   ],
 

@@ -51,7 +51,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    // live.example.com serves a Realis client's live page and nothing
+    // onboarding.example.com serves a Realis client's page and nothing
     // else: not the pixel, not the login, not HQ (handleLiveHost 404s the rest).
     const liveHost = await handleLiveHost(request, env, url);
     if (liveHost) return liveHost;

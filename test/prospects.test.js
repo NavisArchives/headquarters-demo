@@ -392,39 +392,39 @@ describe('F31: tailored questionnaires, templates, the client typing, short link
 
 const { default: worker } = await import('../src/worker/index.js');
 
-describe('live.example.com: a Realis client’s live page on Realis Studio’s own domain', () => {
+describe('onboarding.example.com: a Realis client’s page on Realis Studio’s own domain', () => {
   const at = (database, href, init = {}) => worker.fetch(new Request(href, init), { DB: database, ASSETS: { fetch: () => new Response('asset') } }, {});
 
   it('serves the live page, its updates and the client’s answers, and nothing else', async () => {
     await withDatabase(async (database) => {
       const made = await pdb.createProspect(database, { ...MARCHAL, template: 'light' });
       const { token } = await pdb.ensureLiveLink(database, made.id);
-      const page = await at(database, `https://live.example.com/${token}`);
+      const page = await at(database, `https://onboarding.example.com/${token}`);
       expect(page.status).toBe(200);
       const html = await page.text();
       expect(html).toContain('<title>REALIS STUDIO · Questionnaire de démarrage</title>');
       expect(html).not.toMatch(/andyssarchives|Headquarters|\bHQ\b/i);
-      expect((await at(database, `https://live.example.com/live/${token}`)).status).toBe(200);
-      expect((await at(database, `https://live.example.com/${token}.json`)).status).toBe(200);
+      expect((await at(database, `https://onboarding.example.com/live/${token}`)).status).toBe(200);
+      expect((await at(database, `https://onboarding.example.com/${token}.json`)).status).toBe(200);
       await pdb.saveOnboarding(database, made.id, { 'light.domain': 'yes' });
-      const wrote = await at(database, `https://live.example.com/${token}/answer`, {
+      const wrote = await at(database, `https://onboarding.example.com/${token}/answer`, {
         method: 'POST', body: JSON.stringify({ key: 'light.domain.name', value: 'drmarchal.be' }), headers: { 'Content-Type': 'application/json' },
       });
       expect(wrote.status).toBe(200);
       // Never HQ on this host: not the app, not the login, not the API, not the pixel.
       for (const path of ['/', '/login', '/pipeline', '/api/prospects', '/px/abc.gif', '/cal/abc.ics', '/favicon.ico', '/assets/app.js']) {
-        const res = await at(database, `https://live.example.com${path}`);
+        const res = await at(database, `https://onboarding.example.com${path}`);
         expect(res.status, path).toBe(404);
         expect(await res.text()).not.toMatch(/andyssarchives|Headquarters|Sign in/i);
       }
-      // The handed-out host answers the same links, and only them.
-      expect((await at(database, `https://onboarding.example.com/${token}`)).status).toBe(200);
-      expect((await at(database, 'https://onboarding.example.com/login')).status).toBe(404);
+      // The retired live. host answers nothing, never HQ.
+      expect((await at(database, `https://live.example.com/${token}`)).status).toBe(404);
+      expect((await at(database, 'https://live.example.com/login')).status).toBe(404);
       // The same token still works on the HQ host until it expires (Fontaine's first link).
       expect((await at(database, `https://hq.example.com/live/${token}`)).status).toBe(200);
       // A revoked link: a plain French page, no brand.
       await pdb.revokeLiveLink(database, made.id);
-      const gone = await at(database, `https://live.example.com/${token}`);
+      const gone = await at(database, `https://onboarding.example.com/${token}`);
       expect(gone.status).toBe(404);
       expect(await gone.text()).toContain('Ce lien n’existe pas ou n’est plus actif.');
     });
