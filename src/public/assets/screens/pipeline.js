@@ -22,12 +22,15 @@ export function ensurePipelineCss() {
   document.head.appendChild(link);
 }
 
+// Andy's names for the stages (F35, 19 Oct). The ids stay what the database
+// stores: 'onboarding' is the step after the meeting, when the proposal is
+// being written from the questionnaire's answers.
 export const STAGES = [
-  { id: 'lead', label: 'Lead', line: 'First contact' },
-  { id: 'meeting', label: 'Meeting', line: 'A meeting is set' },
-  { id: 'onboarding', label: 'Onboarding', line: 'Needs written down' },
-  { id: 'proposal', label: 'Proposal', line: 'Proposal sent' },
-  { id: 'contract', label: 'Contract', line: 'Out for signing' },
+  { id: 'lead', label: 'Meeting to plan', line: 'First contact', action: 'Plan the meeting' },
+  { id: 'meeting', label: 'Meeting planned', line: 'A meeting is set', action: 'Open the questionnaire ↗' },
+  { id: 'onboarding', label: 'Proposal in creation', line: 'Writing the proposal', action: 'Proposal sent →' },
+  { id: 'proposal', label: 'Proposal sent', line: 'Waiting for an answer', action: 'Contract sent →' },
+  { id: 'contract', label: 'Contract', line: 'Out for signing', action: 'Contract signed → Won' },
   { id: 'won', label: 'Won', line: 'Signed' },
   { id: 'lost', label: 'Lost', line: 'Not this time' },
 ];
@@ -39,11 +42,18 @@ const send = (url, method, body) => apiFetch(url, {
 });
 
 /** "Tomorrow 18:30", "3d late", "24 Oct": a next step's day, and its time when it has one. */
-export function whenLabel(nextAt, today = localDay()) {
+export function whenLabel(nextAt, today = localDay(), stage = null) {
   if (!nextAt) return { text: '', cls: '' };
+  // A meeting whose day has passed is not late: it probably happened (F35).
+  if (stage === 'meeting' && String(nextAt).slice(0, 10) < today) return { text: `Held? · ${shortDay(nextAt)}`, cls: 'ask' };
   const badge = dueBadge(String(nextAt).slice(0, 10), today);
   const time = /T(\d{2}:\d{2})/.exec(nextAt)?.[1];
   return { text: time && badge.cls !== 'late' ? `${badge.text} ${time}` : badge.text, cls: badge.cls };
+}
+
+/** "16 Oct" */
+function shortDay(nextAt) {
+  return new Date(`${String(nextAt).slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
 /* ------------------------------------------------------------ board --- */
@@ -80,7 +90,7 @@ function prospectCard(p, { navigate, onMove }) {
   if (p.next_step || p.next_at) {
     const next = el('div', 'pl-card__next');
     next.appendChild(el('span', null, p.next_step || 'Next step'));
-    const when = whenLabel(p.next_at);
+    const when = whenLabel(p.next_at, localDay(), p.stage);
     if (when.text) next.appendChild(el('span', `td-due ${when.cls}`.trim(), when.text));
     openBtn.appendChild(next);
   }
@@ -113,7 +123,7 @@ function prospectCard(p, { navigate, onMove }) {
   return card;
 }
 
-/** Won and lost end a deal and feed the funnel and finance: one line to confirm. */
+/** Moving a deal from its page: one line to confirm (won and lost say why it matters). */
 function confirmClose(p, stage) {
   return new Promise((resolve) => {
     let answered = false;
@@ -121,10 +131,10 @@ function confirmClose(p, stage) {
       className: 'narrow pl-modal', label: `Move to ${stage.label}`,
       onClose: () => { if (!answered) resolve(false); },
     });
-    modal.appendChild(el('h2', null, `Mark ${p.name} as ${stage.label.toLowerCase()}?`));
+    modal.appendChild(el('h2', null, ['won', 'lost'].includes(stage.id) ? `Mark ${p.name} as ${stage.label.toLowerCase()}?` : `Move to “${stage.label}”?`));
     modal.appendChild(el('p', 'pl-sub', stage.id === 'won'
       ? 'It counts as a signed client in the funnel and finance.'
-      : 'It leaves the open pipeline.'));
+      : stage.id === 'lost' ? 'It leaves the open pipeline.' : `${p.name} moves to “${stage.label}”.`));
     const acts = el('div', 'pl-acts');
     const yes = el('button', 'btn primary', `Move to ${stage.label}`);
     yes.type = 'button';
@@ -521,6 +531,8 @@ function tailorBlocks(config, save) {
   return blocks;
 }
 
+const tabOf = new Map(); // the tab each prospect page was last on
+
 export async function renderProspect(ctx = {}, id) {
   ensurePipelineCss();
   const navigate = ctx.navigate;
@@ -549,25 +561,89 @@ export async function renderProspect(ctx = {}, id) {
     left.appendChild(el('h1', null, p.name));
     left.appendChild(el('p', 'pl-sub', [p.organisation, p.brand === 'archive' ? identity().brandUgc : identity().brandWeb].filter(Boolean).join(' · ')));
     head.appendChild(left);
-    const start = el('button', 'btn primary', 'Onboarding ↗');
-    start.type = 'button';
-    start.title = 'Opens the client’s questionnaire, white and full page, in its own window. HQ stays here.';
-    start.addEventListener('click', () => openClientView(p.id, navigate));
-    head.appendChild(start);
     root.appendChild(head);
 
-    // The stages, as a row of buttons: the deal moves with one click.
-    const stepper = el('nav', 'pl-stepper');
-    stepper.setAttribute('aria-label', 'Stage');
-    for (const stage of STAGES) {
-      const b = el('button', null, stage.label);
+    // Where the deal stands (F35): the stages in order, the current one lit,
+    // and its one obvious next action beside it. Any step moves after a confirm.
+    const moveTo = async (stageId) => {
+      const target = STAGES.find((x) => x.id === stageId);
+      if (await confirmClose(p, target)) patch({ stage: stageId }, `Moved to ${target.label}`);
+    };
+    const flowBox = el('section', 'pl-flow');
+    const flow = el('ol', 'pl-flow__steps');
+    flow.setAttribute('aria-label', 'Stage');
+    const order = STAGES.filter((x) => x.id !== 'lost');
+    const at = order.findIndex((x) => x.id === p.stage);
+    order.forEach((stage, index) => {
+      const li = el('li', `pl-flow__step${index < at ? ' is-done' : ''}${index === at ? ' is-current' : ''}`);
+      const b = el('button');
       b.type = 'button';
-      b.setAttribute('aria-pressed', String(stage.id === p.stage));
-      if (stage.id === 'lost') b.classList.add('is-lost');
-      b.addEventListener('click', () => { if (stage.id !== p.stage) patch({ stage: stage.id }, `Moved to ${stage.label}`); });
-      stepper.appendChild(b);
+      b.append(el('span', 'pl-flow__num', index < at ? '✓' : String(index + 1)), el('span', null, stage.label));
+      if (index === at) b.setAttribute('aria-current', 'step');
+      b.addEventListener('click', () => { if (stage.id !== p.stage) moveTo(stage.id); });
+      li.appendChild(b);
+      flow.appendChild(li);
+    });
+    flowBox.appendChild(flow);
+    const flowActs = el('div', 'pl-flow__acts');
+    const current = STAGES.find((x) => x.id === p.stage);
+    if (p.stage === 'lost') flowActs.appendChild(el('span', 'pl-flow__lost', 'Lost · not this time'));
+    if (current?.action) {
+      const go = el('button', 'btn primary', current.action);
+      go.type = 'button';
+      go.addEventListener('click', () => {
+        if (p.stage === 'lead') { showTab('info'); queueMicrotask(() => root.querySelector('.pl-next input[type="datetime-local"]')?.focus()); return; }
+        if (p.stage === 'meeting') { openClientView(p.id, navigate); return; }
+        moveTo(order[at + 1].id);
+      });
+      flowActs.appendChild(go);
     }
-    root.appendChild(stepper);
+    if (p.stage !== 'lost' && p.stage !== 'won') {
+      const lose = el('button', 'pl-text is-danger', 'Mark as lost');
+      lose.type = 'button';
+      lose.addEventListener('click', () => moveTo('lost'));
+      flowActs.appendChild(lose);
+    } else {
+      const reopen = el('button', 'pl-text', 'Reopen');
+      reopen.type = 'button';
+      reopen.addEventListener('click', () => moveTo('lead'));
+      flowActs.appendChild(reopen);
+    }
+    flowBox.appendChild(flowActs);
+    root.appendChild(flowBox);
+
+    // A meeting whose day has passed: ask, don't call it late (F35).
+    if (p.stage === 'meeting' && p.next_at && String(p.next_at).slice(0, 10) < localDay()) {
+      const ask = el('section', 'pl-ask');
+      ask.appendChild(el('p', null, `Meeting held on ${shortDay(p.next_at)}?`));
+      const yes = el('button', 'btn primary small', 'Yes → Proposal in creation');
+      yes.type = 'button';
+      yes.addEventListener('click', () => patch({ stage: 'onboarding', next_step: 'Write the proposal', next_at: null }, 'Moved to Proposal in creation'));
+      const later = el('button', 'btn small', 'Reschedule');
+      later.type = 'button';
+      later.addEventListener('click', () => { showTab('info'); queueMicrotask(() => root.querySelector('.pl-next input[type="datetime-local"]')?.focus()); });
+      ask.append(yes, later);
+      root.appendChild(ask);
+    }
+
+    // Two tabs (F35): the general info, and the onboarding.
+    const tabs = el('div', 'pl-tabs');
+    tabs.setAttribute('role', 'tablist');
+    const panes = {};
+    const showTab = (name) => {
+      tabOf.set(id, name);
+      for (const button of tabs.children) button.setAttribute('aria-selected', String(button.dataset.tab === name));
+      for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== name;
+    };
+    for (const [key, label] of [['info', 'Info'], ['onboarding', 'Onboarding']]) {
+      const b = el('button', 'pl-tab', label);
+      b.type = 'button';
+      b.dataset.tab = key;
+      b.setAttribute('role', 'tab');
+      b.addEventListener('click', () => showTab(key));
+      tabs.appendChild(b);
+    }
+    root.appendChild(tabs);
 
     const grid = el('div', 'pl-grid');
     const left2 = el('div', 'pl-stack');
@@ -589,7 +665,7 @@ export async function renderProspect(ctx = {}, id) {
     saveNext.addEventListener('click', () => patch({ next_step: step.value, next_at: when.value || null }));
     nextForm.append(step, when, saveNext);
     next.appendChild(nextForm);
-    const label = whenLabel(p.next_at);
+    const label = whenLabel(p.next_at, localDay(), p.stage);
     if (label.text) next.appendChild(el('p', `pl-when td-due ${label.cls}`.trim(), label.text));
     left2.appendChild(next);
 
@@ -653,6 +729,7 @@ export async function renderProspect(ctx = {}, id) {
 
     /* onboarding */
     const ob = card('Onboarding', 'pl-ob');
+    let priceBox = null;
     const sections = resolveSections(p.config);
     ob.appendChild(await questionnaireSetup(p, (config, message) => patch({ form_config: config }, message)));
     const { done, total } = progress(p.onboarding, sections);
@@ -739,7 +816,7 @@ export async function renderProspect(ctx = {}, id) {
         box.appendChild(el('p', 'pl-budget__total', `Total: ${[priced ? total : null, est.pending ? `${est.pending} à chiffrer` : null].filter(Boolean).join(' + ')}`));
       }
       box.appendChild(el('p', 'pl-sub', 'Never shown to the client. Prices: src/public/assets/pricing.js'));
-      ob.appendChild(box);
+      priceBox = box;
     }
     const groups = summarise(p.onboarding, p.entities, 'en', sections);
     if (groups.length) {
@@ -752,7 +829,6 @@ export async function renderProspect(ctx = {}, id) {
       }
       ob.appendChild(sum);
     }
-    right.appendChild(ob);
 
     /* the lead it came from, and its missions */
     if (p.lead_uid) {
@@ -792,7 +868,14 @@ export async function renderProspect(ctx = {}, id) {
     right.appendChild(danger);
 
     grid.append(left2, right);
-    root.appendChild(grid);
+    panes.info = grid;
+    const obGrid = el('div', 'pl-grid pl-grid--ob');
+    const obSide = el('div', 'pl-stack');
+    if (priceBox) { const prices = card('Prices'); prices.appendChild(priceBox); obSide.appendChild(prices); }
+    obGrid.append(ob, obSide);
+    panes.onboarding = obGrid;
+    root.append(grid, obGrid);
+    showTab(tabOf.get(id) ?? 'info');
   }
 
   await paint();

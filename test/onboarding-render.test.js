@@ -224,3 +224,11 @@ describe('the pipeline board, drag and drop (Andy, 18 Oct)', () => {
     expect([...move.querySelectorAll('option')].map((o) => o.value)).toEqual(['', 'lead', 'onboarding', 'proposal', 'contract', 'won', 'lost']);
   });
 });
+
+describe('F35: a meeting that has passed asks instead of saying late', () => {
+  it('reads "Held? · 16 Oct" for a past meeting, still "late" for what Andy owes', () => {
+    expect(whenLabel('2026-10-16T18:30', '2026-10-19', 'meeting')).toEqual({ text: 'Held? · 16 Oct', cls: 'ask' });
+    expect(whenLabel('2026-10-16', '2026-10-19', 'onboarding').cls).toBe('late');
+    expect(whenLabel('2026-10-20T11:00', '2026-10-19', 'meeting')).toEqual({ text: 'Tomorrow 11:00', cls: 'soon' });
+  });
+});

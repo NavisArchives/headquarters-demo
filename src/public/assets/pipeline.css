@@ -51,11 +51,29 @@
 .pl .td-due.late { background: var(--red-soft); color: var(--red); }
 
 /* ---- a prospect ---- */
-.pl-stepper { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; justify-self: start; max-width: 100%; }
-.pl-stepper button { font: inherit; font-size: 13px; color: var(--ink-2); background: none; border: 0; border-radius: 999px; padding: 0 14px; min-height: 34px; cursor: pointer; }
-.pl-stepper button:hover { color: var(--ink); }
-.pl-stepper button[aria-pressed="true"] { background: var(--green); color: var(--on-green); font-weight: 600; }
-.pl-stepper button.is-lost[aria-pressed="true"] { background: var(--red); }
+/* Where the deal stands (F35): numbered steps, done ones ticked, the current one lit, its next action beside. */
+.pl-flow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
+.pl-flow__steps { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.pl-flow__step button { display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: 13px; color: var(--muted); background: none; border: 0; border-radius: 999px; padding: 0 12px 0 6px; min-height: 36px; cursor: pointer; white-space: nowrap; }
+.pl-flow__step button:hover { color: var(--ink); background: var(--soft-2); }
+.pl-flow__num { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line); font-family: var(--mono); font-size: var(--micro); }
+.pl-flow__step.is-done button { color: var(--ink-2); }
+.pl-flow__step.is-done .pl-flow__num { background: var(--soft); border-color: transparent; color: var(--green); }
+.pl-flow__step.is-current button { background: var(--green); color: var(--on-green); font-weight: 600; }
+.pl-flow__step.is-current .pl-flow__num { border-color: currentColor; }
+.pl-flow__acts { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pl-flow__lost { color: var(--red); font-size: 13px; }
+/* "Meeting held on …?" when a meeting's day has passed. */
+.pl-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 16px; border-radius: 16px; background: var(--amber-soft); border: 1px solid var(--line-soft); }
+.pl-ask p { margin: 0 auto 0 0; font-weight: 500; color: var(--ink); }
+.pl .td-due.ask { background: var(--amber-soft); color: var(--amber); }
+/* Info · Onboarding */
+.pl-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.pl-tab { font: inherit; font-size: 15px; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 16px; min-height: 44px; cursor: pointer; margin-bottom: -1px; }
+.pl-tab:hover { color: var(--ink); }
+.pl-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--green); }
+.pl-grid[hidden] { display: none; }
+.pl-grid--ob { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 .pl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--gap, 18px); align-items: start; }
 .pl-stack { display: grid; gap: var(--gap, 18px); min-width: 0; }
 .pl-box .eyebrow { margin-bottom: 12px; }
@@ -144,3 +162,4 @@ a.pl-row__v:hover { text-decoration: underline; }
 .pl-tiers dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; white-space: nowrap; }
 .pl-budget__sub { margin-top: 14px !important; padding-top: 10px; border-top: 1px solid var(--line-soft); }
 .pl-budget__quoted { margin: 8px 0 0; font-size: 12.5px; color: var(--amber); background: var(--amber-soft); border-radius: 10px; padding: 8px 10px; }
+.pl-box > .pl-budget { margin-top: 0; padding: 0; border: 0; }
