@@ -20,7 +20,7 @@ import { liveOnly } from '../shared/registry.js';
 import { handlePixel } from './px.js';
 import { handleBrevoHook } from './brevo-hook.js';
 import { handleCalendarFeed } from './calendar.js';
-import { handleLive } from './live.js';
+import { handleLive, handleLiveHost } from './live.js';
 
 const keyCache = createKeyCache();
 
@@ -50,6 +50,11 @@ function text(body, status) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    // live.example.com serves a Realis client's live page and nothing
+    // else: not the pixel, not the login, not HQ (handleLiveHost 404s the rest).
+    const liveHost = await handleLiveHost(request, env, url);
+    if (liveHost) return liveHost;
 
     // The one route that runs before authentication, by necessity: a
     // recipient's mail client fetches this pixel with no cookie and no

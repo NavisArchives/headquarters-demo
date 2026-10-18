@@ -39,7 +39,11 @@
   },
 
   "routes": [
-    { "pattern": "hq.example.com", "custom_domain": true }
+    { "pattern": "hq.example.com", "custom_domain": true },
+    // The client's live questionnaire for Realis Studio clients, on Realis
+    // Studio's own domain (Andy, 19 Oct: brand separation). This host serves
+    // ONLY the live page (live.js handleLiveHost): never HQ, never the login.
+    { "pattern": "live.example.com", "custom_domain": true }
   ],
 
   "observability": { "enabled": true }

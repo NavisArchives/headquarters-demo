@@ -28,6 +28,16 @@ import {
 } from '../public/assets/onboarding-form.js';
 
 const PATH = /^\/live\/([a-z0-9-]{1,64})(\.json|\/answer)?$/;
+
+/** Realis Studio's host for its clients' live pages: it serves nothing else. */
+export const REALIS_LIVE_HOST = 'live.example.com';
+const REALIS_PATH = /^\/(?:live\/)?([a-z0-9-]{1,64})(\.json|\/answer)?$/;
+
+/** The address a client opens: on Realis Studio's own domain for a Realis prospect. */
+export function liveUrl(brand, token, { demoOrigin = null } = {}) {
+  if (demoOrigin) return `${demoOrigin}/live/${token}`;
+  return brand === 'archive' ? `https://hq.example.com/live/${token}` : `https://${REALIS_LIVE_HOST}/${token}`;
+}
 export const POLL_MS = 2000;
 const BODY_MAX = 8192;
 
@@ -372,7 +382,13 @@ const HEADERS = {
 function plain(text, status) {
   return new Response(text, { status, headers: { ...HEADERS, 'Content-Type': 'text/plain; charset=utf-8' } });
 }
-const notFound = () => plain('Not found', 404);
+/** A wrong or ended link: a plain French page, no brand, no HQ. */
+const GONE_PAGE = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Lien inactif</title></head>'
+  + '<body style="margin:0;font:17px/1.5 system-ui,-apple-system,sans-serif;color:#111;background:#fff"><p style="max-width:560px;margin:18vh auto 0;padding:0 24px">Ce lien n’existe pas ou n’est plus actif.</p></body></html>';
+const notFound = () => new Response(GONE_PAGE, {
+  status: 404,
+  headers: { ...HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" },
+});
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...HEADERS, 'Content-Type': 'application/json; charset=utf-8' } });
 
 function nonceValue() {
@@ -386,7 +402,7 @@ export async function handleLive(request, env, url) {
   const match = PATH.exec(url.pathname);
   const address = request.headers.get('CF-Connecting-IP') || 'local';
   // Too many wrong links from one address: stop answering for the minute.
-  if (await liveBlocked(env.DB, address)) return plain('Too many tries. Wait a minute.', 429);
+  if (await liveBlocked(env.DB, address)) return plain('Trop d’essais. Réessayez dans une minute.', 429);
   const miss = async () => { await recordLiveMiss(env.DB, address); return notFound(); };
   if (!match || !LIVE_TOKEN.test(match[1])) return miss();
   const [, token, kind] = match;
@@ -433,4 +449,18 @@ export async function handleLive(request, env, url) {
       'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src https: data:; media-src https:; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     },
   });
+}
+
+/**
+ * Everything live.example.com answers: a client's live page at
+ * /<name>-<code> (or /live/<name>-<code>), its .json and /answer, and a 404
+ * for anything else. Null on any other host.
+ */
+export async function handleLiveHost(request, env, url) {
+  if (url.hostname !== REALIS_LIVE_HOST) return null;
+  const match = REALIS_PATH.exec(url.pathname);
+  if (!match) return notFound();
+  const inner = new URL(url);
+  inner.pathname = `/live/${match[1]}${match[2] ?? ''}`;
+  return handleLive(request, env, inner);
 }

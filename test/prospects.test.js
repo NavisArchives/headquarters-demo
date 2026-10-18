@@ -238,14 +238,14 @@ describe('the light questionnaire and the live mirror (migration 0017)', () => {
     await withDatabase(async (database) => {
       const { prospect } = await (await call(database, 'POST', '/api/prospects', { ...MARCHAL, template: 'light' })).json();
       const first = await (await call(database, 'POST', `/api/prospects/${prospect.id}/live`)).json();
-      expect(first.live.url).toMatch(/^https:\/\/hq\.example\.com\/live\/marchal-[a-z2-7]{6}$/);
+      expect(first.live.url).toMatch(/^https:\/\/live\.realisstudio\.com\/marchal-[a-z2-7]{6}$/);
       const again = await (await call(database, 'POST', `/api/prospects/${prospect.id}/live`)).json();
       expect(again.live.url).toBe(first.live.url);
       const days = (Date.parse(first.live.expires_at) - Date.now()) / 86400000;
       expect(days).toBeGreaterThan(6.99);
       expect(days).toBeLessThanOrEqual(7);
 
-      const path = new URL(first.live.url).pathname;
+      const path = `/live${new URL(first.live.url).pathname}`;
       const page = await live(database, path);
       expect(page.status).toBe(200);
       expect(page.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
@@ -387,5 +387,50 @@ describe('F31: tailored questionnaires, templates, the client typing, short link
       // Another address is not affected.
       expect((await live(database, `/live/${token}`)).status).toBe(200);
     });
+  });
+});
+
+const { default: worker } = await import('../src/worker/index.js');
+
+describe('live.example.com: a Realis client’s live page on Realis Studio’s own domain', () => {
+  const at = (database, href, init = {}) => worker.fetch(new Request(href, init), { DB: database, ASSETS: { fetch: () => new Response('asset') } }, {});
+
+  it('serves the live page, its updates and the client’s answers, and nothing else', async () => {
+    await withDatabase(async (database) => {
+      const made = await pdb.createProspect(database, { ...MARCHAL, template: 'light' });
+      const { token } = await pdb.ensureLiveLink(database, made.id);
+      const page = await at(database, `https://live.example.com/${token}`);
+      expect(page.status).toBe(200);
+      const html = await page.text();
+      expect(html).toContain('<title>REALIS STUDIO · Questionnaire de démarrage</title>');
+      expect(html).not.toMatch(/andyssarchives|Headquarters|\bHQ\b/i);
+      expect((await at(database, `https://live.example.com/live/${token}`)).status).toBe(200);
+      expect((await at(database, `https://live.example.com/${token}.json`)).status).toBe(200);
+      await pdb.saveOnboarding(database, made.id, { 'light.domain': 'yes' });
+      const wrote = await at(database, `https://live.example.com/${token}/answer`, {
+        method: 'POST', body: JSON.stringify({ key: 'light.domain.name', value: 'drmarchal.be' }), headers: { 'Content-Type': 'application/json' },
+      });
+      expect(wrote.status).toBe(200);
+      // Never HQ on this host: not the app, not the login, not the API, not the pixel.
+      for (const path of ['/', '/login', '/pipeline', '/api/prospects', '/px/abc.gif', '/cal/abc.ics', '/favicon.ico', '/assets/app.js']) {
+        const res = await at(database, `https://live.example.com${path}`);
+        expect(res.status, path).toBe(404);
+        expect(await res.text()).not.toMatch(/andyssarchives|Headquarters|Sign in/i);
+      }
+      // The same token still works on the HQ host until it expires (Fontaine's first link).
+      expect((await at(database, `https://hq.example.com/live/${token}`)).status).toBe(200);
+      // A revoked link: a plain French page, no brand.
+      await pdb.revokeLiveLink(database, made.id);
+      const gone = await at(database, `https://live.example.com/${token}`);
+      expect(gone.status).toBe(404);
+      expect(await gone.text()).toContain('Ce lien n’existe pas ou n’est plus actif.');
+    });
+  });
+
+  it('gives an andyssarchives prospect the HQ host, a Realis one Realis Studio’s', async () => {
+    const { liveUrl } = await import('../src/worker/live.js');
+    expect(liveUrl('realis', 'fontaine-k7q2mx')).toBe('https://live.example.com/fontaine-k7q2mx');
+    expect(liveUrl('archive', 'lumen-k7q2mx')).toBe('https://hq.example.com/live/lumen-k7q2mx');
+    expect(liveUrl('realis', 'x-aaaaaa', { demoOrigin: 'http://localhost:8790' })).toBe('http://localhost:8790/live/x-aaaaaa');
   });
 });

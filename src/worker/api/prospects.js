@@ -3,7 +3,7 @@ import {
   listProspects, getProspect, createProspect, updateProspect, deleteProspect, getOnboarding, saveOnboarding,
   ensureLiveLink, revokeLiveLink, listTemplates, saveTemplate,
 } from '../prospects-db.js';
-import { PUBLIC_ORIGIN } from '../calendar.js';
+import { liveUrl } from '../live.js';
 
 const COLLECTION = '/api/prospects';
 const TEMPLATES = '/api/onboarding-templates';
@@ -71,10 +71,11 @@ export async function handleProspects(request, env, url) {
       if (request.method === 'POST') {
         const link = await ensureLiveLink(env.DB, id);
         if (!link) return json({ error: 'no such prospect' }, 404);
-        // The address the client opens: always the public one, also when
-        // copied from the Mac (same database). The demo keeps its own.
-        const origin = env.DEMO === 'on' ? url.origin : PUBLIC_ORIGIN;
-        return json({ live: { expires_at: link.expires_at, url: `${origin}/live/${link.token}` } });
+        // The address the client opens: Realis Studio's own domain for a Realis
+        // prospect, the HQ domain for an andyssarchives one; the demo keeps its own.
+        const { brand } = await getProspect(env.DB, id);
+        const address = liveUrl(brand, link.token, { demoOrigin: env.DEMO === 'on' ? url.origin : null });
+        return json({ live: { expires_at: link.expires_at, url: address } });
       }
       if (request.method === 'DELETE') {
         return await revokeLiveLink(env.DB, id)
