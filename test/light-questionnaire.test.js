@@ -6,8 +6,8 @@ import { liveModel, livePage } from '../src/worker/live.js';
 const fieldOf = (key) => LIGHT_SECTIONS.flatMap((s) => s.fields).find((f) => f.key === key);
 
 describe('the light questionnaire (Andy, F27)', () => {
-  it('has six sections, starts with "Un site" ticked, and asks what Andy reads aloud', () => {
-    expect(LIGHT_SECTIONS.map((s) => s.fr)).toEqual(['La formule', 'Site personnel ou site du cabinet\u00a0?', 'Les langues', 'Les pages', 'Les photos', 'Domaine et calendrier']);
+  it('has its sections (Réseaux sociaux only when ticked), starts with "Un site" ticked, and asks what Andy reads aloud', () => {
+    expect(LIGHT_SECTIONS.map((s) => s.fr)).toEqual(['La formule', 'Qui est concerné\u00a0?', 'Les langues', 'Les pages', 'Réseaux sociaux', 'Les photos', 'Domaine et calendrier']);
     const needs = fieldOf('light.needs');
     expect(needs.fr).toBe('Quels sont vos besoins\u00a0?');
     expect(needs.preset).toEqual(['site']);
@@ -56,5 +56,63 @@ describe('the budget estimate (HQ only)', () => {
     expect(html).not.toMatch(/€|1200|1,200|Budget|à chiffrer/);
     expect(html).not.toContain('Hidden Name');
     expect(html).not.toContain('Quel est le nom du cabinet');
+  });
+});
+
+describe('F32: the Fontaine dry run', () => {
+  it('shows Réseaux sociaux only when ticked, and counts it only then', async () => {
+    const { resolveSections, builtinConfig, shownSections } = await import('../src/public/assets/onboarding-form.js');
+    const all = resolveSections(builtinConfig('base'), '2026-10-19');
+    expect(shownSections(all, { 'light.needs': ['site'] }).map((s) => s.id)).not.toContain('socials');
+    expect(shownSections(all, { 'light.needs': ['site', 'social'] }).map((s) => s.id)).toContain('socials');
+    expect(progress({ 'light.needs': ['site'] }, all).total).toBe(6);
+    expect(progress({ 'light.needs': ['site', 'social'] }, all).total).toBe(7);
+  });
+
+  it('offers start slots from schedule.js: next Monday and 14 November, start and end shown', async () => {
+    const { slotOptions, nextMonday } = await import('../src/public/assets/schedule.js');
+    expect(nextMonday('2026-10-19')).toBe('2026-10-26'); // a Monday gives the next one
+    expect(nextMonday('2026-10-21')).toBe('2026-10-26');
+    const opts = slotOptions('site', '2026-10-21');
+    expect(opts.map((o) => o.id)).toEqual(['2026-10-26', '2026-11-14']);
+    expect(opts[0].desc.fr).toBe('Début lun. 26 oct. · fin à confirmer');
+    const timed = slotOptions('site', '2026-10-21', { slots: [{ id: 'x', label: 'X', start: '2026-11-02' }], weeks: { site: 4 } });
+    expect(timed[0].desc.fr).toBe('Début lun. 2 nov. · fin prévue lun. 30 nov.');
+    // A slot already past is not offered.
+    expect(slotOptions('site', '2026-11-20').map((o) => o.fr)).toEqual(['Lundi prochain']);
+  });
+
+  it('plays the interview from 0:34 in the privacy-friendly player, only on a click', async () => {
+    const { youtube, youtubeEmbed, DEFAULT_MEDIA } = await import('../src/public/assets/onboarding-form.js');
+    expect(DEFAULT_MEDIA[0]).toMatchObject({ tab: 'video' });
+    expect(youtubeEmbed(youtube(DEFAULT_MEDIA[0].url))).toBe('https://www.youtube-nocookie.com/embed/Z5nzpaH6ebw?autoplay=1&rel=0&start=34');
+    const model = liveModel({ name: 'Dr X', brand: 'realis', template: 'light', entities: [], answers: { 'light.needs': ['site', 'social'] } });
+    const html = livePage(model, 'n');
+    expect(html).toContain('data-embed="https://www.youtube-nocookie.com/embed/Z5nzpaH6ebw');
+    expect(html).not.toContain('<iframe');
+    // Interview only (Andy, F32): no tab bar, no carousel or photo examples.
+    expect(html).not.toContain('class="tabs"');
+    expect(html).not.toMatch(/Carrousel<\/button>|data-panel="photo"/);
+    expect(html).toContain('data-show-tab="video"');
+    expect(html).toContain('id="s-recap"');
+  });
+
+  it('asks the domain both ways, and lets the client type the wished name', () => {
+    const wish = LIGHT_SECTIONS.flatMap((s) => s.fields).find((f) => f.key === 'light.domain.wish');
+    expect(fieldShown(wish, { 'light.domain': 'no' })).toBe(true);
+    expect(fieldShown(wish, { 'light.domain': 'yes' })).toBe(false);
+  });
+});
+
+describe('F32: price points for Andy', () => {
+  it('lists the tiers he quoted (from €1,200, €2,000, €3,000; €70 a month)', async () => {
+    const { PRICE_POINTS } = await import('../src/public/assets/pricing.js');
+    expect(PRICE_POINTS.tiers.map((x) => x.once)).toEqual([1200, 2000, 3000]);
+    expect(PRICE_POINTS.monthly).toBe(70);
+  });
+
+  it('keeps a hidden panel hidden (a grid would otherwise override [hidden])', async () => {
+    const { livePage: page } = await import('../src/worker/live.js');
+    expect(page(liveModel({ name: 'Dr X', brand: 'realis', template: 'light', entities: [], answers: {} }), 'n')).toContain('.medias[hidden] { display: none; }');
   });
 });

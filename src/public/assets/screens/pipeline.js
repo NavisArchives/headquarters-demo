@@ -8,9 +8,9 @@ import { el } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { openModal, toast } from '../leads-ui.js';
 import { dueBadge, localDay } from '../todos.js';
-import { progress, summarise, resolveSections, LIBRARY, t } from '../onboarding-form.js';
+import { progress, summarise, resolveSections, LIBRARY, t, INSPIRATION_TABS } from '../onboarding-form.js';
 import { openClientView } from '../safe-view.js';
-import { estimate, priceText } from '../pricing.js';
+import { estimate, priceText, PRICE_POINTS } from '../pricing.js';
 import { identity } from '../identity.js';
 
 export function ensurePipelineCss() {
@@ -478,17 +478,21 @@ function tailorBlocks(config, save) {
       const list = el('div', 'pl-setup__fields');
       for (const [index, item] of config.media.entries()) {
         const row = el('div', 'pl-check is-small is-own');
-        row.appendChild(el('span', null, item.title || item.url));
+        const tabName = INSPIRATION_TABS.find(([id]) => id === (item.tab ?? 'video'))?.[1] ?? '';
+        row.appendChild(el('span', null, `${tabName} · ${item.title || item.url}`));
         const drop = el('button', 'pl-text', 'Remove');
         drop.type = 'button';
-        drop.addEventListener('click', () => { config.media = config.media.filter((_, i) => i !== index); save(config, 'Video removed'); });
+        drop.addEventListener('click', () => { config.media = config.media.filter((_, i) => i !== index); save(config, 'Example removed'); });
         row.appendChild(drop);
         list.appendChild(row);
       }
-      if (!config.media.length) list.appendChild(el('p', 'pl-sub', 'Shown to the client only once it has a video.'));
+      if (!config.media.length) list.appendChild(el('p', 'pl-sub', 'Shown to the client only once it has an example.'));
       const add = el('form', 'pl-setup__add is-media');
+      const tab = el('select', 'text-input');
+      tab.setAttribute('aria-label', 'Tab');
+      for (const [id, label] of INSPIRATION_TABS) { const o = el('option', null, label); o.value = id; tab.appendChild(o); }
       const url = el('input', 'text-input');
-      url.placeholder = 'Video link (https://…mp4, or Instagram / YouTube)';
+      url.placeholder = 'Link (YouTube, https://…mp4, Instagram…)';
       url.setAttribute('aria-label', 'Video link');
       const poster = el('input', 'text-input');
       poster.placeholder = 'Poster image link (optional)';
@@ -497,17 +501,17 @@ function tailorBlocks(config, save) {
       title.placeholder = 'Caption (optional)';
       title.maxLength = 120;
       title.setAttribute('aria-label', 'Caption');
-      const go = el('button', 'btn small', 'Add video');
+      const go = el('button', 'btn small', 'Add example');
       go.type = 'submit';
-      add.append(url, poster, title, go);
+      add.append(tab, url, poster, title, go);
       add.addEventListener('submit', (event) => {
         event.preventDefault();
         if (!url.value.trim()) return;
-        const item = { url: url.value.trim() };
+        const item = { tab: tab.value, url: url.value.trim() };
         if (poster.value.trim()) item.poster = poster.value.trim();
         if (title.value.trim()) item.title = title.value.trim();
         config.media = [...config.media, item];
-        save(config, 'Video added');
+        save(config, 'Example added');
       });
       list.appendChild(add);
       block.appendChild(list);
@@ -712,7 +716,17 @@ export async function renderProspect(ctx = {}, id) {
     if (p.config.sections.includes('format')) {
       const est = estimate(p.onboarding);
       const box = el('div', 'pl-budget');
-      box.appendChild(el('h3', null, 'Budget estimate · internal'));
+      // The price points to read from during the call: with this, without that.
+      box.appendChild(el('h3', null, 'Price points · for you only'));
+      const tiers = el('dl', 'pl-tiers');
+      for (const tier of PRICE_POINTS.tiers) {
+        const dt = el('dt');
+        dt.append(el('b', null, tier.label), el('small', null, tier.includes));
+        tiers.append(dt, el('dd', null, priceText({ once: tier.once })));
+      }
+      tiers.append(el('dt', null, 'Hébergement et suivi'), el('dd', null, priceText({ monthly: PRICE_POINTS.monthly })));
+      box.appendChild(tiers);
+      box.appendChild(el('h3', 'pl-budget__sub', 'From what is ticked'));
       if (!est.lines.length) box.appendChild(el('p', 'pl-sub', 'Nothing ticked in “La formule” yet.'));
       else {
         const dl = el('dl');

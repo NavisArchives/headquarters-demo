@@ -206,3 +206,17 @@ html.safe-view #main { max-width: none; padding: 0; margin: 0; }
 .ob-media__link { display: grid; color: var(--ob-ink); text-decoration: none; border: 1px solid var(--ob-line); }
 .ob-media__link span { padding: 10px 12px; font-size: 14px; }
 .ob-media__item figcaption { font-size: 13.5px; color: var(--ob-muted); }
+
+/* Inspiration (F32): tabs, then the examples; a YouTube poster plays on a click. */
+.ob-insp { margin-top: 14px; }
+.ob-insp__tabs { display: flex; flex-wrap: wrap; gap: 0; border-bottom: 1px solid var(--ob-line); }
+.ob-insp__tab { font: inherit; font-size: 14.5px; color: var(--ob-muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 16px; min-height: 44px; cursor: pointer; margin-bottom: -1px; }
+.ob-insp__tab[aria-selected="true"] { color: var(--ob-ink); border-bottom-color: var(--ob-ink); }
+.ob-insp .ob-media { margin-top: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.ob-media__yt { position: relative; display: block; width: 100%; padding: 0; border: 0; background: #000; cursor: pointer; }
+.ob-media__yt img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; opacity: .92; }
+.ob-media__play { position: absolute; inset: 0; margin: auto; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.65); color: #fff; font-size: 22px; }
+.ob-media__item iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; display: block; }
+.ob-insp__links { margin: 10px 0 0; font-size: 14px; color: var(--ob-muted); }
+.ob-insp__links a { color: var(--ob-ink); }
+.ob-sec[hidden], .ob-steps a[hidden], .ob-media[hidden] { display: none; }

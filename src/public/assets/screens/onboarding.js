@@ -12,6 +12,7 @@ import { apiFetch } from '../api.js';
 import { toast } from '../leads-ui.js';
 import {
   SOCIAL, SEP, t, socialKeys, sectionAnswered, progress, summarise, fieldShown, resolveSections, clientWritable, configFor,
+  INSPIRATION_TABS, youtube, youtubeEmbed, youtubePoster,
 } from '../onboarding-form.js';
 import { enterSafeView, holdButton, safePath, leaveClientView } from '../safe-view.js';
 import { identity } from '../identity.js';
@@ -139,32 +140,82 @@ function textControl({ value, long, label, onChange }) {
   return input;
 }
 
-/** Example videos: a poster and controls, nothing loaded before a click. */
-function mediaGrid(items) {
-  const grid = el('div', 'ob-media');
-  for (const item of items) {
-    const fig = el('figure', 'ob-media__item');
-    if (/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(item.url)) {
-      const video = el('video');
-      video.controls = true;
-      video.preload = 'none';
-      video.playsInline = true;
-      if (item.poster) video.poster = item.poster;
-      video.src = item.url;
-      fig.appendChild(video);
-    } else {
-      const link = el('a', 'ob-media__link');
-      link.href = item.url;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      if (item.poster) { const img = el('img'); img.src = item.poster; img.alt = ''; img.loading = 'lazy'; link.appendChild(img); }
-      link.appendChild(el('span', null, '▶ Voir la vidéo'));
-      fig.appendChild(link);
-    }
-    if (item.title) fig.appendChild(el('figcaption', null, item.title));
-    grid.appendChild(fig);
+/**
+ * Inspiration (F32): three tabs of examples. A YouTube link shows its poster
+ * and plays in youtube-nocookie only on a click; a video file plays with
+ * controls; anything else opens in a new tab. Nothing autoplays or preloads.
+ */
+function inspirationTabs(items) {
+  const wrap = el('div', 'ob-insp');
+  const bar = el('div', 'ob-insp__tabs');
+  bar.setAttribute('role', 'tablist');
+  const panels = {};
+  for (const [tab, label] of INSPIRATION_TABS) {
+    const button = el('button', 'ob-insp__tab', label);
+    button.type = 'button';
+    button.dataset.tab = tab;
+    button.setAttribute('role', 'tab');
+    button.addEventListener('click', () => select(tab));
+    bar.appendChild(button);
+    const panel = el('div', 'ob-media');
+    panel.setAttribute('role', 'tabpanel');
+    const mine = items.filter((item) => (item.tab ?? 'video') === tab);
+    if (!mine.length) panel.appendChild(el('p', 'ob-muted', 'Exemples à venir.'));
+    for (const item of mine) panel.appendChild(mediaItem(item));
+    panels[tab] = panel;
   }
-  return grid;
+  function select(tab) {
+    for (const button of bar.children) button.setAttribute('aria-selected', String(button.dataset.tab === tab));
+    for (const [id, panel] of Object.entries(panels)) panel.hidden = id !== tab;
+  }
+  // One tab only: no tab bar, just the examples.
+  wrap.append(...(INSPIRATION_TABS.length > 1 ? [bar] : []), ...Object.values(panels));
+  wrap.select = select;
+  select(INSPIRATION_TABS[0][0]);
+  return wrap;
+}
+
+function mediaItem(item) {
+  const fig = el('figure', 'ob-media__item');
+  const yt = youtube(item.url);
+  if (yt) {
+    const play = el('button', 'ob-media__yt');
+    play.type = 'button';
+    play.setAttribute('aria-label', `Lire la vidéo${item.title ? ` : ${item.title}` : ''}`);
+    const img = el('img');
+    img.src = item.poster || youtubePoster(yt);
+    img.alt = '';
+    img.loading = 'lazy';
+    play.append(img, el('span', 'ob-media__play', '▶'));
+    play.addEventListener('click', () => {
+      const frame = el('iframe');
+      frame.src = youtubeEmbed(yt);
+      frame.title = item.title || 'Vidéo';
+      frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+      frame.allowFullscreen = true;
+      frame.referrerPolicy = 'strict-origin-when-cross-origin';
+      play.replaceWith(frame);
+    });
+    fig.appendChild(play);
+  } else if (/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(item.url)) {
+    const video = el('video');
+    video.controls = true;
+    video.preload = 'none';
+    video.playsInline = true;
+    if (item.poster) video.poster = item.poster;
+    video.src = item.url;
+    fig.appendChild(video);
+  } else {
+    const link = el('a', 'ob-media__link');
+    link.href = item.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    if (item.poster) { const img = el('img'); img.src = item.poster; img.alt = ''; img.loading = 'lazy'; link.appendChild(img); }
+    link.appendChild(el('span', null, '▶ Voir l’exemple'));
+    fig.appendChild(link);
+  }
+  if (item.title) fig.appendChild(el('figcaption', null, item.title));
+  return fig;
 }
 
 /* ------------------------------------------------------------- screen --- */
@@ -320,10 +371,24 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
     }
   }
 
+  let showInspiration = () => {};
+
   function fieldNode(field, socialHosts, entityHosts) {
     const wrap = el('div', 'ob-field');
     if (t(field, lang)) wrap.appendChild(el('p', 'ob-label', t(field, lang)));
     if (field.hint) wrap.appendChild(el('p', 'ob-hint', t(field.hint, lang)));
+    if (field.inspiration && SECTIONS.some((s) => s.id === 'inspiration')) {
+      const links = el('p', 'ob-insp__links');
+      links.appendChild(document.createTextNode('Inspiration\u00a0: '));
+      field.inspiration.forEach(([label, tab], index) => {
+        if (index) links.appendChild(document.createTextNode(' · '));
+        const a = el('a', null, label);
+        a.href = '#ob-inspiration';
+        a.addEventListener('click', (event) => { event.preventDefault(); showInspiration(tab); });
+        links.appendChild(a);
+      });
+      wrap.appendChild(links);
+    }
     if (field.when) {
       const toggle = () => { wrap.hidden = !fieldShown(field, answers); };
       conditionals.push(toggle);
@@ -389,6 +454,13 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
     const socialHosts = [];
     const entityHosts = [];
     conditionals.length = 0;
+    let inspiration = null;
+    // "Inspiration" beside a question: opens that tab of the examples.
+    showInspiration = (tab) => {
+      if (!inspiration) return;
+      inspiration.select(tab);
+      main.querySelector('#ob-inspiration')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
     for (const key of Object.keys(textInputs)) delete textInputs[key];
     SECTIONS.forEach((section, index) => {
       const link = el('a');
@@ -404,12 +476,18 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
 
       const node = el('section', 'ob-sec');
       node.id = `ob-${section.id}`;
+      // A section asked only after a given answer (Réseaux sociaux): shown and hidden with it.
+      if (section.when) {
+        const toggle = () => { const on = fieldShown(section, answers); node.hidden = !on; link.hidden = !on; };
+        conditionals.push(toggle);
+        toggle();
+      }
       // The number lives in the list of steps; the heading is just the subject.
       const head = el('div', 'ob-sec__head');
       head.appendChild(el('h2', null, t(section, lang)));
       node.appendChild(head);
       if (section.intro) node.appendChild(el('p', 'ob-intro', t(section.intro, lang)));
-      if (section.media) node.appendChild(mediaGrid(section.media));
+      if (section.media) { inspiration = inspirationTabs(section.media); node.appendChild(inspiration); }
       else for (const field of section.fields) node.appendChild(fieldNode(field, socialHosts, entityHosts));
       main.appendChild(node);
     });

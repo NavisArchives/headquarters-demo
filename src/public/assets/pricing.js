@@ -20,6 +20,21 @@ export const PRICES = {
 };
 
 /**
+ * PRICE POINTS Andy reads from during a call (F32: "with this, with that,
+ * without that"), on his side only. Source: the tiers he sent Dr Morel on
+ * 14 Oct (reply to her budget question): from €1,200, €2,000 with management
+ * and booking, €3,000 with a shoot day; care €70 a month. Change them here.
+ */
+export const PRICE_POINTS = {
+  monthly: 70,
+  tiers: [
+    { label: 'Site seul', once: 1200, includes: 'Le site, en ligne, tenu à jour par nous' },
+    { label: 'Site + gestion + prise de rendez-vous', once: 2000, includes: 'Un éditeur pour modifier vous-même, la prise de rendez-vous intégrée' },
+    { label: 'Site + gestion + RDV + journée de tournage', once: 3000, includes: 'Tout ce qui précède, et une journée photo/vidéo au cabinet' },
+  ],
+};
+
+/**
  * The estimate: one line per option chosen, the totals of what has a price,
  * and how many still need one. A photo shoot to plan brings the photo pack.
  */

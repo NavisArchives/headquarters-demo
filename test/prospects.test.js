@@ -255,9 +255,9 @@ describe('the light questionnaire and the live mirror (migration 0017)', () => {
       expect(html).toContain('Quels sont vos besoins\u00a0?');
       expect(html).not.toMatch(/€|Budget|à chiffrer/);
 
-      await call(database, 'PATCH', `/api/prospects/${prospect.id}/onboarding`, { answers: { 'light.languages': 'fr-nl-en', 'light.start.date': 'Janvier' } });
+      await call(database, 'PATCH', `/api/prospects/${prospect.id}/onboarding`, { answers: { 'light.langs': ['fr', 'nl', 'en'], 'light.start.date': 'Janvier' } });
       const model = await (await live(database, `${path}.json`)).json();
-      expect(model.html).toContain('<span class="opt on">Français, néerlandais et anglais</span>');
+      expect(model.html).toContain('<span class="opt on">Néerlandais</span>');
       expect(model.html).toContain('Janvier');
       expect(model.updated_at).toBeTruthy();
 
@@ -312,12 +312,12 @@ describe('F31: tailored questionnaires, templates, the client typing, short link
     await withDatabase(async (database) => {
       const made = await pdb.createProspect(database, { name: 'Dr Y' });
       expect(made.config.sections[0]).toBe('format');
-      const config = { ...made.config, off: ['light.languages'], custom: [{ key: 'custom.a1', section: 'pages', label: 'Une page sur la recherche ?' }],
+      const config = { ...made.config, off: ['light.langs'], custom: [{ key: 'custom.a1', section: 'pages', label: 'Une page sur la recherche ?' }],
         media: [{ url: 'https://cdn.example.com/reel.mp4', poster: 'https://cdn.example.com/reel.jpg', title: 'Interview' }] };
       const saved = await pdb.updateProspect(database, made.id, { form_config: config });
       expect(saved.config.custom[0].label).toBe('Une page sur la recherche ?');
       const form = await pdb.getOnboarding(database, made.id);
-      expect(form.config.off).toEqual(['light.languages']);
+      expect(form.config.off).toEqual(['light.langs']);
       await expect(pdb.updateProspect(database, made.id, { form_config: { sections: ['nope'] } })).rejects.toThrow(/unknown section/);
       await expect(pdb.updateProspect(database, made.id, { form_config: { ...config, media: [{ url: 'javascript:alert(1)' }] } })).rejects.toThrow(/https/);
       // Back to the built-in setup.
@@ -348,7 +348,7 @@ describe('F31: tailored questionnaires, templates, the client typing, short link
       expect(ok.status).toBe(200);
       expect((await pdb.getOnboarding(database, made.id)).answers['light.domain.name']).toBe('drmarchal.be');
       // A choice stays Andy's; a hidden question is not open; too long is refused.
-      expect((await post(database, `/live/${token}/answer`, { key: 'light.languages', value: 'fr' })).status).toBe(400);
+      expect((await post(database, `/live/${token}/answer`, { key: 'light.langs', value: 'fr' })).status).toBe(400);
       expect((await post(database, `/live/${token}/answer`, { key: 'light.practice.name', value: 'X' })).status).toBe(400);
       expect((await post(database, `/live/${token}/answer`, { key: 'light.domain.name', value: 'x'.repeat(301) })).status).toBe(400);
       expect((await post(database, `/live/${token}/answer`, { key: 'light.domain.name', value: { a: 1 } })).status).toBe(400);

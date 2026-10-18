@@ -251,6 +251,8 @@ export const SECTIONS = [
  * The budget is not a question: HQ computes it (pricing.js) and shows it to
  * Andy only, never on the client's screen or the live mirror.
  */
+import { slotOptions } from './schedule.js';
+
 const f = (fr) => ({ fr });
 const of = (id, fr, desc) => (desc ? { id, fr, desc: { fr: desc } } : { id, fr });
 export const LIGHT_SECTIONS = [
@@ -271,11 +273,11 @@ export const LIGHT_SECTIONS = [
     ],
   },
   {
-    id: 'brand', ...f('Site personnel ou site du cabinet ?'),
+    id: 'brand', ...f('Qui est concerné ?'),
     fields: [
       {
-        key: 'light.practice', type: 'choice', ...f(''), short: f('Le site'),
-        options: [of('solo', 'Site personnel (Dr …)'), of('clinic', 'Site du cabinet / de la clinique')],
+        key: 'light.practice', type: 'choice', ...f(''), short: f('Le site concerne'),
+        options: [of('solo', 'Vous seul(e)'), of('clinic', 'Le cabinet / la clinique (plusieurs praticiens)')],
       },
       { key: 'light.practice.name', type: 'text', ...f('Quel est le nom du cabinet ?'), short: f('Nom du cabinet'), when: { key: 'light.practice', is: 'clinic' } },
     ],
@@ -284,8 +286,8 @@ export const LIGHT_SECTIONS = [
     id: 'languages', ...f('Les langues'),
     fields: [
       {
-        key: 'light.languages', type: 'choice', ...f('En quelles langues ?'), short: f('Langues'),
-        options: [of('fr', 'Français uniquement'), of('fr-nl-en', 'Français, néerlandais et anglais')],
+        key: 'light.langs', type: 'chips', ...f('En quelles langues ?'), short: f('Langues'),
+        options: [of('fr', 'Français'), of('nl', 'Néerlandais'), of('en', 'Anglais')],
       },
     ],
   },
@@ -293,13 +295,20 @@ export const LIGHT_SECTIONS = [
     id: 'pages', ...f('Les pages'),
     fields: [
       {
-        key: 'light.areas', type: 'chips', ...f('Quelles interventions présenter en premier ?'), short: f('Interventions'),
+        key: 'light.areas', type: 'chips', ...f('Quelles interventions présenter ?'), short: f('Interventions'),
         options: [of('face', 'Visage'), of('breasts', 'Seins'), of('abdomen', 'Abdomen'), of('post-weight-loss', 'Après perte de poids'),
-          of('skin', 'Peau'), of('intimate', 'Chirurgie intime'), of('injections', 'Injections')],
+          of('skin', 'Peau'), of('intimate', 'Chirurgie intime'), of('injections', 'Injections'),
+          of('mole', 'Ablation de grain de beauté'), of('consult', 'Consultation pré/post-opératoire'),
+          of('laser', 'Laser'), of('aesthetic', 'Médecine esthétique (fillers, toxine)'), of('other', 'Autre')],
       },
+      { key: 'light.areas.other', type: 'text', ...f('Lesquelles ?'), short: f('Autres interventions'), when: { key: 'light.areas', has: 'other' } },
       {
         key: 'light.pages', type: 'chips', ...f('Et aussi'), short: f('Autres pages'),
         options: [of('about', 'À propos (parcours, formation)'), of('contact', 'Contact et rendez-vous')],
+      },
+      {
+        key: 'light.texts', type: 'choice', ...f('Avez-vous déjà des textes ?'), short: f('Textes'),
+        options: [of('yes', 'Oui'), of('no', 'Non'), of('some', 'En partie')],
       },
       {
         key: 'light.booking.now', type: 'chips', ...f('Comment vos patients prennent-ils rendez-vous aujourd’hui ?'), short: f('Rendez-vous aujourd’hui'),
@@ -314,12 +323,24 @@ export const LIGHT_SECTIONS = [
     ],
   },
   {
+    // Only when "Réseaux sociaux" is ticked in La formule (F32).
+    id: 'socials', ...f('Réseaux sociaux'), when: { key: 'light.needs', has: 'social' },
+    fields: [
+      {
+        key: 'light.social.formats', type: 'chips', ...f('Quels formats ?'), short: f('Formats'),
+        options: [of('interview', 'Vidéo interview'), of('carousel', 'Carrousel'), of('reels', 'Reels')],
+        inspiration: [['Vidéo interview', 'video']],
+      },
+      { key: 'light.social.start', type: 'slots', track: 'social', ...f('Quand commencer les réseaux sociaux ?'), short: f('Début réseaux sociaux') },
+    ],
+  },
+  {
     id: 'photos', ...f('Les photos'),
     fields: [
       {
         key: 'light.pro_photos', type: 'choice', ...f('Avez-vous déjà des photos professionnelles ?'), short: f('Photos'),
         hint: f('Photos de votre clinique et de vous, incluses dans le paquet photo.'),
-        options: [of('have', 'Oui, j’en ai'), of('shoot', 'Séance photo à prévoir')],
+        options: [of('have', 'Oui, j’en ai'), of('shoot', 'Séance photo : le cabinet et vous (paquet)')],
       },
     ],
   },
@@ -331,24 +352,38 @@ export const LIGHT_SECTIONS = [
         options: [of('yes', 'Oui'), of('no', 'Non')],
       },
       { key: 'light.domain.name', type: 'text', ...f('Lequel ?'), short: f('Domaine'), when: { key: 'light.domain', is: 'yes' } },
-      {
-        key: 'light.start', type: 'choice', ...f('Quand souhaitez-vous commencer ?'), short: f('Début'),
-        options: [of('asap', 'Dès que possible'), of('month', 'D’ici un mois'), of('2027', 'Début 2027')],
-      },
-      { key: 'light.start.date', type: 'text', ...f('Ou une date précise'), short: f('Date de début') },
+      { key: 'light.domain.wish', type: 'text', ...f('Quel nom souhaiteriez-vous ?'), short: f('Domaine souhaité'), when: { key: 'light.domain', is: 'no' } },
+      { key: 'light.start.site', type: 'slots', track: 'site', ...f('Quand souhaitez-vous commencer ?'), short: f('Début du site') },
+      { key: 'light.start.date', type: 'text', ...f('Ou une autre date'), short: f('Autre date de début') },
     ],
   },
 ];
 
 /**
- * Example videos (interviews, reels) to show the client: links Andy adds per
- * prospect (form_config.media). Shown only when there is one; not a question,
- * so it never counts in the progress.
+ * Inspiration (F32): examples, by tab (only the interview one for now). Each item is a link Andy adds per
+ * prospect (form_config.media, with its `tab`); a YouTube link plays in the
+ * privacy-friendly player (youtube-nocookie), a poster first, nothing loaded
+ * before a click. Not a question, so it never counts in the progress.
  */
+// Andy, F32: only the interview example for now (no carousel or photo tab).
+export const INSPIRATION_TABS = [['video', 'Vidéo · Interview']];
 export const INSPIRATION = {
-  id: 'inspiration', ...f('Inspiration réseaux sociaux'), info: true,
+  id: 'inspiration', ...f('Inspiration'), info: true,
   fields: [{ key: 'media', type: 'media', ...f('') }],
 };
+/** The first example (Andy, F32): the interview format, from 0:34. */
+export const DEFAULT_MEDIA = [{ tab: 'video', url: 'https://www.youtube.com/watch?v=Z5nzpaH6ebw&t=34s', title: 'Interview' }];
+
+/** A YouTube link as an id and a start second; null for any other link. */
+export function youtube(url) {
+  const m = /^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(url ?? '');
+  if (!m) return null;
+  const t = /[?&#](?:t|start)=(\d+)s?/.exec(url);
+  return { id: m[1], start: t ? Number(t[1]) : 0 };
+}
+/** The embed address (privacy-enhanced mode) and its poster image. */
+export const youtubeEmbed = ({ id, start }) => `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0${start ? `&start=${start}` : ''}`;
+export const youtubePoster = ({ id }) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 
 /** Every section a questionnaire can use, by id. */
 export const LIBRARY = Object.fromEntries([...LIGHT_SECTIONS, INSPIRATION, ...SECTIONS].map((s) => [s.id, s]));
@@ -360,7 +395,7 @@ export const LIBRARY = Object.fromEntries([...LIGHT_SECTIONS, INSPIRATION, ...SE
  * questions turned off, Andy's own questions, and the example videos.
  */
 export const BUILTIN_TEMPLATES = [
-  { id: 'base', name: 'Base (site)', config: { sections: [...LIGHT_SECTIONS.map((s) => s.id), 'inspiration'], off: [], custom: [], media: [] } },
+  { id: 'base', name: 'Base (site)', config: { sections: [...LIGHT_SECTIONS.map((s) => s.id), 'inspiration'], off: [], custom: [], media: DEFAULT_MEDIA } },
   { id: 'full', name: 'Complet (Dr Renard)', config: { sections: SECTIONS.map((s) => s.id), off: [], custom: [], media: [] } },
 ];
 export const builtinConfig = (id) => structuredClone(BUILTIN_TEMPLATES.find((tpl) => tpl.id === id)?.config ?? BUILTIN_TEMPLATES[0].config);
@@ -393,25 +428,34 @@ export function cleanConfig(raw) {
   const media = Array.isArray(raw.media) ? raw.media : [];
   if (media.length > 6) throw new Error('at most 6 example videos');
   const cleanMedia = media.map((m) => {
-    if (!m || !httpsUrl(m.url) || (m.poster && !httpsUrl(m.poster)) || (m.title && (typeof m.title !== 'string' || m.title.length > 120))) {
-      throw new Error('a video needs an https link (and an https poster image, if any)');
+    if (!m || !httpsUrl(m.url) || (m.poster && !httpsUrl(m.poster)) || (m.title && (typeof m.title !== 'string' || m.title.length > 120))
+      || (m.tab && !INSPIRATION_TABS.some(([id]) => id === m.tab))) {
+      throw new Error('an example needs an https link (and an https poster image, if any)');
     }
-    return { url: m.url, ...(m.poster ? { poster: m.poster } : {}), ...(m.title ? { title: m.title.trim() } : {}) };
+    return { tab: m.tab ?? 'video', url: m.url, ...(m.poster ? { poster: m.poster } : {}), ...(m.title ? { title: m.title.trim() } : {}) };
   });
   return { sections, off, custom: cleanCustom, media: cleanMedia };
 }
 
 /** The sections to show for a config: in its order, without the questions turned off, with Andy's own. */
-export function resolveSections(config) {
+/** Today in Brussels (the slots' "next Monday" is Andy's and his clients' day, not UTC's). */
+export const brusselsToday = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Brussels', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+
+export function resolveSections(config, today = brusselsToday()) {
   const c = config ?? builtinConfig('base');
   const off = new Set(c.off ?? []);
+  // Start slots become ordinary choices, worked out for today (schedule.js).
+  const ready = (fd) => (fd.type === 'slots' ? { ...fd, type: 'choice', options: slotOptions(fd.track, today) } : fd);
   return (c.sections ?? []).map((id) => LIBRARY[id]).filter(Boolean).map((section) => {
     if (section.id === 'inspiration') return { ...section, media: c.media ?? [] };
     const own = (c.custom ?? []).filter((q) => q.section === section.id)
       .map((q) => ({ key: q.key, type: 'long', fr: q.label, short: { fr: q.label }, custom: true }));
-    return { ...section, fields: [...section.fields.filter((fd) => !off.has(fd.key)), ...own] };
+    return { ...section, fields: [...section.fields.filter((fd) => !off.has(fd.key)).map(ready), ...own] };
   }).filter((section) => section.fields.length && !(section.id === 'inspiration' && !section.media.length));
 }
+
+/** The sections the client sees given his answers: a section with a `when` only once it applies. */
+export const shownSections = (sections, answers = {}) => sections.filter((section) => fieldShown(section, answers));
 
 /** What the client may type himself on the live page: the open text questions, nothing else. */
 export const clientWritable = (field) => field.type === 'text' || field.type === 'long';
@@ -447,7 +491,7 @@ export function sectionAnswered(section, answers = {}) {
 
 /** How many sections have an answer, out of how many. */
 export function progress(answers = {}, sections = SECTIONS) {
-  const asked = sections.filter((section) => !section.info);
+  const asked = sections.filter((section) => !section.info && fieldShown(section, answers));
   const done = asked.filter((section) => sectionAnswered(section, answers)).length;
   return { done, total: asked.length };
 }
@@ -466,7 +510,7 @@ export function summarise(answers = {}, entities = [], lang = 'fr', sections = S
   const nameOf = (id) => entities.find((e) => e.id === id)?.name ?? id;
   const out = [];
   for (const section of sections) {
-    if (section.info) continue;
+    if (section.info || !fieldShown(section, answers)) continue;
     const lines = [];
     for (const field of section.fields) {
       if (field.type === 'social') {
