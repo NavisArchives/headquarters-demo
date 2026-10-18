@@ -238,7 +238,7 @@ describe('the light questionnaire and the live mirror (migration 0017)', () => {
     await withDatabase(async (database) => {
       const { prospect } = await (await call(database, 'POST', '/api/prospects', { ...MARCHAL, template: 'light' })).json();
       const first = await (await call(database, 'POST', `/api/prospects/${prospect.id}/live`)).json();
-      expect(first.live.url).toMatch(/^https:\/\/live\.realisstudio\.com\/marchal-[a-z2-7]{6}$/);
+      expect(first.live.url).toMatch(/^https:\/\/onboarding\.realisstudio\.com\/marchal-[a-z2-7]{6}$/);
       const again = await (await call(database, 'POST', `/api/prospects/${prospect.id}/live`)).json();
       expect(again.live.url).toBe(first.live.url);
       const days = (Date.parse(first.live.expires_at) - Date.now()) / 86400000;
@@ -417,6 +417,9 @@ describe('live.example.com: a Realis client’s live page on Realis Studio’s o
         expect(res.status, path).toBe(404);
         expect(await res.text()).not.toMatch(/andyssarchives|Headquarters|Sign in/i);
       }
+      // The handed-out host answers the same links, and only them.
+      expect((await at(database, `https://onboarding.example.com/${token}`)).status).toBe(200);
+      expect((await at(database, 'https://onboarding.example.com/login')).status).toBe(404);
       // The same token still works on the HQ host until it expires (Fontaine's first link).
       expect((await at(database, `https://hq.example.com/live/${token}`)).status).toBe(200);
       // A revoked link: a plain French page, no brand.
@@ -429,7 +432,7 @@ describe('live.example.com: a Realis client’s live page on Realis Studio’s o
 
   it('gives an andyssarchives prospect the HQ host, a Realis one Realis Studio’s', async () => {
     const { liveUrl } = await import('../src/worker/live.js');
-    expect(liveUrl('realis', 'fontaine-k7q2mx')).toBe('https://live.example.com/fontaine-k7q2mx');
+    expect(liveUrl('realis', 'fontaine-k7q2mx')).toBe('https://onboarding.example.com/fontaine-k7q2mx');
     expect(liveUrl('archive', 'lumen-k7q2mx')).toBe('https://hq.example.com/live/lumen-k7q2mx');
     expect(liveUrl('realis', 'x-aaaaaa', { demoOrigin: 'http://localhost:8790' })).toBe('http://localhost:8790/live/x-aaaaaa');
   });

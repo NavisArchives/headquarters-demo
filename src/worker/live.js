@@ -29,8 +29,13 @@ import {
 
 const PATH = /^\/live\/([a-z0-9-]{1,64})(\.json|\/answer)?$/;
 
-/** Realis Studio's host for its clients' live pages: it serves nothing else. */
-export const REALIS_LIVE_HOST = 'live.example.com';
+/**
+ * Realis Studio's hosts for its clients' onboarding pages: they serve nothing
+ * else. onboarding.example.com is the one handed out (Andy, 19 Oct);
+ * live.example.com, the first, keeps answering the links already shared.
+ */
+export const REALIS_LIVE_HOST = 'onboarding.example.com';
+export const REALIS_HOSTS = Object.freeze([REALIS_LIVE_HOST, 'live.example.com']);
 const REALIS_PATH = /^\/(?:live\/)?([a-z0-9-]{1,64})(\.json|\/answer)?$/;
 
 /** The address a client opens: on Realis Studio's own domain for a Realis prospect. */
@@ -452,12 +457,12 @@ export async function handleLive(request, env, url) {
 }
 
 /**
- * Everything live.example.com answers: a client's live page at
+ * Everything onboarding.example.com (and live.example.com) answers: a client's live page at
  * /<name>-<code> (or /live/<name>-<code>), its .json and /answer, and a 404
  * for anything else. Null on any other host.
  */
 export async function handleLiveHost(request, env, url) {
-  if (url.hostname !== REALIS_LIVE_HOST) return null;
+  if (!REALIS_HOSTS.includes(url.hostname)) return null;
   const match = REALIS_PATH.exec(url.pathname);
   if (!match) return notFound();
   const inner = new URL(url);

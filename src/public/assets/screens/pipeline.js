@@ -672,7 +672,7 @@ export async function renderProspect(ctx = {}, id) {
     // The live mirror: a read-only page the client follows on his own screen
     // during a video call (/live/<token>, 7 days, no notes, no contact details).
     const liveOn = p.live_token && p.live_expires_at && p.live_expires_at > new Date().toISOString();
-    const copyLive = el('button', 'btn', 'Copy live link');
+    const copyLive = el('button', 'btn', 'Copy onboarding link');
     copyLive.type = 'button';
     copyLive.title = 'A read-only page that follows this questionnaire as you fill it in. Works 7 days, no login.';
     copyLive.addEventListener('click', async () => {
@@ -681,34 +681,34 @@ export async function renderProspect(ctx = {}, id) {
         const until = new Date(live.expires_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
         try {
           await navigator.clipboard.writeText(live.url);
-          toast(`Live link copied · works until ${until}`);
+          toast(`Onboarding link copied · works until ${until}`);
         } catch {
           // No clipboard (an older browser, no focus): show it to copy by hand.
-          const { modal } = openModal({ className: 'narrow pl-modal', label: 'Live link' });
+          const { modal } = openModal({ className: 'narrow pl-modal', label: 'Onboarding link' });
           const field = el('input', 'text-input');
           field.readOnly = true;
           field.value = live.url;
-          modal.append(el('h2', null, 'Live link'), field, el('p', 'pl-sub', `Works until ${until}. Copy it, then paste it to the client.`));
+          modal.append(el('h2', null, 'Onboarding link'), field, el('p', 'pl-sub', `Works until ${until}. Copy it, then paste it to the client.`));
           field.select();
         }
         if (!liveOn) paint();
-      } catch (error) { toast(error?.message || 'Could not make the live link'); }
+      } catch (error) { toast(error?.message || 'Could not make the onboarding link'); }
     });
     obActs.append(copyLive);
     if (liveOn) {
-      const stop = el('button', 'pl-text is-danger', 'Stop live link');
+      const stop = el('button', 'pl-text is-danger', 'Stop onboarding link');
       stop.type = 'button';
       stop.addEventListener('click', async () => {
         try {
           await apiFetch(`/api/prospects/${id}/live`, { method: 'DELETE' });
-          toast('Live link stopped');
+          toast('Onboarding link stopped');
           paint();
-        } catch (error) { toast(error?.message || 'Could not stop the live link'); }
+        } catch (error) { toast(error?.message || 'Could not stop the onboarding link'); }
       });
       obActs.append(stop);
       const until = new Date(p.live_expires_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
       ob.appendChild(obActs);
-      ob.appendChild(el('p', 'pl-sub', `Live link on · until ${until}`));
+      ob.appendChild(el('p', 'pl-sub', `Onboarding link on · until ${until}`));
     } else {
       ob.appendChild(obActs);
     }
