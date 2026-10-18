@@ -24,7 +24,7 @@ import { ValidationError } from './db.js';
 import { identityFrom } from '../shared/identity.js';
 import {
   SOCIAL, SEP, t, socialKeys, sectionAnswered, summarise, fieldShown, resolveSections, clientWritable, shownSections,
-  INSPIRATION_TABS, youtube, youtubeEmbed, youtubePoster,
+  examplesOf, youtube, youtubeEmbed, configFor,
 } from '../public/assets/onboarding-form.js';
 
 const PATH = /^\/live\/([a-z0-9-]{1,64})(\.json|\/answer)?$/;
@@ -50,14 +50,20 @@ const BODY_MAX = 8192;
 
 const filled = (value) => (Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null && value !== '');
 
-function field(fieldDef, answers, entities) {
+function field(fieldDef, answers, entities, config) {
   const label = t(fieldDef, 'fr');
   const value = answers[fieldDef.key];
   const hint = fieldDef.hint ? t(fieldDef.hint, 'fr') : '';
   const choose = (options, multi) => ({
     label,
     hint,
-    inspiration: fieldDef.inspiration ?? null,
+    // « Voir l'inspiration »: an option's example, played in a pop-up on the client's side only.
+    examples: (fieldDef.options ?? []).filter((o) => o.inspire).map((o) => {
+      const item = examplesOf(config, o.inspire)[0];
+      if (!item) return null;
+      const yt = youtube(item.url);
+      return { label: t(o, 'fr'), title: item.title ?? '', ...(yt ? { embed: youtubeEmbed(yt) } : { url: item.url }) };
+    }).filter(Boolean),
     options: options.map((opt) => ({
       label: t(opt, 'fr'),
       desc: opt.desc ? t(opt.desc, 'fr') : '',
@@ -99,7 +105,8 @@ function field(fieldDef, answers, entities) {
 export function liveModel(form, env = {}) {
   const who = identityFrom(env);
   const answers = form.answers ?? {};
-  const sections = shownSections(resolveSections(form.config), answers);
+  const config = form.config ?? configFor(form);
+  const sections = shownSections(resolveSections(config), answers);
   const entities = form.entities ?? [];
   return {
     brand: (form.brand === 'archive' ? who.brandUgc : who.brandWeb).toUpperCase(),
@@ -114,7 +121,7 @@ export function liveModel(form, env = {}) {
       done: !section.info && sectionAnswered(section, answers),
       media: section.media ?? null,
       fields: section.info ? [] : section.fields.filter((f) => fieldShown(f, answers))
-        .map((f) => field(f, answers, entities)).filter((f) => f.label || f.lines?.length || f.options?.length || f.input),
+        .map((f) => field(f, answers, entities, config)).filter((f) => f.label || f.lines?.length || f.options?.length || f.input),
     })),
     summary: summarise(answers, entities, 'fr', sections),
   };
@@ -128,30 +135,6 @@ function esc(value) {
 }
 
 const VIDEO_FILE = /\.(mp4|webm|mov|m4v)(\?|#|$)/i;
-
-/** One example: a YouTube poster that becomes the nocookie player on a click, a video file, or a link. */
-function mediaHtml(item) {
-  const title = item.title ? `<figcaption>${esc(item.title)}</figcaption>` : '';
-  const yt = youtube(item.url);
-  if (yt) {
-    return `<figure class="media"><button type="button" class="yt" data-embed="${esc(youtubeEmbed(yt))}" data-title="${esc(item.title || 'Vidéo')}" aria-label="Lire la vidéo"><img src="${esc(item.poster || youtubePoster(yt))}" alt="" loading="lazy"><span class="play">▶</span></button>${title}</figure>`;
-  }
-  if (VIDEO_FILE.test(item.url)) {
-    return `<figure class="media"><video controls preload="none" playsinline${item.poster ? ` poster="${esc(item.poster)}"` : ''} src="${esc(item.url)}"></video>${title}</figure>`;
-  }
-  return `<figure class="media"><a class="media__link" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${item.poster ? `<img src="${esc(item.poster)}" alt="" loading="lazy">` : ''}<span>▶ Voir l’exemple</span></a>${title}</figure>`;
-}
-
-/** The examples in three tabs; the page's script switches them. */
-function inspirationHtml(media) {
-  const tabs = INSPIRATION_TABS.map(([id, label], i) => `<button type="button" class="tab" role="tab" data-tab="${id}" aria-selected="${i === 0}">${esc(label)}</button>`).join('');
-  const panels = INSPIRATION_TABS.map(([id], i) => {
-    const mine = media.filter((m) => (m.tab ?? 'video') === id);
-    return `<div class="medias" role="tabpanel" data-panel="${id}"${i ? ' hidden' : ''}>${mine.length ? mine.map(mediaHtml).join('') : '<p class="none">Exemples à venir.</p>'}</div>`;
-  }).join('');
-  // One tab only: no tab bar, just the examples.
-  return `<div class="insp" data-sig="${esc(JSON.stringify(media))}">${INSPIRATION_TABS.length > 1 ? `<div class="tabs" role="tablist">${tabs}</div>` : ''}${panels}</div>`;
-}
 
 function renderNav(model) {
   const two = (n) => (n < 10 ? `0${n}` : String(n));
@@ -178,15 +161,14 @@ function renderSections(model) {
     }
     return f.text ? `<p class="text">${esc(f.text)}</p>` : '<p class="none">—</p>';
   };
-  const inspire = (f) => (f.inspiration && model.sections.some((s) => s.id === 'inspiration')
-    ? `<p class="insp-links">Inspiration&nbsp;: ${f.inspiration.map(([label, tab]) => `<a href="#s-inspiration" data-show-tab="${esc(tab)}">${esc(label)}</a>`).join(' · ')}</p>` : '');
+  const inspire = (f) => (f.examples?.length
+    ? `<p class="insp-links">Voir l’inspiration&nbsp;: ${f.examples.map((x) => `<button type="button" class="insp" ${x.embed ? `data-embed="${esc(x.embed)}"` : `data-file="${esc(x.url)}"`} data-title="${esc(x.title || x.label)}">▶ ${esc(x.label)}</button>`).join(' · ')}</p>` : '');
   // The last section: everything answered, to read through together (F32).
   const recap = `<section class="sec recap" id="s-recap"><h2>Récapitulatif</h2><p class="hint">Relisez tranquillement&nbsp;: si quelque chose ne va pas, dites-le-nous.</p>${model.summary.length
     ? model.summary.map((g) => `<h3>${esc(g.title)}</h3><dl class="lines">${g.lines.map((l) => `<dt>${esc(l.label)}</dt><dd>${esc(l.value)}</dd>`).join('')}</dl>`).join('')
     : '<p class="none">Les réponses apparaîtront ici.</p>'}</section>`;
   return model.sections.map((s) => `<section class="sec${s.done ? ' done' : ''}" id="s-${esc(s.id)}">
 <h2>${esc(s.title)}</h2>
-${s.media ? inspirationHtml(s.media) : ''}
 ${s.fields.map((f) => `<div class="field">${f.label ? `<p class="q">${esc(f.label)}</p>` : ''}${f.hint ? `<p class="hint">${esc(f.hint)}</p>` : ''}${body(f)}${inspire(f)}</div>`).join('\n')}
 </section>`).join('\n') + recap;
 }
@@ -236,23 +218,13 @@ main { min-width: 0; padding: 0 0 80px 40px; border-left: 1px solid var(--line);
 textarea.in { resize: vertical; min-height: 84px; }
 .lines { display: grid; grid-template-columns: minmax(0, 12em) minmax(0, 1fr); gap: 6px 16px; margin: 0; }
 .lines dt { color: var(--muted); } .lines dd { margin: 0; }
-.medias { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-.media { margin: 0; display: grid; gap: 6px; }
-.media video, .media__link img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; background: var(--band); display: block; }
-.media__link { display: grid; color: var(--ink); text-decoration: none; border: 1px solid var(--line); }
-.media__link span { padding: 10px 12px; font-size: 14px; }
-.media__title { margin: 0; font-size: 13.5px; color: var(--muted); }
-.tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
-.tab { font: inherit; font-size: 14.5px; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 14px; min-height: 44px; cursor: pointer; margin-bottom: -1px; }
-.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
-.insp .medias { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
-.medias[hidden] { display: none; }
-.yt { position: relative; display: block; width: 100%; padding: 0; border: 0; background: #000; cursor: pointer; }
-.yt img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; }
-.yt .play { position: absolute; inset: 0; margin: auto; width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.65); color: #fff; font-size: 20px; }
-.media iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; display: block; }
-.media figcaption { font-size: 13.5px; color: var(--muted); }
-.insp-links { margin: 8px 0 0; font-size: 13.5px; color: var(--muted); } .insp-links a { color: var(--ink); }
+.insp-links { margin: 8px 0 0; font-size: 13.5px; color: var(--muted); }
+.insp { font: inherit; font-size: 14px; color: var(--ink); background: none; border: 0; padding: 4px 2px; min-height: 36px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.pop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px; background: rgba(0,0,0,.72); }
+.pop__box { position: relative; width: min(960px, 100%); background: #000; }
+.pop__box iframe, .pop__box video { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
+.pop__x { position: absolute; top: -48px; right: 0; width: 44px; height: 44px; font: inherit; font-size: 20px; color: #fff; background: none; border: 0; cursor: pointer; }
+@media (max-width: 760px) { .pop { padding: 0; } .pop__box { width: 100%; height: 100%; display: grid; align-content: center; } .pop__x { top: 8px; right: 8px; z-index: 1; } }
 .recap h3 { margin: 18px 0 6px; font: 500 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .nav a.recap { margin-top: 10px; color: var(--ink); }
 .gone { padding: 64px 0; font-size: 18px; color: var(--muted); }
@@ -292,27 +264,31 @@ function clientScript(model) {
         say('Enregistré');
       }).catch(function () { say('Pas de connexion : pas encore enregistré.'); });
   }
-  function showTab(root, tab) {
-    root.querySelectorAll('.tab').forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-tab') === tab)); });
-    root.querySelectorAll('[data-panel]').forEach(function (p) { p.hidden = p.getAttribute('data-panel') !== tab; });
+  // An example in a pop-up, on this page only: ✕, Esc or a click outside closes it and stops it.
+  function openPop(btn) {
+    var back = document.activeElement;
+    var scrim = document.createElement('div'); scrim.className = 'pop';
+    scrim.setAttribute('role', 'dialog'); scrim.setAttribute('aria-modal', 'true'); scrim.setAttribute('aria-label', btn.getAttribute('data-title'));
+    var box = document.createElement('div'); box.className = 'pop__box';
+    var x = document.createElement('button'); x.type = 'button'; x.className = 'pop__x'; x.textContent = '✕'; x.setAttribute('aria-label', 'Fermer');
+    var player;
+    if (btn.getAttribute('data-embed')) {
+      player = document.createElement('iframe'); player.src = btn.getAttribute('data-embed'); player.title = btn.getAttribute('data-title');
+      player.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; player.allowFullscreen = true;
+      player.referrerPolicy = 'strict-origin-when-cross-origin';
+    } else {
+      player = document.createElement('video'); player.controls = true; player.autoplay = true; player.playsInline = true; player.src = btn.getAttribute('data-file');
+    }
+    box.appendChild(x); box.appendChild(player); scrim.appendChild(box); document.body.appendChild(scrim); x.focus();
+    function shut() { document.removeEventListener('keydown', key); scrim.remove(); if (back && back.focus) back.focus(); }
+    function key(e) { if (e.key === 'Escape') shut(); }
+    x.addEventListener('click', shut);
+    scrim.addEventListener('click', function (e) { if (e.target === scrim) shut(); });
+    document.addEventListener('keydown', key);
   }
   main.addEventListener('click', function (e) {
-    var tab = e.target.closest && e.target.closest('.tab');
-    if (tab) { showTab(tab.closest('.insp'), tab.getAttribute('data-tab')); return; }
-    var yt = e.target.closest && e.target.closest('.yt');
-    if (yt) {
-      var frame = document.createElement('iframe');
-      frame.src = yt.getAttribute('data-embed'); frame.title = yt.getAttribute('data-title');
-      frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; frame.allowFullscreen = true;
-      frame.referrerPolicy = 'strict-origin-when-cross-origin';
-      yt.replaceWith(frame); return;
-    }
-    var show = e.target.closest && e.target.closest('[data-show-tab]');
-    if (show) {
-      e.preventDefault();
-      var insp = main.querySelector('.insp');
-      if (insp) { showTab(insp, show.getAttribute('data-show-tab')); document.getElementById('s-inspiration').scrollIntoView({ behavior: 'smooth' }); }
-    }
+    var btn = e.target.closest && e.target.closest('.insp');
+    if (btn) openPop(btn);
   });
   main.addEventListener('input', function (e) {
     var key = e.target && e.target.getAttribute('data-key');
@@ -327,11 +303,8 @@ function clientScript(model) {
     var mine = {};
     main.querySelectorAll('[data-key]').forEach(function (el) { if (timers[el.getAttribute('data-key')] || el === active) mine[el.getAttribute('data-key')] = el.value; });
     var start = key ? active.selectionStart : 0, end = key ? active.selectionEnd : 0;
-    // A video playing, or the tab the client chose, stays as it is while the answers update.
-    var oldInsp = main.querySelector('.insp');
+    // An open pop-up lives outside the sections, so a video keeps playing through updates.
     main.innerHTML = html; nav.innerHTML = navHtml;
-    var newInsp = main.querySelector('.insp');
-    if (oldInsp && newInsp && oldInsp.getAttribute('data-sig') === newInsp.getAttribute('data-sig')) newInsp.replaceWith(oldInsp);
     Object.keys(mine).forEach(function (k) { var el = main.querySelector('[data-key="' + k.replace(/"/g, '') + '"]'); if (el) el.value = mine[k]; });
     if (key) { var again = main.querySelector('[data-key="' + key.replace(/"/g, '') + '"]'); if (again) { again.focus(); try { again.setSelectionRange(start, end); } catch (x) {} } }
   }
@@ -453,7 +426,7 @@ export async function handleLive(request, env, url) {
       ...HEADERS,
       'Content-Type': 'text/html; charset=utf-8',
       // Example videos and their posters come from https links Andy adds.
-      'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src https: data:; media-src https:; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src https://i.ytimg.com; media-src https:; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     },
   });
 }

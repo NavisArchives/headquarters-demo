@@ -328,19 +328,24 @@ export const LIGHT_SECTIONS = [
     fields: [
       {
         key: 'light.social.formats', type: 'chips', ...f('Quels formats ?'), short: f('Formats'),
-        options: [of('interview', 'Vidéo interview'), of('carousel', 'Carrousel'), of('reels', 'Reels')],
-        inspiration: [['Vidéo interview', 'video']],
+        options: [{ ...of('interview', 'Vidéo interview'), inspire: 'interview' }, of('carousel', 'Carrousel'), of('reels', 'Reels')],
       },
       { key: 'light.social.start', type: 'slots', track: 'social', ...f('Quand commencer les réseaux sociaux ?'), short: f('Début réseaux sociaux') },
     ],
   },
   {
-    id: 'photos', ...f('Les photos'),
+    // « Le contenu » (Andy, 19 Oct): photos and videos. The id stays 'photos'
+    // so saved setups keep it. Each video option can show its example in a pop-up.
+    id: 'photos', ...f('Le contenu'),
     fields: [
       {
-        key: 'light.pro_photos', type: 'choice', ...f('Avez-vous déjà des photos professionnelles ?'), short: f('Photos'),
-        hint: f('Photos de votre clinique et de vous, incluses dans le paquet photo.'),
-        options: [of('have', 'Oui, j’en ai'), of('shoot', 'Séance photo : le cabinet et vous (paquet)')],
+        key: 'light.content', type: 'chips', ...f('Quel contenu souhaitez-vous ?'), short: f('Contenu'),
+        options: [of('photos', 'Photos (le cabinet et vous)'), { ...of('video-practice', 'Vidéo du cabinet'), inspire: 'practice' },
+          { ...of('video-interview', 'Vidéo interview'), inspire: 'interview' }, { ...of('video-animation', 'Vidéo animation'), inspire: 'animation' }],
+      },
+      {
+        key: 'light.pro_photos', type: 'choice', ...f('Avez-vous déjà du contenu professionnel ?'), short: f('Contenu existant'),
+        options: [of('have', 'Oui, j’en ai'), of('shoot', 'À prévoir (séance / tournage)')],
       },
     ],
   },
@@ -360,19 +365,24 @@ export const LIGHT_SECTIONS = [
 ];
 
 /**
- * Inspiration (F32): examples, by tab (only the interview one for now). Each item is a link Andy adds per
- * prospect (form_config.media, with its `tab`); a YouTube link plays in the
- * privacy-friendly player (youtube-nocookie), a poster first, nothing loaded
- * before a click. Not a question, so it never counts in the progress.
+ * Inspiration (F32, reworked 19 Oct): examples Andy adds per prospect
+ * (form_config.media), each of a kind. A video option of that kind shows a
+ * small « Voir l'inspiration » link that opens the example in a pop-up; the
+ * old inline section is no longer drawn. The section stays in setups as the
+ * place where Andy manages the examples.
  */
-// Andy, F32: only the interview example for now (no carousel or photo tab).
-export const INSPIRATION_TABS = [['video', 'Vidéo · Interview']];
+export const INSPIRATION_KINDS = [['interview', 'Vidéo interview'], ['practice', 'Vidéo du cabinet'], ['animation', 'Vidéo animation']];
+const KIND_ALIASES = { video: 'interview' }; // the first examples were filed as 'video'
+export const exampleKind = (item) => KIND_ALIASES[item?.tab] ?? item?.tab ?? 'interview';
 export const INSPIRATION = {
-  id: 'inspiration', ...f('Inspiration'), info: true,
+  id: 'inspiration', ...f('Inspiration'), info: true, examples: true,
   fields: [{ key: 'media', type: 'media', ...f('') }],
 };
 /** The first example (Andy, F32): the interview format, from 0:34. */
-export const DEFAULT_MEDIA = [{ tab: 'video', url: 'https://www.youtube.com/watch?v=Z5nzpaH6ebw&t=34s', title: 'Interview' }];
+export const DEFAULT_MEDIA = [{ tab: 'interview', url: 'https://www.youtube.com/watch?v=Z5nzpaH6ebw&t=34s', title: 'Interview' }];
+
+/** The examples of one kind in a setup. */
+export const examplesOf = (config, kind) => (config?.media ?? []).filter((m) => exampleKind(m) === kind);
 
 /** A YouTube link as an id and a start second; null for any other link. */
 export function youtube(url) {
@@ -429,10 +439,10 @@ export function cleanConfig(raw) {
   if (media.length > 6) throw new Error('at most 6 example videos');
   const cleanMedia = media.map((m) => {
     if (!m || !httpsUrl(m.url) || (m.poster && !httpsUrl(m.poster)) || (m.title && (typeof m.title !== 'string' || m.title.length > 120))
-      || (m.tab && !INSPIRATION_TABS.some(([id]) => id === m.tab))) {
+      || (m.tab && !INSPIRATION_KINDS.some(([id]) => id === exampleKind(m)))) {
       throw new Error('an example needs an https link (and an https poster image, if any)');
     }
-    return { tab: m.tab ?? 'video', url: m.url, ...(m.poster ? { poster: m.poster } : {}), ...(m.title ? { title: m.title.trim() } : {}) };
+    return { tab: exampleKind(m), url: m.url, ...(m.poster ? { poster: m.poster } : {}), ...(m.title ? { title: m.title.trim() } : {}) };
   });
   return { sections, off, custom: cleanCustom, media: cleanMedia };
 }
@@ -451,7 +461,7 @@ export function resolveSections(config, today = brusselsToday()) {
     const own = (c.custom ?? []).filter((q) => q.section === section.id)
       .map((q) => ({ key: q.key, type: 'long', fr: q.label, short: { fr: q.label }, custom: true }));
     return { ...section, fields: [...section.fields.filter((fd) => !off.has(fd.key)).map(ready), ...own] };
-  }).filter((section) => section.fields.length && !(section.id === 'inspiration' && !section.media.length));
+  }).filter((section) => section.fields.length && !section.examples);
 }
 
 /** The sections the client sees given his answers: a section with a `when` only once it applies. */

@@ -12,7 +12,7 @@ import { apiFetch } from '../api.js';
 import { toast } from '../leads-ui.js';
 import {
   SOCIAL, SEP, t, socialKeys, sectionAnswered, progress, summarise, fieldShown, resolveSections, clientWritable, configFor,
-  INSPIRATION_TABS, youtube, youtubeEmbed, youtubePoster,
+  examplesOf, youtube, youtubeEmbed,
 } from '../onboarding-form.js';
 import { enterSafeView, holdButton, safePath, leaveClientView } from '../safe-view.js';
 import { identity } from '../identity.js';
@@ -141,81 +141,56 @@ function textControl({ value, long, label, onChange }) {
 }
 
 /**
- * Inspiration (F32): three tabs of examples. A YouTube link shows its poster
- * and plays in youtube-nocookie only on a click; a video file plays with
- * controls; anything else opens in a new tab. Nothing autoplays or preloads.
+ * An example video in a pop-up (19 Oct): centred, full screen on a phone. The
+ * player loads only now; ✕, Esc or a click outside closes it and stops it.
+ * Safari still asks for one tap on the player itself to start with sound.
+ * Opening it here never opens it on the client's live page.
  */
-function inspirationTabs(items) {
-  const wrap = el('div', 'ob-insp');
-  const bar = el('div', 'ob-insp__tabs');
-  bar.setAttribute('role', 'tablist');
-  const panels = {};
-  for (const [tab, label] of INSPIRATION_TABS) {
-    const button = el('button', 'ob-insp__tab', label);
-    button.type = 'button';
-    button.dataset.tab = tab;
-    button.setAttribute('role', 'tab');
-    button.addEventListener('click', () => select(tab));
-    bar.appendChild(button);
-    const panel = el('div', 'ob-media');
-    panel.setAttribute('role', 'tabpanel');
-    const mine = items.filter((item) => (item.tab ?? 'video') === tab);
-    if (!mine.length) panel.appendChild(el('p', 'ob-muted', 'Exemples à venir.'));
-    for (const item of mine) panel.appendChild(mediaItem(item));
-    panels[tab] = panel;
-  }
-  function select(tab) {
-    for (const button of bar.children) button.setAttribute('aria-selected', String(button.dataset.tab === tab));
-    for (const [id, panel] of Object.entries(panels)) panel.hidden = id !== tab;
-  }
-  // One tab only: no tab bar, just the examples.
-  wrap.append(...(INSPIRATION_TABS.length > 1 ? [bar] : []), ...Object.values(panels));
-  wrap.select = select;
-  select(INSPIRATION_TABS[0][0]);
-  return wrap;
-}
-
-function mediaItem(item) {
-  const fig = el('figure', 'ob-media__item');
+export function openExample(item, doc = document) {
   const yt = youtube(item.url);
-  if (yt) {
-    const play = el('button', 'ob-media__yt');
-    play.type = 'button';
-    play.setAttribute('aria-label', `Lire la vidéo${item.title ? ` : ${item.title}` : ''}`);
-    const img = el('img');
-    img.src = item.poster || youtubePoster(yt);
-    img.alt = '';
-    img.loading = 'lazy';
-    play.append(img, el('span', 'ob-media__play', '▶'));
-    play.addEventListener('click', () => {
-      const frame = el('iframe');
-      frame.src = youtubeEmbed(yt);
-      frame.title = item.title || 'Vidéo';
-      frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
-      frame.allowFullscreen = true;
-      frame.referrerPolicy = 'strict-origin-when-cross-origin';
-      play.replaceWith(frame);
-    });
-    fig.appendChild(play);
-  } else if (/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(item.url)) {
-    const video = el('video');
-    video.controls = true;
-    video.preload = 'none';
-    video.playsInline = true;
-    if (item.poster) video.poster = item.poster;
-    video.src = item.url;
-    fig.appendChild(video);
-  } else {
-    const link = el('a', 'ob-media__link');
-    link.href = item.url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    if (item.poster) { const img = el('img'); img.src = item.poster; img.alt = ''; img.loading = 'lazy'; link.appendChild(img); }
-    link.appendChild(el('span', null, '▶ Voir l’exemple'));
-    fig.appendChild(link);
+  if (!yt && !/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(item.url)) {
+    window.open(item.url, '_blank', 'noopener');
+    return null;
   }
-  if (item.title) fig.appendChild(el('figcaption', null, item.title));
-  return fig;
+  const back = doc.activeElement;
+  const scrim = el('div', 'ob-pop');
+  scrim.setAttribute('role', 'dialog');
+  scrim.setAttribute('aria-modal', 'true');
+  scrim.setAttribute('aria-label', item.title || 'Exemple');
+  const box = el('div', 'ob-pop__box');
+  const close = el('button', 'ob-pop__x', '✕');
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Fermer');
+  let player;
+  if (yt) {
+    player = el('iframe');
+    player.src = youtubeEmbed(yt);
+    player.title = item.title || 'Vidéo';
+    player.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+    player.allowFullscreen = true;
+    player.referrerPolicy = 'strict-origin-when-cross-origin';
+  } else {
+    player = el('video');
+    player.controls = true;
+    player.autoplay = true;
+    player.playsInline = true;
+    player.src = item.url;
+  }
+  box.append(close, player);
+  if (item.title) box.appendChild(el('p', 'ob-pop__title', item.title));
+  scrim.appendChild(box);
+  const shut = () => {
+    doc.removeEventListener('keydown', onKey);
+    scrim.remove(); // the player goes with it, so the sound stops
+    back?.focus?.();
+  };
+  const onKey = (event) => { if (event.key === 'Escape') shut(); };
+  close.addEventListener('click', shut);
+  scrim.addEventListener('click', (event) => { if (event.target === scrim) shut(); });
+  doc.addEventListener('keydown', onKey);
+  doc.body.appendChild(scrim);
+  close.focus();
+  return { close: shut, node: scrim };
 }
 
 /* ------------------------------------------------------------- screen --- */
@@ -232,7 +207,8 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
   // French only (Andy, 16 Oct): no language switch on the client's screen.
   const lang = 'fr';
   // The prospect's own questionnaire (F31): its sections, questions and videos.
-  const SECTIONS = resolveSections(form.config ?? configFor(form));
+  const config = form.config ?? configFor(form);
+  const SECTIONS = resolveSections(config);
 
   const root = el('div', `ob${safe ? ' is-safe' : ''}`);
   root.dataset.prospect = String(id);
@@ -371,24 +347,13 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
     }
   }
 
-  let showInspiration = () => {};
-
   function fieldNode(field, socialHosts, entityHosts) {
     const wrap = el('div', 'ob-field');
     if (t(field, lang)) wrap.appendChild(el('p', 'ob-label', t(field, lang)));
     if (field.hint) wrap.appendChild(el('p', 'ob-hint', t(field.hint, lang)));
-    if (field.inspiration && SECTIONS.some((s) => s.id === 'inspiration')) {
-      const links = el('p', 'ob-insp__links');
-      links.appendChild(document.createTextNode('Inspiration\u00a0: '));
-      field.inspiration.forEach(([label, tab], index) => {
-        if (index) links.appendChild(document.createTextNode(' · '));
-        const a = el('a', null, label);
-        a.href = '#ob-inspiration';
-        a.addEventListener('click', (event) => { event.preventDefault(); showInspiration(tab); });
-        links.appendChild(a);
-      });
-      wrap.appendChild(links);
-    }
+    // « Voir l'inspiration »: the options that have an example open it in a pop-up.
+    const examples = (field.options ?? []).filter((o) => o.inspire)
+      .map((o) => ({ label: t(o, lang), item: examplesOf(config, o.inspire)[0] })).filter((x) => x.item);
     if (field.when) {
       const toggle = () => { wrap.hidden = !fieldShown(field, answers); };
       conditionals.push(toggle);
@@ -399,6 +364,18 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
         options: field.options, selected: answers[field.key], multi: field.type === 'chips', lang,
         onChange: (v) => set(field.key, v),
       }));
+      if (examples.length) {
+        const links = el('p', 'ob-insp__links');
+        links.appendChild(document.createTextNode('Voir l’inspiration\u00a0: '));
+        examples.forEach(({ label, item }, index) => {
+          if (index) links.appendChild(document.createTextNode(' · '));
+          const a = el('button', 'ob-insp__link', `▶ ${label}`);
+          a.type = 'button';
+          a.addEventListener('click', () => openExample(item));
+          links.appendChild(a);
+        });
+        wrap.appendChild(links);
+      }
     } else if (field.type === 'entities') {
       if (!entities.length) wrap.appendChild(el('p', 'ob-muted', t(UI.noEntities, lang)));
       else {
@@ -454,13 +431,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
     const socialHosts = [];
     const entityHosts = [];
     conditionals.length = 0;
-    let inspiration = null;
-    // "Inspiration" beside a question: opens that tab of the examples.
-    showInspiration = (tab) => {
-      if (!inspiration) return;
-      inspiration.select(tab);
-      main.querySelector('#ob-inspiration')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    };
+
     for (const key of Object.keys(textInputs)) delete textInputs[key];
     SECTIONS.forEach((section, index) => {
       const link = el('a');
@@ -487,8 +458,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
       head.appendChild(el('h2', null, t(section, lang)));
       node.appendChild(head);
       if (section.intro) node.appendChild(el('p', 'ob-intro', t(section.intro, lang)));
-      if (section.media) { inspiration = inspirationTabs(section.media); node.appendChild(inspiration); }
-      else for (const field of section.fields) node.appendChild(fieldNode(field, socialHosts, entityHosts));
+      for (const field of section.fields) node.appendChild(fieldNode(field, socialHosts, entityHosts));
       main.appendChild(node);
     });
     const sumLink = el('a', 'ob-steps__sum', t(UI.summary, lang));

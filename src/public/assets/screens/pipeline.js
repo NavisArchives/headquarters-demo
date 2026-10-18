@@ -8,7 +8,7 @@ import { el } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { openModal, toast } from '../leads-ui.js';
 import { dueBadge, localDay } from '../todos.js';
-import { progress, summarise, resolveSections, LIBRARY, t, INSPIRATION_TABS } from '../onboarding-form.js';
+import { progress, summarise, resolveSections, LIBRARY, t, INSPIRATION_KINDS, exampleKind } from '../onboarding-form.js';
 import { openClientView } from '../safe-view.js';
 import { estimate, priceText, PRICE_POINTS } from '../pricing.js';
 import { identity } from '../identity.js';
@@ -488,7 +488,7 @@ function tailorBlocks(config, save) {
       const list = el('div', 'pl-setup__fields');
       for (const [index, item] of config.media.entries()) {
         const row = el('div', 'pl-check is-small is-own');
-        const tabName = INSPIRATION_TABS.find(([id]) => id === (item.tab ?? 'video'))?.[1] ?? '';
+        const tabName = INSPIRATION_KINDS.find(([id]) => id === exampleKind(item))?.[1] ?? '';
         row.appendChild(el('span', null, `${tabName} · ${item.title || item.url}`));
         const drop = el('button', 'pl-text', 'Remove');
         drop.type = 'button';
@@ -496,11 +496,11 @@ function tailorBlocks(config, save) {
         row.appendChild(drop);
         list.appendChild(row);
       }
-      if (!config.media.length) list.appendChild(el('p', 'pl-sub', 'Shown to the client only once it has an example.'));
+      list.appendChild(el('p', 'pl-sub', 'Each example shows as « Voir l’inspiration » next to its video option, and opens in a pop-up.'));
       const add = el('form', 'pl-setup__add is-media');
       const tab = el('select', 'text-input');
       tab.setAttribute('aria-label', 'Tab');
-      for (const [id, label] of INSPIRATION_TABS) { const o = el('option', null, label); o.value = id; tab.appendChild(o); }
+      for (const [id, label] of INSPIRATION_KINDS) { const o = el('option', null, label); o.value = id; tab.appendChild(o); }
       const url = el('input', 'text-input');
       url.placeholder = 'Link (YouTube, https://…mp4, Instagram…)';
       url.setAttribute('aria-label', 'Video link');

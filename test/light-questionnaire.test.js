@@ -7,13 +7,13 @@ const fieldOf = (key) => LIGHT_SECTIONS.flatMap((s) => s.fields).find((f) => f.k
 
 describe('the light questionnaire (Andy, F27)', () => {
   it('has its sections (Réseaux sociaux only when ticked), starts with "Un site" ticked, and asks what Andy reads aloud', () => {
-    expect(LIGHT_SECTIONS.map((s) => s.fr)).toEqual(['La formule', 'Qui est concerné\u00a0?', 'Les langues', 'Les pages', 'Réseaux sociaux', 'Les photos', 'Domaine et calendrier']);
+    expect(LIGHT_SECTIONS.map((s) => s.fr)).toEqual(['La formule', 'Qui est concerné\u00a0?', 'Les langues', 'Les pages', 'Réseaux sociaux', 'Le contenu', 'Domaine et calendrier']);
     const needs = fieldOf('light.needs');
     expect(needs.fr).toBe('Quels sont vos besoins\u00a0?');
     expect(needs.preset).toEqual(['site']);
     expect(needs.options.map((o) => o.fr)).toEqual(['Un site', 'Un éditeur (vous modifiez vous-même)', 'Un portail pour vous', 'Un espace patients', 'Réseaux sociaux', 'Paquet photo']);
     expect(needs.options.every((o) => !/^Un site \+/.test(o.fr))).toBe(true);
-    expect(fieldOf('light.pro_photos').hint.fr).toMatch(/incluses dans le paquet photo/);
+    expect(fieldOf('light.content').options.map((o) => o.fr)).toEqual(['Photos (le cabinet et vous)', 'Vidéo du cabinet', 'Vidéo interview', 'Vidéo animation']);
   });
 
   it('asks the practice name only for a cabinet or clinic, the domain only when he has one', () => {
@@ -35,9 +35,10 @@ describe('the budget estimate (HQ only)', () => {
     const site = estimate({ 'light.needs': ['site'] });
     expect(priceText(site)).toBe('€2,000 + €100/month');
     expect(site.pending).toBe(0);
-    const more = estimate({ 'light.needs': ['site', 'patients'], 'light.pro_photos': 'shoot' });
-    expect(more.lines.map((l) => l.id)).toEqual(['site', 'patients', 'photo']);
-    expect(more.pending).toBe(2);
+    // « Le contenu »: photos bring the photo pack, each video its own line.
+    const more = estimate({ 'light.needs': ['site', 'patients'], 'light.content': ['photos', 'video-interview'] });
+    expect(more.lines.map((l) => l.id)).toEqual(['site', 'patients', 'photo', 'video-interview']);
+    expect(more.pending).toBe(3);
     expect(priceText(more.lines[1])).toBe('à chiffrer');
     expect(estimate({}).lines).toEqual([]);
   });
@@ -82,18 +83,18 @@ describe('F32: the Fontaine dry run', () => {
     expect(slotOptions('site', '2026-11-20').map((o) => o.fr)).toEqual(['Lundi prochain']);
   });
 
-  it('plays the interview from 0:34 in the privacy-friendly player, only on a click', async () => {
+  it('opens the interview from 0:34 in a pop-up player, only on a click, with no inline player', async () => {
     const { youtube, youtubeEmbed, DEFAULT_MEDIA } = await import('../src/public/assets/onboarding-form.js');
-    expect(DEFAULT_MEDIA[0]).toMatchObject({ tab: 'video' });
+    expect(DEFAULT_MEDIA[0]).toMatchObject({ tab: 'interview' });
     expect(youtubeEmbed(youtube(DEFAULT_MEDIA[0].url))).toBe('https://www.youtube-nocookie.com/embed/Z5nzpaH6ebw?autoplay=1&rel=0&start=34');
     const model = liveModel({ name: 'Dr X', brand: 'realis', template: 'light', entities: [], answers: { 'light.needs': ['site', 'social'] } });
     const html = livePage(model, 'n');
-    expect(html).toContain('data-embed="https://www.youtube-nocookie.com/embed/Z5nzpaH6ebw');
+    // « Voir l'inspiration » beside "Vidéo interview" (in Le contenu and Réseaux sociaux); only those with an example.
+    expect(html).toContain('data-embed="https://www.youtube-nocookie.com/embed/Z5nzpaH6ebw?autoplay=1&amp;rel=0&amp;start=34"');
+    expect(html).toContain('▶ Vidéo interview');
+    expect(html).not.toContain('▶ Vidéo du cabinet');
     expect(html).not.toContain('<iframe');
-    // Interview only (Andy, F32): no tab bar, no carousel or photo examples.
-    expect(html).not.toContain('class="tabs"');
-    expect(html).not.toMatch(/Carrousel<\/button>|data-panel="photo"/);
-    expect(html).toContain('data-show-tab="video"');
+    expect(html).not.toContain('id="s-inspiration"');
     expect(html).toContain('id="s-recap"');
   });
 
@@ -111,8 +112,10 @@ describe('F32: price points for Andy', () => {
     expect(PRICE_POINTS.monthly).toBe(100);
   });
 
-  it('keeps a hidden panel hidden (a grid would otherwise override [hidden])', async () => {
-    const { livePage: page } = await import('../src/worker/live.js');
-    expect(page(liveModel({ name: 'Dr X', brand: 'realis', template: 'light', entities: [], answers: {} }), 'n')).toContain('.medias[hidden] { display: none; }');
+  it('lets the page load the player and its poster from YouTube only, nothing broader', async () => {
+    const { handleLive } = await import('../src/worker/live.js');
+    expect(typeof handleLive).toBe('function');
+    const src = (await import('node:fs')).readFileSync(new URL('../src/worker/live.js', import.meta.url), 'utf8');
+    expect(src).toContain("img-src https://i.ytimg.com; media-src https:; frame-src https://www.youtube-nocookie.com;");
   });
 });

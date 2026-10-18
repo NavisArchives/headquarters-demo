@@ -18,6 +18,10 @@ export const PRICES = {
   social: { label: 'Réseaux sociaux (6 mois)', once: null, monthly: null },
   // Waiting for Andy's confirmation (NIRMATA proposed +€1,800 from his Morel tiers).
   photo: { label: 'Paquet photo', once: null, monthly: null },
+  // « Le contenu » (19 Oct): each video is priced on its own once Andy says.
+  'video-practice': { label: 'Vidéo du cabinet', once: null, monthly: null },
+  'video-interview': { label: 'Vidéo interview', once: null, monthly: null },
+  'video-animation': { label: 'Vidéo animation', once: null, monthly: null },
 };
 
 /**
@@ -41,11 +45,12 @@ export const PRICE_POINTS = {
 
 /**
  * The estimate: one line per option chosen, the totals of what has a price,
- * and how many still need one. A photo shoot to plan brings the photo pack.
+ * and how many still need one.
  */
 export function estimate(answers = {}, prices = PRICES) {
   const chosen = new Set(Array.isArray(answers['light.needs']) ? answers['light.needs'] : []);
-  if (answers['light.pro_photos'] === 'shoot') chosen.add('photo');
+  // « Le contenu »: photos bring the photo pack, each video its own line.
+  for (const item of Array.isArray(answers['light.content']) ? answers['light.content'] : []) chosen.add(item === 'photos' ? 'photo' : item);
   const lines = Object.entries(prices)
     .filter(([id]) => chosen.has(id))
     .map(([id, p]) => ({
