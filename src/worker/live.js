@@ -17,7 +17,7 @@
 
 import { getLiveView } from './prospects-db.js';
 import { identityFrom } from '../shared/identity.js';
-import { TEMPLATES, SOCIAL, SEP, t, socialKeys, sectionAnswered, summarise } from '../public/assets/onboarding-form.js';
+import { TEMPLATES, SOCIAL, SEP, t, socialKeys, sectionAnswered, summarise, fieldShown } from '../public/assets/onboarding-form.js';
 
 const PATH = /^\/live\/([0-9a-f]{64})(\.json)?$/;
 export const POLL_MS = 2000;
@@ -27,10 +27,13 @@ const filled = (value) => (Array.isArray(value) ? value.length > 0 : value !== u
 function field(fieldDef, answers, entities) {
   const label = t(fieldDef, 'fr');
   const value = answers[fieldDef.key];
+  const hint = fieldDef.hint ? t(fieldDef.hint, 'fr') : '';
   const choose = (options, multi) => ({
     label,
+    hint,
     options: options.map((opt) => ({
       label: t(opt, 'fr'),
+      desc: opt.desc ? t(opt.desc, 'fr') : '',
       on: multi ? Array.isArray(value) && value.includes(opt.id) : value === opt.id,
     })),
   });
@@ -52,7 +55,7 @@ function field(fieldDef, answers, entities) {
       });
       return { label, lines };
     }
-    default: return { label, text: filled(value) ? String(value) : '' };
+    default: return { label, hint, text: filled(value) ? String(value) : '' };
   }
 }
 
@@ -74,7 +77,8 @@ export function liveModel(form, env = {}) {
     sections: sections.map((section) => ({
       title: t(section, 'fr'),
       done: sectionAnswered(section, answers),
-      fields: section.fields.map((f) => field(f, answers, entities)).filter((f) => f.label || f.lines?.length),
+      fields: section.fields.filter((f) => fieldShown(f, answers))
+        .map((f) => field(f, answers, entities)).filter((f) => f.label || f.lines?.length),
     })),
     summary: summarise(answers, entities, 'fr', sections),
   };
@@ -91,7 +95,9 @@ function renderSections(model) {
   const two = (n) => (n < 10 ? `0${n}` : String(n));
   const body = (f) => {
     if (f.options) {
-      return `<div class="opts">${f.options.map((o) => `<span class="opt${o.on ? ' on' : ''}">${esc(o.label)}</span>`).join('')}</div>`;
+      return `<div class="opts">${f.options.map((o) => (o.desc
+        ? `<span class="opt card${o.on ? ' on' : ''}"><b>${esc(o.label)}</b><small>${esc(o.desc)}</small></span>`
+        : `<span class="opt${o.on ? ' on' : ''}">${esc(o.label)}</span>`)).join('')}</div>`;
     }
     if (f.lines) {
       return f.lines.length
@@ -102,7 +108,7 @@ function renderSections(model) {
   };
   return model.sections.map((s, i) => `<section class="sec${s.done ? ' done' : ''}">
 <h2><span class="num">${two(i + 1)}</span>${esc(s.title)}</h2>
-${s.fields.map((f) => `<div class="field">${f.label ? `<p class="q">${esc(f.label)}</p>` : ''}${body(f)}</div>`).join('\n')}
+${s.fields.map((f) => `<div class="field">${f.label ? `<p class="q">${esc(f.label)}</p>` : ''}${f.hint ? `<p class="hint">${esc(f.hint)}</p>` : ''}${body(f)}</div>`).join('\n')}
 </section>`).join('\n');
 }
 
@@ -133,6 +139,10 @@ main { max-width: 860px; margin: 0 auto; padding: 0 16px 80px; }
 .opts { display: flex; flex-wrap: wrap; gap: 8px; }
 .opt { display: inline-block; padding: 7px 12px; border: 1px solid var(--line); color: var(--muted); font-size: 14.5px; transition: background .3s, color .3s, border-color .3s; }
 .opt.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.opt.card { display: grid; gap: 3px; max-width: 340px; padding: 10px 14px; }
+.opt.card b { font-weight: 500; } .opt.card small { font-size: 13px; line-height: 1.4; color: var(--muted); }
+.opt.card.on small { color: #d1d5db; }
+.hint { margin: -4px 0 8px; font-size: 13.5px; color: var(--soft); }
 .text { margin: 0; font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .none { margin: 0; color: var(--soft); }
 .lines { display: grid; grid-template-columns: minmax(0, 12em) minmax(0, 1fr); gap: 6px 16px; margin: 0; }

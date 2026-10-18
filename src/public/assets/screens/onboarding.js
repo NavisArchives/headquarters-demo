@@ -11,7 +11,7 @@ import { el } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { toast } from '../leads-ui.js';
 import {
-  TEMPLATES, SOCIAL, SEP, t, socialKeys, sectionAnswered, progress, summarise,
+  TEMPLATES, SOCIAL, SEP, t, socialKeys, sectionAnswered, progress, summarise, fieldShown,
 } from '../onboarding-form.js';
 import { enterSafeView, holdButton, safePath, leaveClientView } from '../safe-view.js';
 import { identity } from '../identity.js';
@@ -105,8 +105,11 @@ function optionButtons({ options, selected, multi, lang, onChange, small = false
   wrap.setAttribute('role', 'group');
   const current = new Set(multi ? (selected ?? []) : (selected ? [selected] : []));
   for (const option of options) {
-    const button = el('button', 'ob-opt', t(option, lang));
+    const button = el('button', option.desc ? 'ob-opt has-desc' : 'ob-opt');
     button.type = 'button';
+    // A label, and for some options a line saying what it is.
+    if (option.desc) button.append(el('b', null, t(option, lang)), el('small', null, t(option.desc, lang)));
+    else button.textContent = t(option, lang);
     button.setAttribute('aria-pressed', String(current.has(option.id)));
     button.addEventListener('click', () => {
       if (multi) {
@@ -175,9 +178,23 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
   const set = (key, value, wait = 250) => {
     if (value === null) delete answers[key]; else answers[key] = value;
     store.queue(key, value, wait);
+    for (const toggle of conditionals) toggle();
     refreshProgress();
     paintSummary();
   };
+  // Fields asked only after a given answer (their `when`), shown or hidden as it changes.
+  const conditionals = [];
+
+  // A light-questionnaire field that starts with an answer ("Un site") gets
+  // it saved now, so the live mirror and the summary show it too.
+  for (const section of SECTIONS) {
+    for (const field of section.fields) {
+      if (field.preset !== undefined && answers[field.key] === undefined) {
+        answers[field.key] = field.preset;
+        store.queue(field.key, field.preset, 0);
+      }
+    }
+  }
 
   /* ---- the top bar: the studio, who it is for, saving ---- */
   const top = el('header', 'ob-top');
@@ -273,6 +290,12 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
   function fieldNode(field, socialHosts, entityHosts) {
     const wrap = el('div', 'ob-field');
     if (t(field, lang)) wrap.appendChild(el('p', 'ob-label', t(field, lang)));
+    if (field.hint) wrap.appendChild(el('p', 'ob-hint', t(field.hint, lang)));
+    if (field.when) {
+      const toggle = () => { wrap.hidden = !fieldShown(field, answers); };
+      conditionals.push(toggle);
+      toggle();
+    }
     if (field.type === 'choice' || field.type === 'chips') {
       wrap.appendChild(optionButtons({
         options: field.options, selected: answers[field.key], multi: field.type === 'chips', lang,
@@ -330,6 +353,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
     main.appendChild(title);
     const socialHosts = [];
     const entityHosts = [];
+    conditionals.length = 0;
     SECTIONS.forEach((section, index) => {
       const link = el('a');
       link.appendChild(el('span', 'ob-step__num', String(index + 1).padStart(2, '0')));
@@ -371,7 +395,26 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
 
     refreshProgress();
     paintSummary();
+    followSections();
     if (safe) leaveNode.querySelector('span').textContent = t(UI.leave, lang);
+  }
+
+  // The step of the section being read is marked: the first one at the
+  // start, then whichever section crosses the upper third of the screen.
+  let spy = null;
+  function followSections() {
+    const links = [...steps.querySelectorAll('a')];
+    const mark = (targetId) => {
+      for (const link of links) link.classList.toggle('is-current', link.getAttribute('href') === `#${targetId}`);
+    };
+    mark(main.querySelector('.ob-sec')?.id);
+    spy?.disconnect();
+    if (typeof IntersectionObserver !== 'function') return;
+    spy = new IntersectionObserver((entries) => {
+      const seen = entries.filter((e) => e.isIntersecting).map((e) => e.target);
+      if (seen.length) mark(seen[0].id);
+    }, { rootMargin: '-25% 0px -70% 0px' });
+    for (const node of main.querySelectorAll('.ob-sec')) spy.observe(node);
   }
 
   let leaveNode = null;

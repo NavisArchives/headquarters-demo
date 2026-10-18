@@ -10,6 +10,7 @@ import { openModal, toast } from '../leads-ui.js';
 import { dueBadge, localDay } from '../todos.js';
 import { progress, summarise, TEMPLATES, TEMPLATE_NAMES } from '../onboarding-form.js';
 import { openClientView } from '../safe-view.js';
+import { estimate, priceText } from '../pricing.js';
 import { identity } from '../identity.js';
 
 export function ensurePipelineCss() {
@@ -420,6 +421,23 @@ export async function renderProspect(ctx = {}, id) {
       ob.appendChild(el('p', 'pl-sub', `Live link on · until ${until}`));
     } else {
       ob.appendChild(obActs);
+    }
+    // The budget, for Andy only: from what was ticked in "La formule" (pricing.js).
+    if (p.template === 'light') {
+      const est = estimate(p.onboarding);
+      const box = el('div', 'pl-budget');
+      box.appendChild(el('h3', null, 'Budget estimate · internal'));
+      if (!est.lines.length) box.appendChild(el('p', 'pl-sub', 'Nothing ticked in “La formule” yet.'));
+      else {
+        const dl = el('dl');
+        for (const line of est.lines) { dl.appendChild(el('dt', null, line.label)); dl.appendChild(el('dd', line.pending ? 'is-pending' : null, priceText(line))); }
+        box.appendChild(dl);
+        const total = priceText(est);
+        const priced = est.once || est.monthly;
+        box.appendChild(el('p', 'pl-budget__total', `Total: ${[priced ? total : null, est.pending ? `${est.pending} à chiffrer` : null].filter(Boolean).join(' + ')}`));
+      }
+      box.appendChild(el('p', 'pl-sub', 'Never shown to the client. Prices: src/public/assets/pricing.js'));
+      ob.appendChild(box);
     }
     const groups = summarise(p.onboarding, p.entities, 'en', sections);
     if (groups.length) {

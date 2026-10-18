@@ -252,9 +252,10 @@ describe('the light questionnaire and the live mirror (migration 0017)', () => {
       expect(page.headers.get('X-Robots-Tag')).toContain('noindex');
       const html = await page.text();
       expect(html).toContain('Dr Hélène Marchal');
-      expect(html).toContain('Quel type de site ?');
+      expect(html).toContain('Quels sont vos besoins\u00a0?');
+      expect(html).not.toMatch(/€|Budget|à chiffrer/);
 
-      await call(database, 'PATCH', `/api/prospects/${prospect.id}/onboarding`, { answers: { 'light.languages': 'fr-nl-en', 'light.timing': 'Janvier' } });
+      await call(database, 'PATCH', `/api/prospects/${prospect.id}/onboarding`, { answers: { 'light.languages': 'fr-nl-en', 'light.start.date': 'Janvier' } });
       const model = await (await live(database, `${path}.json`)).json();
       expect(model.html).toContain('<span class="opt on">Français, néerlandais et anglais</span>');
       expect(model.html).toContain('Janvier');

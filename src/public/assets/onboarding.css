@@ -75,7 +75,9 @@
 .ob-steps a:hover { color: var(--ob-ink); border-left-color: var(--ob-line); }
 .ob-steps a.is-done { color: var(--ob-ink); }
 .ob-steps a.is-done::after { content: ' ✓'; color: #16a34a; }
-.ob-steps .ob-steps__sum { margin-top: 10px; color: var(--ob-ink); border-left-color: var(--ob-ink); }
+.ob-steps .ob-steps__sum { margin-top: 10px; }
+/* The section being read: the first one when the questionnaire opens. */
+.ob-steps a.is-current { color: var(--ob-ink); border-left-color: var(--ob-ink); }
 .ob-step__num { font-family: var(--ob-mono); font-size: 12px; margin-right: 10px; color: var(--ob-soft); }
 .ob-steps a.is-done .ob-step__num { color: var(--ob-muted); }
 .ob-meter { padding: 14px 12px 0; font-size: 13px; color: var(--ob-muted); }
@@ -90,6 +92,13 @@
 /* The question, as it is asked: sentence case, readable, the middle step between the section title and the answers. */
 .ob-label { margin: 0 0 12px; font-family: var(--ob-sans); font-size: 17px; line-height: 1.4; color: var(--ob-ink); letter-spacing: -.005em; }
 .ob-muted { margin: 0; color: var(--ob-muted); }
+.ob-hint { margin: -6px 0 12px; color: var(--ob-muted); font-size: 15px; }
+.ob-field[hidden] { display: none; }
+/* An option with a line under it: a card, wide enough to read the line. */
+.ob-opt.has-desc { display: grid; gap: 4px; align-content: center; padding: 12px 18px; max-width: 360px; }
+.ob-opt.has-desc b { font-weight: 500; }
+.ob-opt.has-desc small { font-size: 13.5px; line-height: 1.4; color: var(--ob-muted); }
+.ob-opt.has-desc[aria-pressed="true"] small { color: #d1d5db; }
 
 /* one tap = one choice; big enough for a finger on an iPad */
 .ob-opts { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -162,7 +171,8 @@ html.safe-view #main { max-width: none; padding: 0; margin: 0; }
   }
   .ob-steps::-webkit-scrollbar { display: none; }
   .ob-steps a { border-left: 0; border-bottom: 2px solid transparent; padding: 13px 12px; flex: none; scroll-snap-align: start; }
-  .ob-steps .ob-steps__sum { margin-top: 0; border-bottom-color: var(--ob-ink); }
+  .ob-steps .ob-steps__sum { margin-top: 0; }
+  .ob-steps a.is-current { border-bottom-color: var(--ob-ink); }
   .ob-meter { display: none; }
   .ob-form { border-left: 0; padding: 0 24px 120px; }
   .ob-sec { scroll-margin-top: 60px; }

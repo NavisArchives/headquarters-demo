@@ -238,20 +238,35 @@ export const SECTIONS = [
 ];
 
 /**
- * "Site web (léger)": the six questions of a first call for a site alone
- * (NIRMATA, 18 Oct, from the Fontaine call prep). French only; keys under
- * `light.` so they never mix with the full questionnaire's answers.
+ * "Site web (léger)": six short sections for a first call about a site
+ * (NIRMATA, 18 Oct, from the Fontaine call prep; reworded by Andy, F27, so he
+ * can read each question aloud). French only; keys under `light.`, never
+ * shared with the full questionnaire.
+ *
+ * Beyond the full questionnaire's fields, a field here may have:
+ * - `preset`: the answer it starts with, saved when the questionnaire opens;
+ * - `when`: { key, is } — shown (and counted) only while that answer is `is`;
+ * - `hint`: a line under the question;
+ * and an option may have `desc`, a line under its label.
+ * The budget is not a question: HQ computes it (pricing.js) and shows it to
+ * Andy only, never on the client's screen or the live mirror.
  */
 const f = (fr) => ({ fr });
-const of = (id, fr) => ({ id, fr });
+const of = (id, fr, desc) => (desc ? { id, fr, desc: { fr: desc } } : { id, fr });
 export const LIGHT_SECTIONS = [
   {
     id: 'format', ...f('La formule'),
     fields: [
       {
-        key: 'light.format', type: 'choice', ...f('Quel type de site ?'), short: f('Formule'),
-        options: [of('managed', 'Un site que nous tenons à jour pour vous'), of('editor', 'Un site + un éditeur que vous utilisez vous-même'),
-          of('patients', 'Un site + un espace patients (formulaires, documents, infos pré/post-op)')],
+        key: 'light.needs', type: 'chips', ...f('Quels sont vos besoins ?'), short: f('Besoins'), preset: ['site'],
+        options: [
+          of('site', 'Un site'),
+          of('cms', 'Un système de gestion', 'Vous modifiez le site vous-même.'),
+          of('portal', 'Un portail pour vous'),
+          of('patients', 'Un espace patients', 'Vos patients échangent avec vous : photos, notes vocales, messages. Comme sur WhatsApp, mais dans votre espace sécurisé.'),
+          of('social', 'Le paquet réseaux sociaux'),
+          of('photo', 'Le paquet photo'),
+        ],
       },
     ],
   },
@@ -259,17 +274,18 @@ export const LIGHT_SECTIONS = [
     id: 'brand', ...f('Le nom'),
     fields: [
       {
-        key: 'light.brand', type: 'choice', ...f('Au nom de qui ?'), short: f('Au nom de'),
-        options: [of('person', 'À votre nom (Dr …)'), of('practice', 'Au nom du cabinet ou de la clinique')],
+        key: 'light.practice', type: 'choice',
+        ...f('Le site concerne votre pratique individuelle, ou un cabinet ou une clinique avec plusieurs praticiens ?'), short: f('Le site concerne'),
+        options: [of('solo', 'Pratique individuelle'), of('clinic', 'Cabinet ou clinique (plusieurs praticiens)')],
       },
-      { key: 'light.brand.name', type: 'text', ...f('Le nom exact, tel qu’il doit apparaître'), short: f('Nom affiché') },
+      { key: 'light.practice.name', type: 'text', ...f('Quel est le nom du cabinet ?'), short: f('Nom du cabinet'), when: { key: 'light.practice', is: 'clinic' } },
     ],
   },
   {
     id: 'languages', ...f('Les langues'),
     fields: [
       {
-        key: 'light.languages', type: 'choice', ...f('En quelles langues ?'), short: f('Langues'),
+        key: 'light.languages', type: 'choice', ...f('En quelles langues ?'), short: f('Langues'),
         options: [of('fr', 'Français uniquement'), of('fr-nl-en', 'Français, néerlandais et anglais')],
       },
     ],
@@ -278,7 +294,7 @@ export const LIGHT_SECTIONS = [
     id: 'pages', ...f('Les pages'),
     fields: [
       {
-        key: 'light.areas', type: 'chips', ...f('Quelles interventions présenter en premier ?'), short: f('Interventions'),
+        key: 'light.areas', type: 'chips', ...f('Quelles interventions présenter en premier ?'), short: f('Interventions'),
         options: [of('face', 'Visage'), of('breasts', 'Seins'), of('abdomen', 'Abdomen'), of('post-weight-loss', 'Après perte de poids'),
           of('skin', 'Peau'), of('intimate', 'Chirurgie intime'), of('injections', 'Injections')],
       },
@@ -296,8 +312,9 @@ export const LIGHT_SECTIONS = [
     id: 'photos', ...f('Les photos'),
     fields: [
       {
-        key: 'light.photos', type: 'choice', ...f('Des photos professionnelles ?'), short: f('Photos'),
-        options: [of('have', 'J’en ai déjà'), of('shoot', 'À prévoir : une séance photo'), of('some', 'Quelques-unes, à compléter')],
+        key: 'light.pro_photos', type: 'choice', ...f('Avez-vous déjà des photos professionnelles ?'), short: f('Photos'),
+        hint: f('Photos de votre clinique et de vous, incluses dans le paquet photo.'),
+        options: [of('have', 'Oui, j’en ai'), of('shoot', 'Séance photo à prévoir')],
       },
     ],
   },
@@ -305,11 +322,15 @@ export const LIGHT_SECTIONS = [
     id: 'domain', ...f('Domaine et calendrier'),
     fields: [
       {
-        key: 'light.domain', type: 'choice', ...f('Avez-vous déjà un nom de domaine ?'), short: f('Nom de domaine'),
-        options: [of('yes', 'Oui'), of('no', 'Non, à réserver')],
+        key: 'light.domain', type: 'choice', ...f('Avez-vous déjà acheté un nom de domaine ?'), short: f('Nom de domaine'),
+        options: [of('yes', 'Oui'), of('no', 'Non')],
       },
-      { key: 'light.domain.name', type: 'text', ...f('Lequel ?'), short: f('Domaine') },
-      { key: 'light.timing', type: 'text', ...f('Mise en ligne souhaitée'), short: f('En ligne pour') },
+      { key: 'light.domain.name', type: 'text', ...f('Lequel ?'), short: f('Domaine'), when: { key: 'light.domain', is: 'yes' } },
+      {
+        key: 'light.start', type: 'choice', ...f('Quand souhaitez-vous commencer ?'), short: f('Début'),
+        options: [of('asap', 'Dès que possible'), of('month', 'D’ici un mois'), of('2027', 'Début 2027')],
+      },
+      { key: 'light.start.date', type: 'text', ...f('Ou une date précise'), short: f('Date de début') },
     ],
   },
 ];
@@ -334,8 +355,11 @@ export const SEP = '\u2002·\u2002';
 const filled = (value) => (Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null && value !== '');
 
 /** Whether a section has at least one answer. */
+/** Whether a field is asked, given the other answers (its `when`). */
+export const fieldShown = (field, answers = {}) => !field.when || answers[field.when.key] === field.when.is;
+
 export function sectionAnswered(section, answers = {}) {
-  return section.fields.some((field) => (field.type === 'social'
+  return section.fields.filter((field) => fieldShown(field, answers)).some((field) => (field.type === 'social'
     ? Object.keys(answers).some((key) => key.startsWith('social.') && filled(answers[key]))
     : filled(answers[field.key])));
 }
@@ -374,7 +398,7 @@ export function summarise(answers = {}, entities = [], lang = 'fr', sections = S
         continue;
       }
       const value = answers[field.key];
-      if (!filled(value)) continue;
+      if (!filled(value) || !fieldShown(field, answers)) continue;
       let text;
       if (field.type === 'entities') text = value.map(nameOf).join(', ');
       else if (field.type === 'entity') text = nameOf(value);

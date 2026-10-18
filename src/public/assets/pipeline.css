@@ -98,3 +98,12 @@ a.pl-row__v:hover { text-decoration: underline; }
 .pl-seg { display: inline-grid; grid-auto-flow: column; justify-self: start; width: max-content; max-width: 100%; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; }
 .pl-seg__btn { font: inherit; font-size: 13px; min-height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .pl-seg__btn[aria-pressed="true"] { background: var(--ink); color: var(--card); }
+
+/* The light questionnaire's budget: Andy's eyes only. */
+.pl-budget { margin-top: 18px; padding: 14px 16px; border-radius: 14px; border: 1px dashed var(--line); }
+.pl-budget h3 { margin: 0 0 8px; font-family: var(--mono); font-size: var(--micro); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+.pl-budget dl { display: grid; grid-template-columns: minmax(110px, 1fr) auto; gap: 4px 14px; margin: 0; font-size: 13.5px; }
+.pl-budget dt { color: var(--ink-2); }
+.pl-budget dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.pl-budget dd.is-pending { color: var(--muted); font-style: italic; }
+.pl-budget__total { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--line-soft); font-weight: 500; }
