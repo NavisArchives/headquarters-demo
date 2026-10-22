@@ -788,6 +788,12 @@ export async function renderLeads(ctx) {
     for (const field of Object.keys(state.dims)) state.dims[field] = [];
   }
   // /leads?tile=due — Home's "Follow up N leads" row: every list, that tile on.
+  // /leads?business=Travel%20trip — the morning briefing opens a list's own tab.
+  const wantedBusiness = new URLSearchParams(window.location.search).get('business');
+  if (!linked && wantedBusiness && leads.some((lead) => lead.business === wantedBusiness)) {
+    state.business = wantedBusiness;
+    state.tile = null;
+  }
   const wantedTile = new URLSearchParams(window.location.search).get('tile');
   if (!linked && TILES.some((tile) => tile.v === wantedTile)) {
     state.business = 'all';

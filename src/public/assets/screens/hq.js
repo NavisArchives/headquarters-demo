@@ -10,6 +10,7 @@ import {
 } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { identity } from '../identity.js';
+import { openBriefing, firstVisitToday, ensureBriefingCss } from '../briefing.js';
 import { reachPills, ensureProjectStyles } from './projects.js';
 import { shortMoney } from '../finance-lib.js';
 import {
@@ -488,7 +489,19 @@ export async function renderHQ(ctx) {
   const todo = todoCard(store, home, ctx.navigate);
 
   const top = el('div', 'home-hero');
-  top.appendChild(hero('Welcome back,', name, heroSub(store.status)));
+  const heroNode = hero('Welcome back,', name, heroSub(store.status));
+  // The morning briefing: by itself on the first visit of the day, and here on demand.
+  const again = el('button', 'home-briefing', 'Briefing');
+  again.type = 'button';
+  again.title = 'Good morning: the leads, the Travel list, the emails and the changes since yesterday';
+  again.addEventListener('click', () => openBriefing(ctx, { name }));
+  const subLine = heroNode.querySelector('.sub');
+  if (subLine) subLine.append(' · ', again); else heroNode.appendChild(again);
+  top.appendChild(heroNode);
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && firstVisitToday()) {
+    ensureBriefingCss();
+    setTimeout(() => { if (root.isConnected) openBriefing(ctx, { name }); }, 300);
+  }
   top.appendChild(counts(home, todo.state, ctx.navigate));
   root.appendChild(top);
 

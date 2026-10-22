@@ -194,3 +194,7 @@
 /* The missions ring sits in the middle of its card, the legend under it. */
 .ring { margin: auto; }
 .ring__legend { margin-top: 0; }
+
+/* The morning briefing, on demand (briefing.js). */
+/* A 44 px target that keeps the date line's own height (the negative margins). */
+.home-briefing { font: inherit; color: var(--green); background: none; border: 0; padding: 0 4px; min-height: 44px; margin-block: -10px; display: inline-flex; align-items: center; vertical-align: middle; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
