@@ -7,6 +7,7 @@ import { getStatus } from './status.js';
 import { handleMissions } from './api/missions.js';
 import { handleTodos } from './api/todos.js';
 import { handleProspects } from './api/prospects.js';
+import { handleBriefing } from './briefing.js';
 import { handleLeads } from './api/leads.js';
 import { handleGmail } from './api/gmail.js';
 import { handleServices } from './api/services.js';
@@ -159,6 +160,9 @@ export default {
 
     const todos = await handleTodos(request, env, url, { demo });
     if (todos) return todos;
+
+    const briefing = await handleBriefing(request, env, url);
+    if (briefing) return briefing;
 
     const prospects = await handleProspects(request, env, url);
     if (prospects) return prospects;

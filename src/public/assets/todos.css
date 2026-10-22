@@ -99,3 +99,8 @@
 @media (max-width: 620px) {
   .td-form__row { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
+
+/* On a phone every to-do control is a finger-sized target (44 px). */
+@media (max-width: 760px) {
+  .td-add__pick, .td-add .btn.small, .td-text { min-height: 44px; }
+}
