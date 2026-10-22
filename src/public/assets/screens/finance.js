@@ -21,6 +21,7 @@ import {
   formatDate, splitLine, joinLine, statusLabel, totalsRows, lineAmount,
   nextNumberHint,
 } from '../finance-lib.js';
+import { moneyByYear, paidIntoNames, invoiceYear } from '../finance-years.js';
 
 const base = '/api/finance';
 
@@ -130,6 +131,9 @@ export function invoiceRow(invoice, { navigate, onOpen } = {}) {
 
   const who = el('div', 'ir-who');
   if (invoice.client_name) who.append(el('span', null, invoice.client_name));
+  // The name as printed (billed_to) is in the open invoice, not the row.
+  const when = invoice.issued_on ? formatDate(invoice.issued_on) : invoiceYear(invoice);
+  if (when && invoice.number) who.append(el('i', 'sep', '·'), el('span', null, String(when)));
   if (invoice.slug) {
     if (who.childElementCount) who.append(el('i', 'sep', '·'));
     who.append(inLink(`/p/${invoice.slug}`, invoice.project_name || invoice.slug, navigate));
@@ -139,11 +143,15 @@ export function invoiceRow(invoice, { navigate, onOpen } = {}) {
   figures.append(
     figure('Total', shortMoney(invoice.total_cents)),
     figure('Paid', shortMoney(invoice.paid_cents)),
-    figure('Due now', shortMoney(invoice.due_cents)),
+    invoice.archive
+      ? figure('Not proven', shortMoney(invoice.computed_status === 'unproven' ? invoice.due_cents : 0))
+      : figure('Due now', shortMoney(invoice.due_cents)),
+    figure('Paid into', paidIntoNames(invoice.paid_into).join(' + ') || '—'),
   );
 
   const end = el('div', 'ir-end');
   const status = statusLabel(invoice);
+  if (invoice.number) end.append(tag(invoice.archive ? ['t-none', 'Archive'] : ['t-idle', 'Live']));
   end.append(tag([status.cls, status.label]));
   if (onOpen) end.append(button('Open', () => onOpen(invoice), 'btn small'));
 
@@ -252,7 +260,7 @@ export function bankFor(invoice, issuer = {}) {
 
 /** [id, label] pairs for the account select. */
 export { defaultBank };
-const bankChoices = (accounts) => accounts.map((a) => [a.id, `${a.label} · ${a.iban}`]);
+const bankChoices = (accounts) => accounts.filter((a) => !a.closed).map((a) => [a.id, `${a.label} · ${a.iban}`]);
 
 /** The account a new draft starts on: the one that matches the default in
  *  Your invoice details, else the first. */
@@ -828,6 +836,7 @@ async function openInvoice(ctx, id, state, refresh) {
 /** What an issued invoice offers: the facts, then the four things that can
  *  still happen to it, then the printed page. */
 function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
+  if (invoice.archive) return archivedInvoice(invoice, dialog, reopen);
   const wrap = el('div', 'issued');
   const status = statusLabel(invoice);
 
@@ -949,6 +958,217 @@ function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
   return wrap;
 }
 
+/** An archive invoice (before HQ), open: what it says, exactly as printed,
+ *  who paid what into which account, and where the record comes from. It
+ *  cannot be changed — only a payment found later can still be recorded. */
+function archivedInvoice(invoice, dialog, reopen) {
+  const wrap = el('div', 'issued archive-view');
+  const status = statusLabel(invoice);
+  const head = el('p', 'issued-head');
+  head.append(tag(['t-none', 'Archive']), tag([status.cls, status.label]));
+  const dates = [
+    invoice.issued_on ? `dated ${formatDate(invoice.issued_on)}` : `${invoiceYear(invoice)} · no invoice date`,
+    invoice.due_on ? `due ${formatDate(invoice.due_on)}` : null,
+  ].filter(Boolean).join(' · ');
+  head.append(el('span', null, `${invoice.subject || 'Untitled'} · ${dates}`));
+  wrap.append(head);
+
+  const facts = el('dl', 'archive-facts');
+  const fact = (label, value) => { if (value) facts.append(el('dt', null, label), el('dd', null, value)); };
+  fact('Issued by', invoice.issuer_entity);
+  fact('Billed to', invoice.billed_to || invoice.client?.name);
+  fact('PO / reference', invoice.po_number);
+  fact('Asked to pay into', paidIntoNames(invoice.bank_account).join(''));
+  fact('Paid into', paidIntoNames(invoice.paid_into).join(' + ') || 'not proven');
+  fact('Source', invoice.source);
+  wrap.append(facts);
+
+  const lines = el('div', 'archive-lines');
+  for (const line of invoice.lines ?? []) {
+    const row = el('div', 'archive-line');
+    row.append(el('span', null, line.description), el('span', null, line.no_charge ? 'NO CHARGE' : shortMoney(line.amount_cents)));
+    lines.append(row);
+  }
+  const total = el('div', 'archive-line archive-total');
+  total.append(el('b', null, 'Total'), el('b', null, shortMoney(invoice.total_cents)));
+  lines.append(total);
+  wrap.append(lines);
+
+  if (invoice.payments?.length) {
+    const paid = el('div', 'payments');
+    paid.append(el('p', 'label', 'Payments'));
+    for (const p of invoice.payments) {
+      const bank = paidIntoNames(p.bank_account ?? p.method).join('') || 'account not proven';
+      paid.append(el('p', null, `${formatDate(p.paid_on)} · ${shortMoney(p.amount_cents)} · ${bank}${p.reference ? ` · ref. ${p.reference}` : ''}${p.label ? ` · ${p.label}` : ''}`));
+    }
+    wrap.append(paid);
+  }
+  if (invoice.notes) wrap.append(el('p', 'archive-notes', invoice.notes));
+
+  if (invoice.due_cents > 0) {
+    const fields = {};
+    const pay = el('div', 'sub-form');
+    pay.append(el('p', 'label', 'Found the payment?'));
+    fields.amount_cents = input('Amount (€)', eurosFromCents(invoice.due_cents), 'number');
+    fields.amount_cents.control.step = '0.01';
+    fields.paid_on = input('Date it arrived', new Date().toISOString().slice(0, 10), 'date');
+    fields.label = input('Account and reference (e.g. KBC · 9.R.S.L.25)', '');
+    pay.append(fields.amount_cents.wrap, fields.paid_on.wrap, fields.label.wrap, action('Record payment', async () => {
+      await send(`${base}/invoices/${invoice.id}/payments`, 'POST', {
+        amount_cents: centsFromEuros(fields.amount_cents.control.value, 'amount_cents'),
+        paid_on: fields.paid_on.control.value || null,
+        label: fields.label.control.value,
+      });
+      await reopen();
+    }, { parent: dialog, fields }));
+    wrap.append(pay);
+  }
+  return wrap;
+}
+
+/* ------------------------------------------------- by year, by client --- */
+
+/** One year's card: what was invoiced, paid, and what is still open — owed
+ *  (live) or not proven (archive). The cards of a row share one height. */
+function yearCard(label, figs, selected, onPick) {
+  const card = el('button', `year-card${selected ? ' is-on' : ''}`);
+  card.type = 'button';
+  card.setAttribute('aria-pressed', selected ? 'true' : 'false');
+  card.append(el('span', 'yc-year', label), el('b', 'yc-total', shortMoney(figs.invoiced_cents)));
+  const sub = el('span', 'yc-sub');
+  sub.append(document.createTextNode(`${figs.count} invoice${figs.count === 1 ? '' : 's'} · paid ${shortMoney(figs.paid_cents)}`));
+  card.append(sub);
+  const open = el('span', 'yc-open');
+  if (figs.unpaid_cents) open.append(el('span', 'yc-due', `unpaid ${shortMoney(figs.unpaid_cents)}`));
+  if (figs.unproven_cents) open.append(el('span', 'yc-unproven', `not proven ${shortMoney(figs.unproven_cents)}`));
+  if (!figs.unpaid_cents && !figs.unproven_cents) open.append(el('span', 'yc-clear', 'all paid'));
+  card.append(open);
+  card.append(el('span', 'yc-exp', figs.expenses_cents ? `expenses ${shortMoney(figs.expenses_cents)}` : '\u00a0'));
+  card.addEventListener('click', onPick);
+  return card;
+}
+
+function clientLine(c, selected, onPick) {
+  const row = el('button', `client-sum${selected ? ' is-on' : ''}`);
+  row.type = 'button';
+  row.setAttribute('aria-pressed', selected ? 'true' : 'false');
+  const who = el('span', 'cs-who');
+  who.append(el('b', null, c.name), el('small', null, [
+    `${c.count} invoice${c.count === 1 ? '' : 's'}`,
+    c.banks?.length ? `into ${c.banks.join(' + ')}` : null,
+  ].filter(Boolean).join(' · ')));
+  const figs = el('span', 'cs-figs');
+  figs.append(el('b', null, shortMoney(c.invoiced_cents)));
+  // Owed (live) and not proven (archive) are different things and are never
+  // added together under one word.
+  if (c.unpaid_cents) figs.append(el('small', 'cs-due', `unpaid ${shortMoney(c.unpaid_cents)}`));
+  if (c.unproven_cents) figs.append(el('small', 'cs-unproven', `not proven ${shortMoney(c.unproven_cents)}`));
+  if (!c.unpaid_cents && !c.unproven_cents) figs.append(el('small', 'cs-clear', `paid ${shortMoney(c.paid_cents)}`));
+  row.append(who, figs);
+  row.addEventListener('click', onPick);
+  return row;
+}
+
+/**
+ * The Invoices card: years across the top, the clients of the chosen year on
+ * the left, that view's invoices on the right — each list scrolls on its own.
+ * Exported so the render test can build it without the API.
+ */
+export function invoicesByYear(state, view, { navigate, onOpen, onChange, onExpenses } = {}) {
+  const clientName = (id) => state.clients.find((c) => c.id === id)?.name ?? '';
+  const all = moneyByYear(state.invoices, { clientName, expenses: state.expenses });
+  const picked = moneyByYear(state.invoices, {
+    clientName, year: view.year, clientId: view.clientId, expenses: state.expenses,
+  });
+  const frag = document.createDocumentFragment();
+
+  const years = el('div', 'year-cards');
+  const sum = (key) => all.years.reduce((s, y) => s + (y[key] ?? 0), 0);
+  const allFigs = {
+    count: sum('count'), invoiced_cents: sum('invoiced_cents'), paid_cents: sum('paid_cents'),
+    unpaid_cents: sum('unpaid_cents'), unproven_cents: sum('unproven_cents'), expenses_cents: sum('expenses_cents'),
+  };
+  years.append(yearCard('All years', allFigs, view.year == null, () => onChange?.({ ...view, year: null })));
+  for (const y of all.years) {
+    if (y.year == null) continue;
+    years.append(yearCard(String(y.year), y, view.year === y.year, () => onChange?.({ ...view, year: y.year })));
+  }
+  frag.append(years);
+
+  const split = el('div', 'money-split');
+  const left = el('div', 'by-client');
+  const leftHead = el('div', 'split-head');
+  leftHead.append(el('p', 'eyebrow', `By client · ${view.year ?? 'all years'}`));
+  if (onExpenses) leftHead.append(button('Expenses', () => onExpenses(view.year), 'btn small'));
+  left.append(leftHead);
+  const clientList = el('div', 'split-scroll');
+  const yearTotal = view.year == null ? allFigs : (all.years.find((y) => y.year === view.year) ?? allFigs);
+  clientList.append(clientLine({
+    name: 'All clients', count: yearTotal.count, invoiced_cents: yearTotal.invoiced_cents,
+    paid_cents: yearTotal.paid_cents, unpaid_cents: yearTotal.unpaid_cents, unproven_cents: yearTotal.unproven_cents,
+  }, view.clientId == null, () => onChange?.({ ...view, clientId: null })));
+  for (const c of picked.clients) {
+    clientList.append(clientLine(c, view.clientId === c.client_id, () => onChange?.({ ...view, clientId: c.client_id })));
+  }
+  left.append(clientList);
+
+  const right = el('div', 'by-invoice');
+  const rightHead = el('div', 'split-head');
+  const title = [view.year ?? 'All years', view.clientId != null ? clientName(view.clientId) : null].filter(Boolean).join(' · ');
+  rightHead.append(el('p', 'eyebrow', title));
+  const t = picked.total;
+  const line = el('p', 'money-totals view-totals');
+  [['Invoiced', t.invoiced_cents], ['Paid', t.paid_cents], ['Unpaid', t.unpaid_cents], ['Not proven', t.unproven_cents]]
+    .forEach(([label, cents], i) => { if (i) line.append(el('i', 'sep', '·')); line.append(figure(label, shortMoney(cents))); });
+  rightHead.append(line);
+  right.append(rightHead);
+
+  const rows = el('div', 'invoice-rows split-scroll');
+  let lastYear;
+  const drafts = view.year == null && view.clientId == null
+    ? state.invoices.filter((i) => !i.number && i.status !== 'void') : [];
+  for (const invoice of [...drafts, ...picked.invoices]) {
+    const y = invoice.number ? invoiceYear(invoice) : 'Drafts';
+    if (view.year == null && y !== lastYear) {
+      const figs = y === 'Drafts' ? null : all.years.find((x) => x.year === y);
+      const yh = el('div', 'year-head');
+      yh.append(el('b', null, String(y ?? 'No year')));
+      if (figs && view.clientId == null) yh.append(el('span', null, `${shortMoney(figs.invoiced_cents)} invoiced · ${shortMoney(figs.paid_cents)} paid`));
+      rows.append(yh);
+      lastYear = y;
+    }
+    rows.append(invoiceRow(invoice, { navigate, onOpen: onOpen ? () => onOpen(invoice) : null }));
+  }
+  if (!picked.invoices.length && !drafts.length) rows.append(el('p', 'hint', 'No invoices in this view.'));
+  right.append(rows);
+
+  split.append(left, right);
+  frag.append(split);
+  return frag;
+}
+
+function expensesPanel(expenses, year) {
+  const list = year == null ? expenses : expenses.filter((e) => Number(e.year) === year);
+  const dialog = modal(`Business expenses · ${year ?? 'all years'}`);
+  if (!list.length) dialog.append(el('p', null, 'No expenses recorded for this year.'));
+  const total = list.reduce((s, e) => s + Number(e.amount_cents ?? 0), 0);
+  if (list.length) dialog.append(el('p', 'hint', `${list.length} purchase${list.length === 1 ? '' : 's'} · ${shortMoney(total)}`));
+  for (const e of list) {
+    const row = el('div', 'expense-row');
+    const who = el('div');
+    who.append(el('b', null, `${formatDate(e.spent_on)} · ${e.vendor}`));
+    who.append(el('small', null, [
+      e.description, e.order_ref ? `order ${e.order_ref}` : null,
+      e.original_currency ? `${(Number(e.original_amount_cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })} ${e.original_currency}` : null,
+      e.paid_with ? `paid with ${paidIntoNames(e.paid_with).join('') || e.paid_with}` : null,
+    ].filter(Boolean).join(' · ')));
+    if (e.notes) who.append(el('small', null, e.notes));
+    row.append(who, el('b', 'expense-amount', shortMoney(e.amount_cents)));
+    if (e.flag) row.append(el('p', 'expense-flag', `⚑ ${e.flag}`));
+    dialog.append(row);
+  }
+}
+
 /* --------------------------------------------------------- the screen --- */
 
 const STATS = [
@@ -972,16 +1192,23 @@ export async function renderFinance(ctx) {
   const orders = el('div');
 
   const state = {
-    clients: [], invoices: [], projects: [], overview: null,
+    clients: [], invoices: [], projects: [], overview: null, expenses: [],
   };
+  // Which year and client the Invoices card shows. All years, all clients
+  // until Andy picks one.
+  const view = { year: null, clientId: null };
 
   async function refresh() {
-    const [overview, clientsBody, invoicesBody, projectsBody] = await Promise.all([
+    const [overview, clientsBody, invoicesBody, projectsBody, expensesBody] = await Promise.all([
       apiFetch(`${base}/overview`),
       apiFetch(`${base}/clients`),
       apiFetch(`${base}/invoices`),
       apiFetch('/api/projects'),
+      // Expenses are a side figure: a database without them (before 0019) is
+      // still a working Finance screen.
+      apiFetch(`${base}/expenses`).catch(() => ({ expenses: [] })),
     ]);
+    state.expenses = expensesBody?.expenses ?? [];
     state.overview = overview;
     state.clients = clientsBody.clients ?? [];
     state.projects = projectsBody.projects ?? [];
@@ -1005,14 +1232,17 @@ export async function renderFinance(ctx) {
       ));
       return;
     }
-    const rows = el('div', 'invoice-rows');
-    for (const invoice of state.invoices) {
-      rows.append(invoiceRow(invoice, {
-        navigate,
-        onOpen: () => openInvoice(ctx, invoice.id, state, refresh),
-      }));
-    }
-    list.append(rows);
+    drawList();
+  }
+
+  function drawList() {
+    list.replaceChildren(el('h2', null, 'Invoices'));
+    list.append(invoicesByYear(state, view, {
+      navigate,
+      onOpen: (invoice) => openInvoice(ctx, invoice.id, state, refresh),
+      onChange: (next) => { Object.assign(view, next); drawList(); },
+      onExpenses: (year) => expensesPanel(state.expenses, year),
+    }));
   }
 
   actions.append(

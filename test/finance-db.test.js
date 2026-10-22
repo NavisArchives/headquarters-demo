@@ -503,7 +503,7 @@ describe('issueInvoice — numbering', () => {
    * and which value lands in which placeholder, so that is what is checked.
    */
   const NEXT_SEQ = /\(SELECT COALESCE\(MAX\(v\.seq\), 0\) \+ 1 FROM invoices v WHERE v\.series = invoices\.series AND v\.year = \?\)/;
-  const NUMBER_CONCAT = /number = \(SELECT COALESCE\(MAX\(v\.seq\), 0\) \+ 1 FROM invoices v WHERE v\.series = invoices\.series AND v\.year = \?\) \|\| '\.R\.A\.' \|\| \? \|\| '\.' \|\| printf\('%02d', \(SELECT COUNT\(\*\) \+ 1 FROM invoices WHERE client_id = \? AND number IS NOT NULL\)\)/;
+  const NUMBER_CONCAT = /number = \(SELECT COALESCE\(MAX\(v\.seq\), 0\) \+ 1 FROM invoices v WHERE v\.series = invoices\.series AND v\.year = \?\) \|\| '\.R\.A\.' \|\| \? \|\| '\.' \|\| printf\('%02d', \(SELECT COUNT\(\*\) \+ 1 FROM invoices WHERE client_id = \? AND number IS NOT NULL AND series != 'archive'\)\)/;
 
   /** Where the initials placeholder sits in the bind list: the number of `?`
    *  that precede it in the statement text. */

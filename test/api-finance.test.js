@@ -215,7 +215,7 @@ describe('400s name the field', () => {
     expect(noReason.body.field).toBe('reason');
 
     // Review finding O-4.
-    const db = fakeDb([{ match: /SELECT id, number, status FROM invoices/, first: { id: 5, number: '5.R.A.L.01', status: 'void' } }]);
+    const db = fakeDb([{ match: /SELECT id, number, status, series FROM invoices/, first: { id: 5, number: '5.R.A.L.01', status: 'void' } }]);
     const twice = await json(await call('POST', '/api/finance/invoices/5/void', { db, body: { reason: 'again' } }));
     expect(twice.status).toBe(400);
     expect(twice.body.field).toBe('status');

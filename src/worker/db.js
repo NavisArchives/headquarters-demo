@@ -821,6 +821,11 @@ export async function setSetting(db, key, value) {
  * payments, never set on its own.
  * ---------------------------------------------------------------------- */
 
+/** The series of invoices imported from before HQ (migrations/0019). They
+ *  keep their printed numbers, never take a seq, and are read-only. */
+export const ARCHIVE_SERIES = 'archive';
+const ARCHIVE_READ_ONLY = 'an archive invoice is kept exactly as it was sent and cannot be changed';
+
 /** Treatment -> rate and the tax line it requires on the printed invoice.
  *  Not a rate on its own: which treatment applies is a legal question for
  *  the accountant, not something this module decides.
@@ -873,9 +878,13 @@ export async function getIssuer(db) {
  *  settings.bank_accounts on first read; each invoice stores the id of the
  *  one it was sent with (invoices.bank_account), so changing the default
  *  never rewrites an invoice that already went out. */
-const BANK_ACCOUNT_DEFAULTS = Object.freeze([
+export const BANK_ACCOUNT_DEFAULTS = Object.freeze([
   Object.freeze({ id: 'wise', label: 'Wise (Belgium)', payment_name: 'Realis Studio', iban: 'BE00 0000 0000 0001', bic: 'TRWIBEB1XXX' }),
   Object.freeze({ id: 'bog', label: 'Second Bank', payment_name: 'Realis Studio', iban: 'GE00 BG00 0000 0000 0000 00', bic: 'DEMOGE22XXX' }),
+  // The Belgian business account, closed: the 2023–2025 archive invoices ask
+  // for it and were paid into it. `closed` keeps it out of the choice for a
+  // new invoice; it stays so an archive payment can name it.
+  Object.freeze({ id: 'kbc', label: 'KBC Business PRO (closed)', payment_name: 'Huizenga Andy', iban: 'BE00 0000 0000 0002', bic: 'KREDBEBB', closed: true }),
 ]);
 
 export async function getBankAccounts(db) {
@@ -898,6 +907,7 @@ async function assertBankAccountKnown(db, value) {
   assertBankAccountId(value);
   const accounts = await getBankAccounts(db);
   if (!accounts.some((a) => a.id === value)) throw new ValidationError(`no bank account "${value}"`, 'bank_account');
+  if (accounts.find((a) => a.id === value)?.closed) throw new ValidationError(`the account "${value}" is closed`, 'bank_account');
 }
 
 /** Which account an invoice asks to be paid into — on a draft, or on an
@@ -907,8 +917,9 @@ export async function setInvoiceBankAccount(db, id, accountId) {
   assertId(id);
   if (accountId === undefined) throw new ValidationError('bank_account is required', 'bank_account');
   await assertBankAccountKnown(db, accountId);
-  const current = await db.prepare('SELECT id, sent_on, status FROM invoices WHERE id = ?').bind(id).first();
+  const current = await db.prepare('SELECT id, sent_on, status, series FROM invoices WHERE id = ?').bind(id).first();
   if (!current) return null;
+  if (current.series === ARCHIVE_SERIES) throw new ValidationError(ARCHIVE_READ_ONLY, 'bank_account');
   if (current.sent_on) throw new ValidationError('this invoice was already sent with its account on it', 'bank_account');
   if (current.status === 'void') throw new ValidationError('this invoice is void', 'status');
   return withBalance(db, await db.prepare(
@@ -1012,7 +1023,7 @@ function addDays(dateStr, days) {
 
 /* --- Clients ------------------------------------------------------------ */
 
-const CLIENT_COLUMNS = 'id, name, initials, slug, email, address, country, vat_number, company_reg, created_at';
+const CLIENT_COLUMNS = 'id, name, initials, slug, email, address, country, vat_number, company_reg, notes, archive_key, created_at';
 const CLIENT_WRITABLE = Object.freeze(['name', 'initials', 'slug', 'email', 'address', 'country', 'vat_number', 'company_reg']);
 
 export async function listClients(db) {
@@ -1072,7 +1083,7 @@ const INVOICE_COLUMNS = [
   'id', 'number', 'series', 'seq', 'year', 'client_id', 'slug', 'subject', 'po_number', 'status',
   'issued_on', 'due_on', 'sent_on', 'paid_on', 'currency', 'vat_treatment',
   'subtotal_cents', 'vat_cents', 'total_cents', 'kind', 'request_cents', 'parent_id',
-  'notes', 'bank_account', 'created_at', 'updated_at',
+  'notes', 'bank_account', 'billed_to', 'issuer_entity', 'source', 'created_at', 'updated_at',
 ].join(', ');
 
 const INVOICE_WRITABLE = Object.freeze([
@@ -1084,7 +1095,7 @@ const INVOICE_KINDS = Object.freeze(['invoice', 'prepayment']);
 
 const LINE_COLUMNS = 'id, invoice_id, description, quantity, unit_cents, amount_cents, no_charge, position';
 
-const PAYMENT_COLUMNS = 'id, invoice_id, amount_cents, paid_on, label, method, created_at';
+const PAYMENT_COLUMNS = 'id, invoice_id, amount_cents, paid_on, label, method, bank_account, reference, source, created_at';
 
 /** What has been paid against an invoice, in SQL, from the payments rows.
  *  Every read derives it; nothing stores it, so it can never disagree with
@@ -1148,6 +1159,9 @@ const INVOICE_READ_COLUMNS = [
   `${dueCentsSql()} AS due_cents`,
   `total_cents - ${paidCentsSql()} AS balance_cents`,
   `${notYetRequestedCentsSql()} AS not_yet_requested_cents`,
+  // Which account(s) the money arrived in — the payments' own, not the one
+  // the invoice asked for (Lumen paid into KBC invoices that asked Wise).
+  `(SELECT group_concat(DISTINCT COALESCE(p.bank_account, p.method)) FROM payments p WHERE p.invoice_id = invoices.id) AS paid_into`,
 ].join(', ');
 
 /** draft (no number) -> issued -> sent (has sent_on) -> paid (payments cover
@@ -1168,7 +1182,14 @@ function withComputedStatus(row, day) {
     else computedStatus = 'issued';
   }
 
-  const overdue = row.status !== 'void'
+  // An archive invoice (series 'archive', imported from before HQ) that no
+  // payment covers is not a debt HQ knows about: its payment was simply not
+  // found in the bank records that exist. It is "payment not proven", never
+  // overdue, and it stays out of Outstanding and Overdue.
+  const archive = row.series === ARCHIVE_SERIES;
+  if (archive && computedStatus !== 'void' && computedStatus !== 'paid') computedStatus = 'unproven';
+
+  const overdue = row.status !== 'void' && !archive
     && !!row.due_on && row.due_on < day && !settled;
 
   // The rate and the printed tax line travel with the invoice: they belong to
@@ -1187,6 +1208,7 @@ function withComputedStatus(row, day) {
     vat_mention: treatment.mention,
     computed_status: computedStatus,
     overdue,
+    archive,
   };
 }
 
@@ -1212,7 +1234,7 @@ export async function listInvoices(db, filter = {}) {
   const day = todayDate();
   if (filter.status !== undefined) {
     if (filter.status === 'overdue') {
-      where.push(`number IS NOT NULL AND due_on IS NOT NULL AND due_on < ? AND status != 'void' AND NOT ${settledSql()}`);
+      where.push(`number IS NOT NULL AND due_on IS NOT NULL AND due_on < ? AND status != 'void' AND series != 'archive' AND NOT ${settledSql()}`);
       args.push(day);
     } else if (INVOICE_STATUS_FILTERS[filter.status]) {
       where.push(INVOICE_STATUS_FILTERS[filter.status]);
@@ -1267,7 +1289,8 @@ async function withBalance(db, row) {
   const derived = await db.prepare(
     `SELECT ${paidCentsSql()} AS paid_cents, ${requestedCentsSql()} AS requested_cents,
             ${dueCentsSql()} AS due_cents, total_cents - ${paidCentsSql()} AS balance_cents,
-            ${notYetRequestedCentsSql()} AS not_yet_requested_cents
+            ${notYetRequestedCentsSql()} AS not_yet_requested_cents,
+            (SELECT group_concat(DISTINCT COALESCE(p.bank_account, p.method)) FROM payments p WHERE p.invoice_id = invoices.id) AS paid_into
      FROM invoices WHERE id = ?`,
   ).bind(row.id).first();
 
@@ -1280,6 +1303,7 @@ async function withBalance(db, row) {
     due_cents: Number(derived?.due_cents ?? (requestedCents - paidCents)),
     balance_cents: Number(derived?.balance_cents ?? (row.total_cents - paidCents)),
     not_yet_requested_cents: Number(derived?.not_yet_requested_cents ?? 0),
+    paid_into: derived?.paid_into ?? null,
   }, todayDate());
 }
 
@@ -1667,7 +1691,9 @@ export async function issueInvoice(db, id, on) {
   // the statement stays self-contained and no series ever travels in from a
   // request.
   const nextSeq = "(SELECT COALESCE(MAX(v.seq), 0) + 1 FROM invoices v WHERE v.series = invoices.series AND v.year = ?)";
-  const nextForClient = "(SELECT COUNT(*) + 1 FROM invoices WHERE client_id = ? AND number IS NOT NULL)";
+  // Archive invoices keep their printed numbers and are not part of the
+  // client's running index: importing 2023–2025 must not move it.
+  const nextForClient = "(SELECT COUNT(*) + 1 FROM invoices WHERE client_id = ? AND number IS NOT NULL AND series != 'archive')";
 
   // A part invoice continues its prepayment's number rather than starting a
   // new one: part 2 of 5.R.A.L.01 is 5.R.A.L.02 — same `n`, the client's next
@@ -1714,7 +1740,7 @@ export async function issueInvoice(db, id, on) {
  *  such invoice — the only case any of them is allowed to answer with null,
  *  so a refusal is never mistaken for a missing invoice. */
 async function invoiceGuardRow(db, id) {
-  return db.prepare('SELECT id, number, status FROM invoices WHERE id = ?').bind(id).first();
+  return db.prepare('SELECT id, number, status, series FROM invoices WHERE id = ?').bind(id).first();
 }
 
 /** The same guard row plus what is still owed, for everything that touches
@@ -1749,6 +1775,7 @@ export async function markSent(db, id, on) {
   const current = await invoiceGuardRow(db, id);
   if (!current) return null;
   if (current.number === null) throw new ValidationError('only an issued invoice can be marked sent', 'status');
+  if (current.series === ARCHIVE_SERIES) throw new ValidationError(ARCHIVE_READ_ONLY, 'status');
   if (current.status === 'void') throw new ValidationError('a void invoice cannot be marked sent', 'status');
 
   const at = nowIso();
@@ -1894,6 +1921,7 @@ export async function voidInvoice(db, id, reason) {
   if (current.number === null) {
     throw new ValidationError('only an issued invoice can be voided; delete a draft instead', 'status');
   }
+  if (current.series === ARCHIVE_SERIES) throw new ValidationError(ARCHIVE_READ_ONLY, 'status');
   // Voiding twice passed the guard above and appended a second "Voided: ..."
   // line to the notes of an invoice that was already void.
   if (current.status === 'void') throw new ValidationError('this invoice is already void', 'status');
@@ -2032,12 +2060,13 @@ export async function unissueInvoice(db, id) {
             (SELECT COUNT(*) FROM invoices c WHERE c.parent_id = i.id AND c.status != 'void') AS live_children,
             (SELECT v.number FROM invoices v WHERE v.series = i.series AND v.year = i.year AND v.seq > i.seq
               ORDER BY v.seq DESC LIMIT 1) AS newer_number,
-            (SELECT COUNT(*) FROM invoices w WHERE w.client_id = i.client_id AND w.number IS NOT NULL) AS client_numbered
+            (SELECT COUNT(*) FROM invoices w WHERE w.client_id = i.client_id AND w.number IS NOT NULL AND w.series != 'archive') AS client_numbered
      FROM invoices i WHERE i.id = ?`,
   ).bind(id).first();
   if (!current) return null;
 
   if (current.number === null) throw new ValidationError('this invoice is still a draft', 'status');
+  if (current.series === ARCHIVE_SERIES) throw new ValidationError(ARCHIVE_READ_ONLY, 'status');
   // A void that never left the building is a mistake like any other; it can
   // go back too. One that was sent is caught just below.
   if (current.sent_on) {
@@ -2096,12 +2125,12 @@ export async function financeOverview(db, today) {
 
   const outstanding = await db.prepare(
     `SELECT COALESCE(SUM(${dueCentsSql()}), 0) AS cents FROM invoices
-     WHERE number IS NOT NULL AND status != 'void' AND ${dueCentsSql()} > 0`,
+     WHERE number IS NOT NULL AND status != 'void' AND series != 'archive' AND ${dueCentsSql()} > 0`,
   ).bind().first();
 
   const overdue = await db.prepare(
     `SELECT COALESCE(SUM(${dueCentsSql()}), 0) AS cents FROM invoices
-     WHERE number IS NOT NULL AND status != 'void' AND ${dueCentsSql()} > 0
+     WHERE number IS NOT NULL AND status != 'void' AND series != 'archive' AND ${dueCentsSql()} > 0
        AND due_on IS NOT NULL AND due_on < ?`,
   ).bind(day).first();
 
@@ -2126,7 +2155,7 @@ export async function financeOverview(db, today) {
   const { results: byClient } = await db.prepare(
     `SELECT c.id AS client_id, c.name AS name, COALESCE(SUM(${dueCentsSql('i')}), 0) AS outstanding_cents
      FROM clients c JOIN invoices i ON i.client_id = c.id
-     WHERE i.number IS NOT NULL AND i.status != 'void' AND ${dueCentsSql('i')} > 0
+     WHERE i.number IS NOT NULL AND i.status != 'void' AND i.series != 'archive' AND ${dueCentsSql('i')} > 0
      GROUP BY c.id, c.name ORDER BY outstanding_cents DESC`,
   ).bind().all();
 
@@ -2166,7 +2195,7 @@ export async function financeProject(db, slug) {
     `SELECT
        COALESCE(SUM(CASE WHEN parent_id IS NULL THEN total_cents ELSE 0 END), 0) AS invoiced_cents,
        COALESCE(SUM(${paidCentsSql()}), 0) AS paid_cents,
-       COALESCE(SUM(CASE WHEN number IS NOT NULL AND ${dueCentsSql()} > 0 THEN ${dueCentsSql()} ELSE 0 END), 0) AS owed_now_cents,
+       COALESCE(SUM(CASE WHEN number IS NOT NULL AND series != 'archive' AND ${dueCentsSql()} > 0 THEN ${dueCentsSql()} ELSE 0 END), 0) AS owed_now_cents,
        COALESCE(SUM(CASE WHEN number IS NOT NULL AND kind = 'prepayment' THEN ${notYetRequestedCentsSql()} ELSE 0 END), 0) AS not_yet_requested_cents
      FROM invoices
      WHERE slug = ? AND status != 'void'`,
@@ -2183,6 +2212,19 @@ export async function financeProject(db, slug) {
       not_yet_requested_cents: totals?.not_yet_requested_cents ?? 0,
     },
   };
+}
+
+/** Business purchases (migrations/0019), newest first; one year if asked. */
+export async function listExpenses(db, filter = {}) {
+  const where = [];
+  const args = [];
+  if (filter.year !== undefined) { where.push('year = ?'); args.push(requireInt(filter.year, 'year')); }
+  const { results } = await db.prepare(
+    `SELECT id, ref, spent_on, year, vendor, description, order_ref, amount_cents, currency,
+            original_amount_cents, original_currency, paid_with, flag, notes, source, created_at
+     FROM expenses${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY spent_on DESC, id DESC`,
+  ).bind(...args).all();
+  return results ?? [];
 }
 
 export async function getProjectMeta(db, slug) {

@@ -2,7 +2,7 @@
 -- person, company, deal or amount. Applied to the throwaway database only:
 --   wrangler d1 execute hq --local --config wrangler.demo.jsonc --persist-to .wrangler/demo --file scripts/seed-demo.sql
 DELETE FROM lead_state; DELETE FROM leads; DELETE FROM datasets;
-DELETE FROM prospects; DELETE FROM todos; DELETE FROM missions; DELETE FROM payments; DELETE FROM invoice_lines; DELETE FROM invoices; DELETE FROM clients; DELETE FROM settings;
+DELETE FROM expenses; DELETE FROM prospects; DELETE FROM todos; DELETE FROM missions; DELETE FROM payments; DELETE FROM invoice_lines; DELETE FROM invoices; DELETE FROM clients; DELETE FROM settings;
 
 INSERT INTO datasets (key, business, title, subtitle, collected, method, scoring, tier_hot, tier_warm, row_count, imported_at) VALUES
  ('web-redesign-demo', 'Web design', 'Belgium — website redesign prospects', 'Established businesses with a dated site', '2026-09-01', 'Register and directory research', 'Fit for a rebuild', 75, 55, 6, '2026-09-01T09:00:00Z'),

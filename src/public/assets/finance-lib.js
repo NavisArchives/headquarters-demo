@@ -208,6 +208,9 @@ export function statusLabel(invoice = {}, today = new Date().toISOString().slice
       ? { label: 'Part 1 paid – part 2 open', cls: 't-run' }
       : { label: 'Paid', cls: 't-live' };
   }
+  // An archive invoice (from before HQ) no payment covers: no bank record of
+  // the money was found. Not a debt, so never "overdue".
+  if (status === 'unproven') return { label: 'Payment not proven', cls: 't-idle' };
   if (invoice.overdue) {
     const days = daysOverdue(invoice.due_on, today);
     return { label: days ? `Overdue · ${days === 1 ? '1 day' : `${days} days`}` : 'Overdue', cls: 't-bad' };

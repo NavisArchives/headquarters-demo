@@ -68,10 +68,15 @@ export async function handleFinance(request, env, url, projects) {
   const knownPath = path === '/api/finance/overview' || path === '/api/finance/issuer'
     || path === '/api/finance/clients' || path === '/api/finance/invoices'
     || path === '/api/finance/orders' || path === '/api/finance/packages'
+    || path === '/api/finance/expenses'
     || !!client || !!item || !!project || !!order;
 
   try {
     if (path === '/api/finance/overview' && method === 'GET') return json(await db.financeOverview(env.DB));
+    if (path === '/api/finance/expenses' && method === 'GET') {
+      const year = url.searchParams.get('year');
+      return json({ expenses: await db.listExpenses(env.DB, year ? { year: Number(year) } : {}) });
+    }
 
     /* ---- orders: what a client is charged for on one project ---- */
     if (path === '/api/finance/orders') {
