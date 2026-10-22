@@ -36,13 +36,14 @@ export function flowModel(form, env = {}) {
         hint: field.hint ? t(field.hint, 'fr') : '',
         when: field.when ?? null,
         ...(field.type === 'approve' ? { content: field.content ?? '' } : {}),
+        ...(field.other ? { other: true } : {}),
       });
     }
   }
   // The essentials first, then the optional ones, each group in the setup's order.
   questions.sort((a, b) => Number(a.optional) - Number(b.optional));
   // His answers to these questions, and the notes he left on approvals.
-  const keys = new Set(questions.flatMap((q) => (q.type === 'approve' ? [q.key, `${q.key}.note`] : [q.key])));
+  const keys = new Set(questions.flatMap((q) => [q.key, ...(q.type === 'approve' ? [`${q.key}.note`] : []), ...(q.other ? [`${q.key}.other`] : [])]));
   const mine = Object.fromEntries([...keys].filter((k) => answers[k] !== undefined).map((k) => [k, answers[k]]));
   return {
     brand: (form.brand === 'archive' ? who.brandUgc : who.brandWeb).toUpperCase(),
@@ -50,6 +51,8 @@ export function flowModel(form, env = {}) {
     tu: Boolean(config.tu),
     welcome: config.welcome ?? '',
     accent: ACCENT.test(config.accent ?? '') ? config.accent : null,
+    thanks: config.thanks ?? '',
+    optionalIntro: config.optionalIntro ?? '',
     questions,
     answers: mine,
   };
@@ -111,6 +114,7 @@ button { font: inherit; color: inherit; }
 .in { width: 100%; font: inherit; font-size: 17px; color: var(--ink); padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
 .in::placeholder { color: var(--muted); }
 .in:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.in[hidden] { display: none; }
 textarea.in { min-height: 150px; resize: none; line-height: 1.5; }
 .mic { margin: 0; font-size: 14px; color: var(--muted); }
 .content { margin: 0; white-space: pre-wrap; font-size: 16.5px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
@@ -157,6 +161,7 @@ const SCRIPT = String.raw`
     mic: tu ? 'Astuce : tu peux dicter avec le micro du clavier.' : 'Astuce : vous pouvez dicter avec le micro du clavier.',
     placeholder: tu ? 'Ta réponse' : 'Votre réponse',
     change: tu ? 'Qu’est-ce qu’on change ?' : 'Qu’est-ce qu’on change ?',
+    otherWhat: tu ? 'Précise ici' : 'Précisez ici',
     approve: 'Approuver', modify: 'Modifier',
     max: function (n) { return n + ' choix maximum'; }, several: 'Plusieurs choix possibles',
     optTitle: 'L’essentiel est fait, merci !',
@@ -285,12 +290,22 @@ const SCRIPT = String.raw`
           } else {
             var again = answers[q.key] === o.id;
             set(q.key, again ? null : o.id); refresh();
-            if (!again) setTimeout(function () { if (screen.key === q.key) go(1); }, 320);
+            if (!again && o.id !== 'autre') setTimeout(function () { if (screen.key === q.key) go(1); }, 320);
+            if (o.id === 'autre') setTimeout(function () { var i = card.querySelector('input.in'); if (i) i.focus(); }, 30);
           }
         });
         buttons.push(b); card.appendChild(b);
       });
       if (multi) card.appendChild(el('p', 'max', q.max ? T.max(q.max) : T.several));
+      // « Autre »: a line to type what, shown while it is picked.
+      if (q.other) {
+        var otherIn = el('input', 'in'); otherIn.type = 'text'; otherIn.maxLength = 300; otherIn.placeholder = T.otherWhat;
+        otherIn.setAttribute('aria-label', T.otherWhat); otherIn.value = answers[q.key + '.other'] || '';
+        otherIn.addEventListener('input', function () { set(q.key + '.other', otherIn.value.trim() ? otherIn.value : null, 600); });
+        card.appendChild(otherIn);
+        var paintOther = function () { var v = answers[q.key]; otherIn.hidden = !(multi ? (v || []).indexOf('autre') >= 0 : v === 'autre'); };
+        var oldRefresh = refresh; refresh = function () { oldRefresh(); paintOther(); };
+      }
       box.appendChild(card); main.replaceChildren(box); refresh(); return;
     }
     var input = el(q.type === 'long' ? 'textarea' : 'input', 'in');
@@ -312,7 +327,7 @@ const SCRIPT = String.raw`
   function drawOptionalIntro() {
     var n = optionals().length;
     head(T.optional.toUpperCase(), T.optTitle, 1, 1);
-    var card = el('div', 'fcard'); card.appendChild(el('p', 'content', T.optLine(n)));
+    var card = el('div', 'fcard'); card.appendChild(el('p', 'content', data.optionalIntro || T.optLine(n)));
     main.replaceChildren(card);
     footer({ back: true, next: T.cont, skip: T.finish });
   }
@@ -332,7 +347,7 @@ const SCRIPT = String.raw`
       : allApprove && done.length === ess.length ? T.mixed(approvedN, changed)
       : done.length === ess.length ? T.allSaved(ess.length) : T.someSaved(done.length, ess.length);
     card.appendChild(el('h2', null, heading));
-    card.appendChild(el('p', 'done__pill', approvedAll ? T.approvedLine : T.savedLine));
+    card.appendChild(el('p', 'done__pill', data.thanks || (approvedAll ? T.approvedLine : T.savedLine)));
     var missing = ess.filter(function (q) { return !answered(q); });
     if (missing.length) {
       card.appendChild(el('p', 'mic', T.missing));
@@ -410,7 +425,7 @@ export function flowPage(model, nonce) {
     </footer>
   </section>
 </div>
-<script type="application/json" id="flow-data">${scriptJson({ name: model.name, tu: model.tu, welcome: model.welcome, questions: model.questions, answers: model.answers })}</script>
+<script type="application/json" id="flow-data">${scriptJson({ name: model.name, tu: model.tu, welcome: model.welcome, thanks: model.thanks, optionalIntro: model.optionalIntro, questions: model.questions, answers: model.answers })}</script>
 <script nonce="${nonce}">${SCRIPT}</script>
 </body>
 </html>`;

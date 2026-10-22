@@ -558,3 +558,41 @@ describe('approval mode and the client accent (24 Oct)', () => {
     });
   });
 });
+
+describe('« Autre », the client’s own closing lines, and the question-file converter (24 Oct)', () => {
+  const WITH_OTHER = {
+    sections: ['c-a'], customSections: [{ id: 'c-a', title: 'A' }], off: [], media: [], clientAnswers: true,
+    thanks: 'Merci Louis !', optionalIntro: 'Encore quelques-unes.',
+    custom: [{ key: 'custom.o1', section: 'c-a', type: 'chips', label: 'Matériaux ?', max: 2, other: true, options: [{ id: 'chaux', label: 'Chaux' }, { id: 'chanvre', label: 'Chanvre' }] }],
+  };
+
+  it('adds « Autre » and lets the client type what, and reads it back for Andy', async () => {
+    await withDatabase(async (database) => {
+      const made = await pdb.createProspect(database, MARCHAL);
+      await pdb.updateProspect(database, made.id, { form_config: WITH_OTHER });
+      const { token } = await pdb.ensureLiveLink(database, made.id);
+      const ok = (key, value) => post(database, `/live/${token}/answer`, { key, value });
+      expect((await ok('custom.o1', ['chaux', 'autre'])).status).toBe(200);
+      expect((await ok('custom.o1.other', 'Terre crue')).status).toBe(200);
+      const p = await pdb.getProspect(database, made.id);
+      const { summarise, resolveSections } = await import('../src/public/assets/onboarding-form.js');
+      expect(summarise(p.onboarding, [], 'fr', resolveSections(p.config))[0].lines[0].value).toBe('Chaux, Autre : Terre crue');
+      const html = await (await live(database, `/live/${token}`)).text();
+      expect(html).toContain('"thanks":"Merci Louis !"');
+      expect(html).toContain('"optionalIntro":"Encore quelques-unes."');
+    });
+  });
+
+  it('turns a client question file into a checked setup', async () => {
+    const { setupFrom } = await import('../scripts/questionnaire-from-json.mjs');
+    const setup = setupFrom({
+      address: 'tu', thanks: 'Merci !', optional_intro: 'Encore ?',
+      essentials: [{ key: 'rav.founded', type: 'short', label: 'Année ?' }, { key: 'rav.expert', type: 'multi', max: 2, other: true, label: 'Expert ?', options: ['Expertises judiciaires', 'Conseil PEB'] }],
+      optional: [{ key: 'rav.email', type: 'single', label: 'E-mail ?', options: ['a@x.be', 'b@x.be'] }],
+    });
+    expect(setup).toMatchObject({ clientAnswers: true, tu: true, thanks: 'Merci !', optionalIntro: 'Encore ?', sections: ['c-essentiel', 'c-en-plus'] });
+    expect(setup.custom.map((q) => [q.key, q.type, Boolean(q.optional)])).toEqual([['custom.founded', 'text', false], ['custom.expert', 'chips', false], ['custom.email', 'choice', true]]);
+    expect(setup.custom[1].options.map((o) => o.id)).toEqual(['expertises-judiciaires', 'conseil-peb']);
+    expect(() => setupFrom({ essentials: [{ key: 'x.y', type: 'slider', label: 'Q' }] })).toThrow(/unknown type/);
+  });
+});

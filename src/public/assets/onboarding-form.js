@@ -472,8 +472,13 @@ export function cleanConfig(raw) {
         ids.add(o.id);
         return { id: o.id, label: o.label.trim() };
       });
+      // « Autre » (24 Oct): one more option; picking it asks the client to type what (<key>.other).
+      if (c.other) {
+        if (out.options.some((o) => o.id === 'autre')) throw new Error('the option id autre is kept for « Autre »');
+        out.other = true;
+      }
       if (type === 'chips' && c.max !== undefined && c.max !== null) {
-        if (!Number.isInteger(c.max) || c.max < 1 || c.max > out.options.length) throw new Error('max must be between 1 and the number of options');
+        if (!Number.isInteger(c.max) || c.max < 1 || c.max > out.options.length + (out.other ? 1 : 0)) throw new Error('max must be between 1 and the number of options');
         out.max = c.max;
       }
     }
@@ -497,6 +502,8 @@ export function cleanConfig(raw) {
     return { tab: exampleKind(m), url: m.url, ...(m.poster ? { poster: m.poster } : {}), ...(m.title ? { title: m.title.trim() } : {}) };
   });
   const welcome = cleanString(raw.welcome, 400, 'the welcome text');
+  const thanks = cleanString(raw.thanks, 400, 'the thank-you text');
+  const optionalIntro = cleanString(raw.optionalIntro, 200, 'the optional intro');
   if (raw.accent !== undefined && raw.accent !== null && raw.accent !== '' && !ACCENT.test(raw.accent)) throw new Error('accent must be a colour like #8FC5F2');
   return {
     sections, off, custom: cleanCustom, media: cleanMedia,
@@ -506,6 +513,8 @@ export function cleanConfig(raw) {
     // Speak to him with « tu » (Louis's questions do).
     ...(raw.tu ? { tu: true } : {}),
     ...(welcome ? { welcome } : {}),
+    ...(thanks ? { thanks } : {}),
+    ...(optionalIntro ? { optionalIntro } : {}),
     // The client's own colour on his questionnaire; everything else is the shared template.
     ...(raw.accent ? { accent: raw.accent } : {}),
   };
@@ -532,7 +541,8 @@ export function resolveSections(config, today = brusselsToday()) {
 /** An own question as a field like the library's. */
 function ownQuestion(q) {
   const field = { key: q.key, type: q.type ?? 'long', fr: q.label, short: { fr: q.label }, custom: true };
-  if (q.options) field.options = q.options.map((o) => ({ id: o.id, fr: o.label }));
+  if (q.options) field.options = [...q.options.map((o) => ({ id: o.id, fr: o.label })), ...(q.other ? [{ id: 'autre', fr: 'Autre' }] : [])];
+  if (q.other) field.other = true;
   if (q.type === 'approve') { field.content = q.content; field.options = APPROVE_OPTIONS.map((o) => ({ ...o })); }
   if (q.max) field.max = q.max;
   if (q.hint) field.hint = { fr: q.hint };
@@ -632,8 +642,12 @@ export function summarise(answers = {}, entities = [], lang = 'fr', sections = S
       let text;
       if (field.type === 'entities') text = value.map(nameOf).join(', ');
       else if (field.type === 'entity') text = nameOf(value);
-      else if (field.type === 'chips') text = value.map((id) => optionLabel(field, id, lang)).join(', ');
-      else if (field.type === 'choice') text = optionLabel(field, value, lang);
+      else if (field.type === 'chips' || field.type === 'choice') {
+        // « Autre » reads as what the client typed.
+        const other = answers[`${field.key}.other`];
+        const label = (id) => (id === 'autre' && field.other && filled(other) ? `Autre : ${other}` : optionLabel(field, id, lang));
+        text = field.type === 'chips' ? value.map(label).join(', ') : label(value);
+      }
       else if (field.type === 'approve') {
         // « À modifier » carries what the client wants changed (<key>.note).
         const note = answers[`${field.key}.note`];
