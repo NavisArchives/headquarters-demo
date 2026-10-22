@@ -30,10 +30,17 @@ if (check) process.exit(0);
 const line = readFileSync(resolve(root, '.dev.vars'), 'utf8').split('\n').find((l) => l.startsWith('HQ_PASSWORD='));
 const password = line?.slice('HQ_PASSWORD='.length).trim().replace(/^["']|["']$/g, '');
 if (!password) { console.error('no HQ_PASSWORD in .dev.vars'); process.exit(1); }
-const login = await fetch(`${base}/login`, {
+let login;
+try {
+  login = await fetch(`${base}/login`, {
   method: 'POST', redirect: 'manual', body: new URLSearchParams({ password }),
   headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-});
+  });
+} catch {
+  // The local HQ only runs while its Dock app (Start HQ.command) is open.
+  console.error(`HQ is not answering at ${base}. Start it first (open "Start HQ.command" in the HQ folder, or npm run dev), then push again.`);
+  process.exit(3);
+}
 const session = /hq_session=([^;]+)/.exec(login.headers.get('set-cookie') || '')?.[1];
 if (!session) { console.error(`could not sign in to ${base} (${login.status})`); process.exit(1); }
 const res = await fetch(`${base}/api/briefing`, {
