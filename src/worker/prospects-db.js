@@ -410,8 +410,11 @@ export async function clientWrite(db, token, key, value, now = Date.now()) {
   const form = await getLiveView(db, token, now);
   if (!form) return null;
   const sections = resolveSections(form.config);
-  const section = sections.find((s) => s.fields.some((f) => f.key === key));
-  const field = section?.fields.find((f) => f.key === key);
+  // « Modifier » on an approval: the client's note is its own long answer, <key>.note.
+  const base = key.endsWith('.note') ? key.slice(0, -5) : null;
+  const section = sections.find((s) => s.fields.some((f) => f.key === key || (base && f.key === base && f.type === 'approve')));
+  const found = section?.fields.find((f) => f.key === key);
+  const field = found ?? (base && section ? { key, type: 'long' } : undefined);
   if (!field || !clientWritable(field, form.config) || !fieldShown(field, form.answers) || !fieldShown(section, form.answers)) {
     throw new ValidationError('this answer is not yours to write', 'key');
   }

@@ -365,7 +365,13 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
       conditionals.push(toggle);
       toggle();
     }
-    if (field.type === 'choice' || field.type === 'chips') {
+    // An approval: the prepared content, then Approuvé / À modifier (and what the client wrote).
+    if (field.type === 'approve') {
+      wrap.appendChild(el('p', 'ob-approve', field.content));
+      const noteText = answers[`${field.key}.note`];
+      if (noteText) wrap.appendChild(el('p', 'ob-hint', `Le client : ${noteText}`));
+    }
+    if (field.type === 'choice' || field.type === 'chips' || field.type === 'approve') {
       wrap.appendChild(optionButtons({
         options: field.options, selected: answers[field.key], multi: field.type === 'chips', lang, max: field.max ?? null,
         onChange: (v) => set(field.key, v),

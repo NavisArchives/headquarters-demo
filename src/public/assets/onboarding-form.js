@@ -421,7 +421,10 @@ const CUSTOM_KEY = /^custom\.[a-z0-9]{1,12}$/;
 const CUSTOM_SECTION = /^c-[a-z0-9-]{1,30}$/;
 const OPTION_ID = /^[a-z0-9-]{1,40}$/;
 /** What an own question can be (22 Oct, phone questionnaire): text, long text, one choice, several choices. */
-export const CUSTOM_TYPES = Object.freeze(['text', 'long', 'choice', 'chips']);
+export const CUSTOM_TYPES = Object.freeze(['text', 'long', 'choice', 'chips', 'approve']);
+/** Approval mode (24 Oct): the client reads prepared content and approves it, or says what to change. */
+export const APPROVE_OPTIONS = Object.freeze([{ id: 'approved', fr: 'Approuvé' }, { id: 'changed', fr: 'À modifier' }]);
+const ACCENT = /^#[0-9a-fA-F]{6}$/;
 const cleanString = (value, max, what) => {
   if (value === undefined || value === null || value === '') return '';
   if (typeof value !== 'string' || value.length > max) throw new Error(`${what} must be text of at most ${max} characters`);
@@ -474,6 +477,11 @@ export function cleanConfig(raw) {
         out.max = c.max;
       }
     }
+    if (type === 'approve') {
+      const content = cleanString(c.content, 4000, 'the content to approve');
+      if (!content) throw new Error('an approval needs the content to approve');
+      out.content = content;
+    }
     const hint = cleanString(c.hint, 200, 'a hint');
     if (hint) out.hint = hint;
     if (c.optional) out.optional = true;
@@ -489,6 +497,7 @@ export function cleanConfig(raw) {
     return { tab: exampleKind(m), url: m.url, ...(m.poster ? { poster: m.poster } : {}), ...(m.title ? { title: m.title.trim() } : {}) };
   });
   const welcome = cleanString(raw.welcome, 400, 'the welcome text');
+  if (raw.accent !== undefined && raw.accent !== null && raw.accent !== '' && !ACCENT.test(raw.accent)) throw new Error('accent must be a colour like #8FC5F2');
   return {
     sections, off, custom: cleanCustom, media: cleanMedia,
     ...(cleanSections.length ? { customSections: cleanSections } : {}),
@@ -497,6 +506,8 @@ export function cleanConfig(raw) {
     // Speak to him with « tu » (Louis's questions do).
     ...(raw.tu ? { tu: true } : {}),
     ...(welcome ? { welcome } : {}),
+    // The client's own colour on his questionnaire; everything else is the shared template.
+    ...(raw.accent ? { accent: raw.accent } : {}),
   };
 }
 
@@ -522,6 +533,7 @@ export function resolveSections(config, today = brusselsToday()) {
 function ownQuestion(q) {
   const field = { key: q.key, type: q.type ?? 'long', fr: q.label, short: { fr: q.label }, custom: true };
   if (q.options) field.options = q.options.map((o) => ({ id: o.id, fr: o.label }));
+  if (q.type === 'approve') { field.content = q.content; field.options = APPROVE_OPTIONS.map((o) => ({ ...o })); }
   if (q.max) field.max = q.max;
   if (q.hint) field.hint = { fr: q.hint };
   if (q.optional) field.optional = true;
@@ -537,14 +549,14 @@ export const shownSections = (sections, answers = {}) => sections.filter((sectio
  * choices too. Never Andy's business lists or social rows.
  */
 export const clientWritable = (field, config = null) => field.type === 'text' || field.type === 'long'
-  || (Boolean(config?.clientAnswers) && (field.type === 'choice' || field.type === 'chips'));
+  || (Boolean(config?.clientAnswers) && (field.type === 'choice' || field.type === 'chips' || field.type === 'approve'));
 
 /** Whether a value is a valid answer to a field the client writes; a message when not. */
 export function clientValueProblem(field, value) {
   if (value === null) return null;
   if (field.type === 'text' || field.type === 'long') return typeof value === 'string' ? null : 'text only';
   const ids = new Set((field.options ?? []).map((o) => o.id));
-  if (field.type === 'choice') return typeof value === 'string' && ids.has(value) ? null : 'not one of the choices';
+  if (field.type === 'choice' || field.type === 'approve') return typeof value === 'string' && ids.has(value) ? null : 'not one of the choices';
   if (!Array.isArray(value) || !value.every((v) => typeof v === 'string' && ids.has(v))) return 'not among the choices';
   if (new Set(value).size !== value.length) return 'a choice twice';
   if (field.max && value.length > field.max) return `at most ${field.max} choices`;
@@ -622,6 +634,11 @@ export function summarise(answers = {}, entities = [], lang = 'fr', sections = S
       else if (field.type === 'entity') text = nameOf(value);
       else if (field.type === 'chips') text = value.map((id) => optionLabel(field, id, lang)).join(', ');
       else if (field.type === 'choice') text = optionLabel(field, value, lang);
+      else if (field.type === 'approve') {
+        // « À modifier » carries what the client wants changed (<key>.note).
+        const note = answers[`${field.key}.note`];
+        text = `${optionLabel(field, value, lang)}${value === 'changed' && filled(note) ? ` : ${note}` : ''}`;
+      }
       else text = String(value);
       lines.push({ key: field.key, label: t(field.short ?? field, lang), value: text });
     }

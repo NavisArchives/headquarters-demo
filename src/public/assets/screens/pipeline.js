@@ -482,7 +482,7 @@ function tailorBlocks(config, save) {
       }
       for (const own of config.custom.filter((q) => q.section === sectionId)) {
         const row = el('div', 'pl-check is-small is-own');
-        const kind = { text: 'short text', long: 'long text', choice: 'one choice', chips: `several choices${own.max ? `, max ${own.max}` : ''}` }[own.type ?? 'long'];
+        const kind = { text: 'short text', long: 'long text', choice: 'one choice', chips: `several choices${own.max ? `, max ${own.max}` : ''}`, approve: 'to approve' }[own.type ?? 'long'];
         row.appendChild(el('span', null, `${own.label} · ${kind}${own.optional ? ' · optional' : ''}`));
         const drop = el('button', 'pl-text', 'Remove');
         drop.type = 'button';

@@ -12,7 +12,8 @@
 import { identityFrom } from '../shared/identity.js';
 import { t, resolveSections, clientWritable, configFor } from '../public/assets/onboarding-form.js';
 
-const ASKABLE = new Set(['text', 'long', 'choice', 'chips']);
+const ASKABLE = new Set(['text', 'long', 'choice', 'chips', 'approve']);
+const ACCENT = /^#[0-9a-fA-F]{6}$/;
 
 /** What the phone flow needs: the questions in order (essentials first), and his answers to them. */
 export function flowModel(form, env = {}) {
@@ -34,17 +35,21 @@ export function flowModel(form, env = {}) {
         optional: Boolean(field.optional),
         hint: field.hint ? t(field.hint, 'fr') : '',
         when: field.when ?? null,
+        ...(field.type === 'approve' ? { content: field.content ?? '' } : {}),
       });
     }
   }
   // The essentials first, then the optional ones, each group in the setup's order.
   questions.sort((a, b) => Number(a.optional) - Number(b.optional));
-  const mine = Object.fromEntries(questions.filter((q) => answers[q.key] !== undefined).map((q) => [q.key, answers[q.key]]));
+  // His answers to these questions, and the notes he left on approvals.
+  const keys = new Set(questions.flatMap((q) => (q.type === 'approve' ? [q.key, `${q.key}.note`] : [q.key])));
+  const mine = Object.fromEntries([...keys].filter((k) => answers[k] !== undefined).map((k) => [k, answers[k]]));
   return {
     brand: (form.brand === 'archive' ? who.brandUgc : who.brandWeb).toUpperCase(),
     name: form.name,
     tu: Boolean(config.tu),
     welcome: config.welcome ?? '',
+    accent: ACCENT.test(config.accent ?? '') ? config.accent : null,
     questions,
     answers: mine,
   };
@@ -57,57 +62,87 @@ function esc(value) {
 /** JSON inside a <script> tag: nothing that can close it. */
 const scriptJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 
+/*
+ * The look is the Aubin editor's review sheet, which Andy chose for every
+ * client (24 Oct): its "marine" tokens, a sheet with a letter-spaced eyebrow,
+ * the question as its title, a filled progress bar with « 2/5 », the answers
+ * on a navy field card, outlined « Retour » and filled « Suivant → », and the
+ * done card. One template; a client changes only the accent (form_config.accent).
+ */
 const CSS = `
-:root { color-scheme: light; --ink: #111; --muted: #6b7280; --soft: #9ca3af; --line: #e5e7eb; --band: #f4f4f5; --ok: #15803d;
-  --mono: ui-monospace, SFMono-Regular, Menlo, monospace; --sans: Geist, 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+:root { color-scheme: dark;
+  --ground: #0B1626; --card: #122238; --soft: #182D48; --ink: #E9EFF7; --ink-2: #BCC9DC; --muted: #8A9DB8;
+  --line: #24395A; --line-soft: #1B2E4A; --accent: #8FC5F2; --on-accent: #081522; --accent-soft: #15324D;
+  --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --sans: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.5 var(--sans); -webkit-text-size-adjust: 100%; }
-body { min-height: 100dvh; }
+html, body { margin: 0; color: var(--ink); font: 17px/1.5 var(--sans); -webkit-text-size-adjust: 100%; }
+body { min-height: 100dvh; background: radial-gradient(120% 80% at 50% 0%, #10213A 0%, var(--ground) 60%) fixed, var(--ground); }
 button { font: inherit; color: inherit; }
-.top { position: sticky; top: 0; z-index: 2; background: #fff; padding: max(12px, env(safe-area-inset-top)) 20px 10px; }
-.top__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 600px; margin: 0 auto; }
-.brand { font: 700 12px var(--mono); letter-spacing: .14em; }
-.count { font-size: 14px; color: var(--muted); white-space: nowrap; }
-.bar { max-width: 600px; margin: 10px auto 0; height: 3px; background: var(--band); border-radius: 3px; overflow: hidden; }
-.bar i { display: block; height: 100%; background: var(--ink); width: 0; transition: width .3s ease; }
-.saved { font-size: 13px; color: var(--ok); opacity: 0; transition: opacity .3s; }
-.saved.on { opacity: 1; } .saved.bad { color: #b42318; opacity: 1; }
-main { max-width: 640px; margin: 0 auto; padding: 24px 20px calc(120px + env(safe-area-inset-bottom)); }
-.sec { margin: 0 0 10px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-h1 { margin: 0 0 10px; font-weight: 400; font-size: clamp(24px, 6.4vw, 32px); line-height: 1.22; letter-spacing: -.02em; overflow-wrap: anywhere; }
-.hint { margin: 0 0 18px; color: var(--muted); font-size: 15px; }
-.opt-tag { display: inline-block; margin: 0 0 12px; font-size: 13px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; }
-.opts { display: grid; gap: 10px; margin-top: 18px; }
-.opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 12px 16px; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 14px; cursor: pointer; font-size: 17px; }
-.opt__box { flex: none; width: 22px; height: 22px; border: 1.5px solid var(--soft); border-radius: 50%; display: grid; place-items: center; }
-.opts.multi .opt__box { border-radius: 6px; }
-.opt[aria-pressed="true"] { border-color: var(--ink); background: var(--band); }
-.opt[aria-pressed="true"] .opt__box { border-color: var(--ink); background: var(--ink); }
-.opt[aria-pressed="true"] .opt__box::after { content: ''; width: 8px; height: 8px; border-radius: inherit; background: #fff; }
-.opt:disabled { opacity: .45; cursor: default; }
+.page { min-height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); justify-items: center; padding: 0 20px 28px; }
+.brandbar { width: min(560px, 100%); display: flex; justify-content: space-between; align-items: center; padding: max(16px, env(safe-area-inset-top)) 4px 14px; }
+.brand { font: 600 12px var(--mono); letter-spacing: .18em; color: var(--ink-2); }
+.saved { font-size: 13px; color: var(--accent); opacity: 0; transition: opacity .3s; }
+.saved.on { opacity: 1; } .saved.bad { color: #E89A93; opacity: 1; }
+.sheet { width: min(560px, 100%); align-self: center; display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--card); border: 1px solid var(--line); border-radius: 28px; box-shadow: 0 30px 80px -30px rgba(0, 0, 0, .9); overflow: hidden; }
+.sheet { max-height: calc(100dvh - 90px); }
+.sheet__head { padding: 24px 24px 0; }
+.eyebrow { margin: 0 0 8px; font: 500 12.5px var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--ink-2); }
+.title { margin: 0; font-size: clamp(24px, 6vw, 30px); font-weight: 500; letter-spacing: -.025em; line-height: 1.18; overflow-wrap: anywhere; }
+.prog { display: flex; align-items: center; gap: 14px; margin: 18px 0 0; }
+.prog[hidden] { display: none; }
+.prog__bar { flex: 1; height: 8px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+.prog__bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .35s ease; }
+.prog__n { font: 500 14px var(--mono); color: var(--ink-2); white-space: nowrap; min-width: 3.4em; text-align: right; }
+.sheet__body { padding: 20px 24px 22px; overflow-y: auto; }
+.hint { margin: 0 0 14px; color: var(--muted); font-size: 15px; }
+.fcard { display: grid; gap: 10px; padding: 18px; border-radius: 18px; background: var(--soft); }
+.fcard__eyebrow { margin: 0; font: 500 12px var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--accent); }
+.opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 12px 16px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 14px; cursor: pointer; font-size: 17px; }
+.opt__box { flex: none; width: 22px; height: 22px; border: 1.5px solid var(--muted); border-radius: 50%; display: grid; place-items: center; }
+.multi .opt__box { border-radius: 6px; }
+.opt[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.opt[aria-pressed="true"] .opt__box { border-color: var(--accent); background: var(--accent); }
+.opt[aria-pressed="true"] .opt__box::after { content: ''; width: 8px; height: 8px; border-radius: inherit; background: var(--on-accent); }
+.opt:disabled { opacity: .4; cursor: default; }
 .opt small { display: block; color: var(--muted); font-size: 14px; }
-.max { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
-.in { width: 100%; font: inherit; font-size: 17px; color: var(--ink); padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; margin-top: 18px; }
-.in:focus { outline: 2px solid var(--ink); outline-offset: -1px; }
-textarea.in { min-height: 160px; resize: none; line-height: 1.5; }
-.mic { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
-.foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; background: rgba(255,255,255,.96); border-top: 1px solid var(--line);
-  padding: 10px 20px max(10px, env(safe-area-inset-bottom)); }
-.foot__row { display: flex; gap: 10px; max-width: 600px; margin: 0 auto; }
-/* One column, one width: the bars line up with the question. Skip and Next take the room. */
-#skip, #next { flex: 1; }
-.btn { min-height: 48px; padding: 0 20px; border-radius: 999px; border: 1px solid var(--line); background: #fff; cursor: pointer; font-size: 16px; }
-.btn.primary { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 500; }
-.btn[hidden] { display: none; }
-.screen-center { min-height: calc(100dvh - 220px); display: grid; align-content: center; }
-.lead { font-size: 18px; color: var(--muted); margin: 0 0 8px; }
-.list { margin: 18px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
-.list button { width: 100%; text-align: left; min-height: 48px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; }
-.gone { padding: 30vh 20px 0; text-align: center; color: var(--muted); }
-@media (prefers-reduced-motion: reduce) { .bar i, .saved { transition: none; } }
+.max { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
+.in { width: 100%; font: inherit; font-size: 17px; color: var(--ink); padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.in::placeholder { color: var(--muted); }
+.in:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+textarea.in { min-height: 150px; resize: none; line-height: 1.5; }
+.mic { margin: 0; font-size: 14px; color: var(--muted); }
+.content { margin: 0; white-space: pre-wrap; font-size: 16.5px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sheet__foot { padding: 16px 24px max(20px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line-soft); background: var(--card); display: grid; gap: 10px; }
+.row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; }
+.btn { min-height: 54px; padding: 0 22px; border-radius: 999px; border: 1px solid var(--line); background: transparent; cursor: pointer; font-size: 17px; color: var(--ink); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 500; }
+.btn.primary:disabled { background: transparent; border-color: var(--line); color: var(--muted); cursor: default; }
+.btn[hidden], .quiet[hidden] { display: none; }
+.row.solo { grid-template-columns: minmax(0, 1fr); }
+.quiet { justify-self: center; min-height: 44px; padding: 0 12px; background: none; border: 0; color: var(--muted); font-size: 15px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.done { display: grid; gap: 14px; padding: 22px; border-radius: 18px; background: var(--soft); }
+.done h2 { margin: 0; font-size: clamp(26px, 7vw, 34px); font-weight: 400; letter-spacing: -.025em; line-height: 1.12; }
+.done__pill { margin: 0; padding: 12px 16px; border-radius: 12px; background: var(--card); color: var(--ink-2); font-size: 15.5px; }
+.list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.list button { width: 100%; text-align: left; min-height: 48px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); cursor: pointer; }
+.gone { padding: 24px; text-align: center; color: var(--muted); }
+/* The phone: the sheet is the whole screen, nothing empty above it; the bar rides above the keyboard. */
+@media (max-width: 620px) {
+  .page { padding: 0; grid-template-rows: minmax(0, 1fr); }
+  .brandbar { display: none; }
+  .sheet { width: 100%; min-height: 100dvh; max-height: none; border-radius: 0; border: 0; align-self: stretch; }
+  .sheet__head { padding: max(18px, env(safe-area-inset-top)) 20px 0; }
+  .sheet__body { padding: 18px 20px calc(160px + env(safe-area-inset-bottom)); }
+  .sheet__foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; padding: 12px 20px max(14px, env(safe-area-inset-bottom)); }
+  .brandline { display: flex; justify-content: space-between; margin: 0 0 14px; }
+}
+@media (min-width: 621px) { .brandline { display: none; } }
+@media (prefers-reduced-motion: reduce) { .prog__bar i, .saved { transition: none; } }
 `;
 
-/** The page's script: draws one screen at a time from the data, saves every answer. */
 const SCRIPT = String.raw`
 (function () {
   var data = JSON.parse(document.getElementById('flow-data').textContent);
@@ -115,54 +150,48 @@ const SCRIPT = String.raw`
   var Q = data.questions;
   var tu = data.tu;
   var T = {
-    start: tu ? 'Commencer' : 'Commencer', resume: 'Reprendre', next: 'Suivant', skip: 'Passer', back: 'Retour', finish: 'Terminer',
-    of: 'sur', optional: 'Facultatif', optionalOf: 'Facultative',
-    intro: tu ? 'Quelques questions pour préparer ton site. Tu réponds quand tu veux, tout est enregistré à chaque réponse.'
-              : 'Quelques questions pour préparer votre site. Vous répondez quand vous voulez, tout est enregistré à chaque réponse.',
+    welcome: 'Bienvenue', start: 'Commencer →', resume: 'Reprendre →', next: 'Suivant →', skip: 'Passer', back: 'Retour',
+    finish: 'Terminer', cont: 'Continuer →', optional: 'Facultatif',
+    intro: tu ? 'Quelques questions pour préparer ton site.' : 'Quelques questions pour préparer votre site.',
+    introLine: tu ? 'Tu réponds quand tu veux : chaque réponse est enregistrée aussitôt.' : 'Vous répondez quand vous voulez : chaque réponse est enregistrée aussitôt.',
     mic: tu ? 'Astuce : tu peux dicter avec le micro du clavier.' : 'Astuce : vous pouvez dicter avec le micro du clavier.',
-    placeholderText: tu ? 'Ta réponse' : 'Votre réponse',
-    max: function (n) { return n + ' choix maximum'; },
-    several: tu ? 'Plusieurs choix possibles' : 'Plusieurs choix possibles',
-    optIntroTitle: tu ? 'L’essentiel est fait, merci !' : 'L’essentiel est fait, merci !',
-    optIntro: function (n) { return (tu ? 'Encore ' : 'Encore ') + n + ' question' + (n > 1 ? 's' : '') + ' facultative' + (n > 1 ? 's' : '') + (tu ? ', si tu as un moment.' : ', si vous avez un moment.'); },
-    cont: 'Continuer', doneTitle: 'Merci, c’est enregistré.',
-    done: tu ? 'Nous revenons vers toi très vite.' : 'Nous revenons vers vous très vite.',
-    missing: function (n) { return n + ' question' + (n > 1 ? 's' : '') + ' sans réponse :'; },
-    review: tu ? 'Revoir mes réponses' : 'Revoir mes réponses',
-    saved: 'Enregistré', failed: 'Pas enregistré, réessayez', minutes: function (n) { return 'environ ' + n + ' minute' + (n > 1 ? 's' : ''); },
-    gone: 'Ce lien n’est plus actif.'
+    placeholder: tu ? 'Ta réponse' : 'Votre réponse',
+    change: tu ? 'Qu’est-ce qu’on change ?' : 'Qu’est-ce qu’on change ?',
+    approve: 'Approuver', modify: 'Modifier',
+    max: function (n) { return n + ' choix maximum'; }, several: 'Plusieurs choix possibles',
+    optTitle: 'L’essentiel est fait, merci !',
+    optLine: function (n) { return 'Encore ' + n + ' question' + (n > 1 ? 's' : '') + ' facultative' + (n > 1 ? 's' : '') + (tu ? ', si tu as un moment.' : ', si vous avez un moment.'); },
+    allApproved: function (n) { return 'Les ' + n + ' champs sont approuvés.'; },
+    mixed: function (a, c) { return a + ' champ' + (a > 1 ? 's' : '') + ' approuvé' + (a > 1 ? 's' : '') + ', ' + c + ' à modifier.'; },
+    allSaved: function (n) { return 'Les ' + n + ' réponses sont enregistrées.'; },
+    someSaved: function (a, n) { return a + ' réponse' + (a > 1 ? 's' : '') + ' sur ' + n + ' enregistrée' + (a > 1 ? 's' : '') + '.'; },
+    approvedLine: tu ? 'Tout est approuvé, merci. Nous revenons vers toi très vite.' : 'Tout est approuvé, merci. Nous revenons vers vous très vite.',
+    savedLine: tu ? 'Nous revenons vers toi très vite.' : 'Nous revenons vers vous très vite.',
+    missing: 'Sans réponse pour l’instant :', review: 'Tout revoir',
+    saved: 'Enregistré ✓', failed: 'Pas enregistré, réessayez', minutes: function (n) { return 'environ ' + n + ' minute' + (n > 1 ? 's' : ''); },
+    questions: function (n) { return n + ' question' + (n > 1 ? 's' : ''); }, gone: 'Ce lien n’est plus actif.'
   };
-  var main = document.getElementById('main');
-  var count = document.getElementById('count');
-  var bar = document.getElementById('bar');
-  var savedNote = document.getElementById('saved');
-  var foot = document.getElementById('foot');
-  var backBtn = document.getElementById('back');
-  var skipBtn = document.getElementById('skip');
-  var nextBtn = document.getElementById('next');
-  var screen = { kind: 'welcome', index: 0 };
+  var $ = function (id) { return document.getElementById(id); };
+  var main = $('main'), eyebrow = $('eyebrow'), title = $('title'), prog = $('prog'), bar = $('bar'), count = $('count');
+  var savedNotes = [$('saved'), $('saved2')];
+  var foot = $('foot'), backBtn = $('back'), nextBtn = $('next'), skipBtn = $('skip'), row = $('row');
+  var screen = { kind: 'welcome' };
   var timers = {}, savedTimer = null, stopped = false;
 
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function filled(v) { return Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== ''; }
-  function shown(rule) {
-    if (!rule) return true;
-    var v = answers[rule.key];
-    return 'has' in rule ? Array.isArray(v) && v.indexOf(rule.has) >= 0 : v === rule.is;
-  }
+  function shown(rule) { if (!rule) return true; var v = answers[rule.key]; return 'has' in rule ? Array.isArray(v) && v.indexOf(rule.has) >= 0 : v === rule.is; }
   function visible() { return Q.filter(function (q) { return shown(q.sectionWhen) && shown(q.when); }); }
   function essentials() { return visible().filter(function (q) { return !q.optional; }); }
   function optionals() { return visible().filter(function (q) { return q.optional; }); }
+  function answered(q) { return q.type === 'approve' ? answers[q.key] === 'approved' || answers[q.key] === 'changed' : filled(answers[q.key]); }
 
   function note(ok) {
-    savedNote.textContent = ok ? T.saved + ' ✓' : T.failed;
-    savedNote.className = 'saved ' + (ok ? 'on' : 'bad');
+    savedNotes.forEach(function (n) { if (!n) return; n.textContent = ok ? T.saved : T.failed; n.className = 'saved ' + (ok ? 'on' : 'bad'); });
     clearTimeout(savedTimer);
-    if (ok) savedTimer = setTimeout(function () { savedNote.className = 'saved'; }, 1500);
+    if (ok) savedTimer = setTimeout(function () { savedNotes.forEach(function (n) { if (n) n.className = 'saved'; }); }, 1500);
   }
-  function stop() {
-    stopped = true; foot.hidden = true; main.replaceChildren(el('p', 'gone', T.gone));
-  }
+  function stop() { stopped = true; foot.hidden = true; prog.hidden = true; eyebrow.textContent = ''; title.textContent = T.gone; main.replaceChildren(); }
   function save(key, value) {
     if (stopped) return Promise.resolve();
     return fetch(location.pathname + '/answer', { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: key, value: value }) })
@@ -175,33 +204,65 @@ const SCRIPT = String.raw`
     if (wait) { timers[key] = setTimeout(function () { delete timers[key]; save(key, value); }, wait); return; }
     save(key, value);
   }
-  function flush() {
-    Object.keys(timers).forEach(function (key) { clearTimeout(timers[key]); delete timers[key]; save(key, answers[key] === undefined ? null : answers[key]); });
+  function flush() { Object.keys(timers).forEach(function (k) { clearTimeout(timers[k]); delete timers[k]; save(k, answers[k] === undefined ? null : answers[k]); }); }
+
+  function head(eye, text, n, total) {
+    eyebrow.textContent = eye; title.textContent = text;
+    prog.hidden = !total;
+    if (total) { count.textContent = n + '/' + total; bar.style.width = Math.round((n / total) * 100) + '%'; }
+  }
+  // The footer: Retour (outlined) and the main button; « Passer » as a quiet link under them.
+  function footer(opts) {
+    backBtn.hidden = !opts.back;
+    row.className = 'row' + (opts.back ? '' : ' solo');
+    nextBtn.textContent = opts.next; nextBtn.disabled = Boolean(opts.disabled);
+    skipBtn.hidden = !opts.skip; if (opts.skip) skipBtn.textContent = opts.skip;
   }
 
-  function progress(n, total, optional) {
-    count.textContent = (optional ? T.optionalOf + ' ' : '') + n + ' ' + T.of + ' ' + total;
-    bar.style.width = Math.round((n / total) * 100) + '%';
-  }
-
-  function footer(back, skip, next) {
-    backBtn.hidden = !back; skipBtn.hidden = !skip; nextBtn.hidden = !next;
-    if (next) nextBtn.textContent = next;
-    if (skip) skipBtn.textContent = skip;
+  function drawWelcome() {
+    var n = essentials().length;
+    head(T.welcome, data.welcome || T.intro, 0, 0);
+    var card = el('div', 'fcard');
+    card.appendChild(el('p', 'fcard__eyebrow', data.name));
+    // Andy's own welcome replaces the standard line; never say it twice.
+    if (!data.welcome) card.appendChild(el('p', 'content', T.introLine));
+    card.appendChild(el('p', data.welcome ? 'content' : 'mic', T.questions(n) + ' · ' + T.minutes(Math.max(2, Math.round(n * 0.6)))));
+    main.replaceChildren(card);
+    var started = visible().some(answered);
+    footer({ back: false, next: started ? T.resume : T.start });
   }
 
   function drawQuestion(q, n, total) {
-    progress(n, total, q.optional);
+    head(q.section.toUpperCase() + (q.optional ? ' · ' + T.optional.toUpperCase() : ''), q.label, n, total);
     var box = el('div');
-    box.appendChild(el('p', 'sec', q.section));
-    if (q.optional) box.appendChild(el('span', 'opt-tag', T.optional));
-    var h = el('h1', null, q.label); h.id = 'q-label'; box.appendChild(h);
     if (q.hint) box.appendChild(el('p', 'hint', q.hint));
-    var value = answers[q.key];
+    var card = el('div', 'fcard');
+    if (q.type === 'approve') {
+      card.appendChild(el('p', 'content', q.content));
+      var pair = el('div', 'pair');
+      var yes = el('button', 'btn'); yes.type = 'button'; yes.textContent = T.approve;
+      var no = el('button', 'btn'); no.type = 'button'; no.textContent = T.modify;
+      pair.appendChild(yes); pair.appendChild(no);
+      var change = el('textarea', 'in'); change.placeholder = T.change; change.maxLength = 4000;
+      change.value = answers[q.key + '.note'] || '';
+      change.setAttribute('aria-label', T.change);
+      var paint = function () {
+        var v = answers[q.key];
+        yes.className = 'btn' + (v === 'approved' ? ' primary' : ''); yes.setAttribute('aria-pressed', String(v === 'approved'));
+        no.className = 'btn' + (v === 'changed' ? ' primary' : ''); no.setAttribute('aria-pressed', String(v === 'changed'));
+        change.hidden = v !== 'changed';
+        updateNext(q);
+      };
+      yes.addEventListener('click', function () { set(q.key, 'approved'); paint(); setTimeout(function () { if (screen.key === q.key) go(1); }, 320); });
+      no.addEventListener('click', function () { set(q.key, 'changed'); paint(); change.focus(); });
+      change.addEventListener('input', function () { set(q.key + '.note', change.value.trim() ? change.value : null, 600); });
+      box.appendChild(card); card.appendChild(pair); card.appendChild(change);
+      main.replaceChildren(box); paint(); return;
+    }
     if (q.type === 'choice' || q.type === 'chips') {
       var multi = q.type === 'chips';
-      var opts = el('div', 'opts' + (multi ? ' multi' : ''));
-      opts.setAttribute('role', 'group'); opts.setAttribute('aria-labelledby', 'q-label');
+      if (multi) card.classList.add('multi');
+      card.setAttribute('role', 'group'); card.setAttribute('aria-labelledby', 'title');
       var buttons = [];
       var refresh = function () {
         var picked = multi ? (answers[q.key] || []) : [answers[q.key]];
@@ -218,86 +279,71 @@ const SCRIPT = String.raw`
         var text = el('span', null, o.label); if (o.desc) text.appendChild(el('small', null, o.desc)); b.appendChild(text);
         b.addEventListener('click', function () {
           if (multi) {
-            var list = (answers[q.key] || []).slice();
-            var at = list.indexOf(o.id);
+            var list = (answers[q.key] || []).slice(); var at = list.indexOf(o.id);
             if (at >= 0) list.splice(at, 1); else list.push(o.id);
-            set(q.key, list);
-            refresh();
+            set(q.key, list); refresh();
           } else {
             var again = answers[q.key] === o.id;
-            set(q.key, again ? null : o.id);
-            refresh();
+            set(q.key, again ? null : o.id); refresh();
             if (!again) setTimeout(function () { if (screen.key === q.key) go(1); }, 320);
           }
         });
-        buttons.push(b); opts.appendChild(b);
+        buttons.push(b); card.appendChild(b);
       });
-      box.appendChild(opts);
-      box.appendChild(el('p', 'max', multi ? (q.max ? T.max(q.max) : T.several) : ''));
-      main.replaceChildren(box);
-      refresh();
-    } else {
-      var input = el(q.type === 'long' ? 'textarea' : 'input', 'in');
-      if (q.type !== 'long') { input.type = 'text'; input.enterKeyHint = 'next'; }
-      input.value = value || ''; input.placeholder = T.placeholderText;
-      input.maxLength = q.type === 'long' ? 4000 : 300;
-      input.setAttribute('aria-labelledby', 'q-label');
-      input.addEventListener('input', function () { set(q.key, input.value.trim() ? input.value : null, 600); updateNext(q); });
-      if (q.type !== 'long') input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(1); } });
-      box.appendChild(input);
-      if (q.type === 'long') box.appendChild(el('p', 'mic', T.mic));
-      main.replaceChildren(box);
-      setTimeout(function () { try { input.focus({ preventScroll: true }); } catch (x) { input.focus(); } }, 60);
+      if (multi) card.appendChild(el('p', 'max', q.max ? T.max(q.max) : T.several));
+      box.appendChild(card); main.replaceChildren(box); refresh(); return;
     }
+    var input = el(q.type === 'long' ? 'textarea' : 'input', 'in');
+    if (q.type !== 'long') { input.type = 'text'; input.enterKeyHint = 'next'; }
+    input.value = answers[q.key] || ''; input.placeholder = T.placeholder;
+    input.maxLength = q.type === 'long' ? 4000 : 300;
+    input.setAttribute('aria-labelledby', 'title');
+    input.addEventListener('input', function () { set(q.key, input.value.trim() ? input.value : null, 600); updateNext(q); });
+    if (q.type !== 'long') input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(1); } });
+    card.appendChild(input);
+    if (q.type === 'long') card.appendChild(el('p', 'mic', T.mic));
+    box.appendChild(card); main.replaceChildren(box);
+    setTimeout(function () { try { input.focus({ preventScroll: true }); } catch (x) { input.focus(); } }, 60);
     updateNext(q);
   }
-  function updateNext(q) {
-    var has = filled(answers[q.key]);
-    footer(true, has ? null : T.skip, has ? T.next : null);
-    if (!has) { skipBtn.hidden = false; nextBtn.hidden = true; }
-  }
+  // « Suivant → » fills once answered; until then it waits, and « Passer » is there.
+  function updateNext(q) { var has = answered(q); footer({ back: true, next: T.next, disabled: !has, skip: has ? null : T.skip }); }
 
-  function drawWelcome() {
-    count.textContent = ''; bar.style.width = '0%';
-    var n = essentials().length;
-    var box = el('div', 'screen-center');
-    box.appendChild(el('p', 'lead', data.name));
-    box.appendChild(el('h1', null, data.welcome || T.intro));
-    box.appendChild(el('p', 'hint', n + ' question' + (n > 1 ? 's' : '') + ' · ' + T.minutes(Math.max(2, Math.round(n * 0.6)))));
-    main.replaceChildren(box);
-    var started = visible().some(function (q) { return filled(answers[q.key]); });
-    footer(false, null, started ? T.resume : T.start);
-  }
   function drawOptionalIntro() {
     var n = optionals().length;
-    count.textContent = ''; bar.style.width = '100%';
-    var box = el('div', 'screen-center');
-    box.appendChild(el('h1', null, T.optIntroTitle));
-    box.appendChild(el('p', 'lead', T.optIntro(n)));
-    main.replaceChildren(box);
-    footer(true, T.finish, T.cont);
+    head(T.optional.toUpperCase(), T.optTitle, 1, 1);
+    var card = el('div', 'fcard'); card.appendChild(el('p', 'content', T.optLine(n)));
+    main.replaceChildren(card);
+    footer({ back: true, next: T.cont, skip: T.finish });
   }
   function drawDone() {
-    count.textContent = ''; bar.style.width = '100%';
-    var box = el('div', 'screen-center');
-    box.appendChild(el('h1', null, T.doneTitle));
-    box.appendChild(el('p', 'lead', T.done));
-    var missing = essentials().filter(function (q) { return !filled(answers[q.key]); });
+    var ess = essentials(), all = visible();
+    var done = ess.filter(answered);
+    var approvals = all.filter(function (q) { return q.type === 'approve'; });
+    var allApprove = approvals.length && approvals.length === all.length;
+    var approvedAll = allApprove && approvals.every(function (q) { return answers[q.key] === 'approved'; });
+    // As the review sheet: the kind above, the client's name, the bar full, then the done card.
+    head(allApprove ? 'Validation' : 'Questionnaire', data.name, done.length, ess.length || 1);
+    var card = el('div', 'done');
+    card.appendChild(el('p', 'fcard__eyebrow', 'Terminé'));
+    var changed = approvals.filter(function (q) { return answers[q.key] === 'changed'; }).length;
+    var approvedN = approvals.filter(function (q) { return answers[q.key] === 'approved'; }).length;
+    var heading = approvedAll ? T.allApproved(approvals.length)
+      : allApprove && done.length === ess.length ? T.mixed(approvedN, changed)
+      : done.length === ess.length ? T.allSaved(ess.length) : T.someSaved(done.length, ess.length);
+    card.appendChild(el('h2', null, heading));
+    card.appendChild(el('p', 'done__pill', approvedAll ? T.approvedLine : T.savedLine));
+    var missing = ess.filter(function (q) { return !answered(q); });
     if (missing.length) {
-      box.appendChild(el('p', 'hint', T.missing(missing.length)));
+      card.appendChild(el('p', 'mic', T.missing));
       var ul = el('ul', 'list');
-      missing.forEach(function (q) {
-        var li = el('li'); var b = el('button', null, q.label); b.type = 'button';
-        b.addEventListener('click', function () { show({ kind: 'q', key: q.key }); });
-        li.appendChild(b); ul.appendChild(li);
-      });
-      box.appendChild(ul);
+      missing.forEach(function (q) { var li = el('li'); var b = el('button', null, q.label); b.type = 'button'; b.addEventListener('click', function () { show({ kind: 'q', key: q.key }); }); li.appendChild(b); ul.appendChild(li); });
+      card.appendChild(ul);
     }
-    main.replaceChildren(box);
-    footer(true, null, T.review);
+    main.replaceChildren(card);
+    footer({ back: true, next: T.review });
   }
 
-  // The order of screens: welcome, the essentials, (the optional intro and the optional ones), done.
   function sequence() {
     var list = [{ kind: 'welcome' }];
     essentials().forEach(function (q) { list.push({ kind: 'q', key: q.key }); });
@@ -306,17 +352,9 @@ const SCRIPT = String.raw`
     list.push({ kind: 'done' });
     return list;
   }
-  function position() {
-    var list = sequence();
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].kind === screen.kind && (screen.kind !== 'q' || list[i].key === screen.key)) return i;
-    }
-    return 0;
-  }
+  function position() { var list = sequence(); for (var i = 0; i < list.length; i++) if (list[i].kind === screen.kind && (screen.kind !== 'q' || list[i].key === screen.key)) return i; return 0; }
   function show(target) {
-    flush();
-    screen = target;
-    window.scrollTo(0, 0);
+    flush(); screen = target; window.scrollTo(0, 0); $('body').scrollTop = 0;
     if (target.kind === 'welcome') return drawWelcome();
     if (target.kind === 'optional') return drawOptionalIntro();
     if (target.kind === 'done') return drawDone();
@@ -325,36 +363,18 @@ const SCRIPT = String.raw`
     var group = q.optional ? optionals() : essentials();
     drawQuestion(q, group.indexOf(q) + 1, group.length);
   }
-  function go(step) {
-    var list = sequence();
-    var i = position();
-    show(list[Math.max(0, Math.min(list.length - 1, i + step))]);
-  }
+  function go(step) { var list = sequence(); show(list[Math.max(0, Math.min(list.length - 1, position() + step))]); }
 
   nextBtn.addEventListener('click', function () {
-    if (screen.kind === 'welcome') {
-      // Resume where he stopped: the first essential without an answer.
-      var first = essentials().filter(function (q) { return !filled(answers[q.key]); })[0];
-      return first ? show({ kind: 'q', key: first.key }) : go(1);
-    }
+    if (screen.kind === 'welcome') { var first = essentials().filter(function (q) { return !answered(q); })[0]; return first ? show({ kind: 'q', key: first.key }) : go(1); }
     if (screen.kind === 'done') return show({ kind: 'q', key: (essentials()[0] || visible()[0]).key });
     go(1);
   });
-  skipBtn.addEventListener('click', function () {
-    if (screen.kind === 'optional') return show({ kind: 'done' });
-    go(1);
-  });
+  skipBtn.addEventListener('click', function () { if (screen.kind === 'optional') return show({ kind: 'done' }); go(1); });
   backBtn.addEventListener('click', function () { go(-1); });
-
-  // The keyboard never covers Suivant: the bar sits on top of it.
   if (window.visualViewport) {
-    var lift = function () {
-      var vv = window.visualViewport;
-      var hidden = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      foot.style.bottom = hidden + 'px';
-    };
-    window.visualViewport.addEventListener('resize', lift);
-    window.visualViewport.addEventListener('scroll', lift);
+    var lift = function () { var vv = window.visualViewport; foot.style.bottom = Math.max(0, window.innerHeight - vv.height - vv.offsetTop) + 'px'; };
+    window.visualViewport.addEventListener('resize', lift); window.visualViewport.addEventListener('scroll', lift);
   }
   window.addEventListener('pagehide', flush);
   show({ kind: 'welcome' });
@@ -362,29 +382,34 @@ const SCRIPT = String.raw`
 `;
 
 export function flowPage(model, nonce) {
+  const accent = model.accent ? `:root { --accent: ${model.accent}; }` : '';
   return `<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#122238">
 <title>${esc(model.brand)} · Questionnaire</title>
-<style nonce="${nonce}">${CSS}</style>
+<style nonce="${nonce}">${CSS}${accent}</style>
 </head>
 <body>
-<header class="top">
-  <div class="top__row"><span class="brand">${esc(model.brand)}</span><span class="saved" id="saved" role="status"></span><span class="count" id="count"></span></div>
-  <div class="bar"><i id="bar"></i></div>
-</header>
-<main id="main"><noscript><p>Ce questionnaire a besoin de JavaScript.</p></noscript></main>
-<footer class="foot" id="foot">
-  <div class="foot__row">
-    <button type="button" class="btn" id="back">Retour</button>
-    <button type="button" class="btn" id="skip" hidden>Passer</button>
-    <button type="button" class="btn primary" id="next">Commencer</button>
-  </div>
-</footer>
+<div class="page">
+  <header class="brandbar"><span class="brand">${esc(model.brand)}</span><span class="saved" id="saved" role="status"></span></header>
+  <section class="sheet" aria-labelledby="title">
+    <div class="sheet__head">
+      <p class="brandline"><span class="brand">${esc(model.brand)}</span><span class="saved" id="saved2" role="status"></span></p>
+      <p class="eyebrow" id="eyebrow"></p>
+      <h1 class="title" id="title"></h1>
+      <div class="prog" id="prog" hidden><div class="prog__bar"><i id="bar"></i></div><span class="prog__n" id="count"></span></div>
+    </div>
+    <div class="sheet__body" id="body"><div id="main"><noscript><p>Ce questionnaire a besoin de JavaScript.</p></noscript></div></div>
+    <footer class="sheet__foot" id="foot">
+      <div class="row" id="row"><button type="button" class="btn" id="back">Retour</button><button type="button" class="btn primary" id="next">Commencer →</button></div>
+      <button type="button" class="quiet" id="skip" hidden>Passer</button>
+    </footer>
+  </section>
+</div>
 <script type="application/json" id="flow-data">${scriptJson({ name: model.name, tu: model.tu, welcome: model.welcome, questions: model.questions, answers: model.answers })}</script>
 <script nonce="${nonce}">${SCRIPT}</script>
 </body>

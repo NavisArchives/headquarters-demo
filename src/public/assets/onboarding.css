@@ -234,3 +234,4 @@ html.safe-view #main { max-width: none; padding: 0; margin: 0; }
   .ob-pop__x { top: 8px; right: 8px; z-index: 1; }
 }
 .ob-optional { color: var(--ob-muted); font-size: 14px; }
+.ob-approve { margin: 0 0 12px; padding: 14px 16px; border-left: 3px solid var(--ob-ink); background: var(--ob-band); white-space: pre-wrap; font-size: 16px; line-height: 1.55; }

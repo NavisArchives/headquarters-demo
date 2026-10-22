@@ -522,3 +522,39 @@ describe('the phone questionnaire: question types, the client answering on his o
     expect(html).not.toContain('<img src=x>');
   });
 });
+
+describe('approval mode and the client accent (24 Oct)', () => {
+  const APPROVAL = {
+    sections: ['c-textes'], customSections: [{ id: 'c-textes', title: 'Textes' }], off: [], media: [],
+    clientAnswers: true, accent: '#A7DBBB',
+    custom: [{ key: 'custom.t1', section: 'c-textes', type: 'approve', label: 'Le titre', content: 'Restaurer, transformer, transmettre.' }],
+  };
+
+  it('needs the content to approve, and a real colour', async () => {
+    const { cleanConfig } = await import('../src/public/assets/onboarding-form.js');
+    expect(cleanConfig(APPROVAL)).toMatchObject({ accent: '#A7DBBB', custom: [{ type: 'approve', content: 'Restaurer, transformer, transmettre.' }] });
+    expect(() => cleanConfig({ ...APPROVAL, custom: [{ ...APPROVAL.custom[0], content: '' }] })).toThrow(/content/);
+    expect(() => cleanConfig({ ...APPROVAL, accent: 'red; background:url(x)' })).toThrow(/accent/);
+  });
+
+  it('lets the client approve or ask for a change with a note, and shows Andy which', async () => {
+    await withDatabase(async (database) => {
+      const made = await pdb.createProspect(database, MARCHAL);
+      await pdb.updateProspect(database, made.id, { form_config: APPROVAL });
+      const { token } = await pdb.ensureLiveLink(database, made.id);
+      const ok = (key, value) => post(database, `/live/${token}/answer`, { key, value });
+      expect((await ok('custom.t1', 'maybe')).status).toBe(400);
+      expect((await ok('custom.t1', 'changed')).status).toBe(200);
+      expect((await ok('custom.t1.note', 'Plutôt « rénover »')).status).toBe(200);
+      expect((await ok('custom.zz.note', 'x')).status).toBe(400); // a note only belongs to an approval
+      const p = await pdb.getProspect(database, made.id);
+      const { summarise, resolveSections } = await import('../src/public/assets/onboarding-form.js');
+      const lines = summarise(p.onboarding, [], 'fr', resolveSections(p.config)).flatMap((g) => g.lines);
+      expect(lines[0].value).toBe('À modifier : Plutôt « rénover »');
+      expect(p.onboarding_meta['custom.t1.note'].by).toBe('client');
+      const page = await (await live(database, `/live/${token}`)).text();
+      expect(page).toContain(':root { --accent: #A7DBBB; }');
+      expect(page).toContain('Restaurer, transformer, transmettre.');
+    });
+  });
+});
