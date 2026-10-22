@@ -48,6 +48,8 @@ export function flowModel(form, env = {}) {
   return {
     brand: (form.brand === 'archive' ? who.brandUgc : who.brandWeb).toUpperCase(),
     name: form.name,
+    // « Bonjour Louis »: the name he goes by (setup firstName), else the first word of his name.
+    firstName: config.firstName || String(form.name ?? '').trim().split(/\s+/)[0] || '',
     tu: Boolean(config.tu),
     welcome: config.welcome ?? '',
     accent: ACCENT.test(config.accent ?? '') ? config.accent : null,
@@ -91,6 +93,8 @@ button { font: inherit; color: inherit; }
   background: var(--card); border: 1px solid var(--line); border-radius: 28px; box-shadow: 0 30px 80px -30px rgba(0, 0, 0, .9); overflow: hidden; }
 .sheet { max-height: calc(100dvh - 90px); }
 .sheet__head { padding: 24px 24px 0; }
+.sheet__top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.sheet__top .saved { flex: none; }
 .eyebrow { margin: 0 0 8px; font: 500 12.5px var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--ink-2); }
 .title { margin: 0; font-size: clamp(24px, 6vw, 30px); font-weight: 500; letter-spacing: -.025em; line-height: 1.18; overflow-wrap: anywhere; }
 .prog { display: flex; align-items: center; gap: 14px; margin: 18px 0 0; }
@@ -105,13 +109,18 @@ button { font: inherit; color: inherit; }
 .opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 12px 16px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 14px; cursor: pointer; font-size: 17px; }
 .opt__box { flex: none; width: 22px; height: 22px; border: 1.5px solid var(--muted); border-radius: 50%; display: grid; place-items: center; }
 .multi .opt__box { border-radius: 6px; }
+/* Several choices: a check mark in the square; one choice: a dot in the circle. */
 .opt[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .opt[aria-pressed="true"] .opt__box { border-color: var(--accent); background: var(--accent); }
-.opt[aria-pressed="true"] .opt__box::after { content: ''; width: 8px; height: 8px; border-radius: inherit; background: var(--on-accent); }
+.opt[aria-pressed="true"] .opt__box::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--on-accent); }
+.multi .opt[aria-pressed="true"] .opt__box::after { width: 6px; height: 11px; border-radius: 0; background: none; border: solid var(--on-accent); border-width: 0 2.5px 2.5px 0; transform: translate(0, -1px) rotate(45deg); }
 .opt:disabled { opacity: .4; cursor: default; }
 .opt small { display: block; color: var(--muted); font-size: 14px; }
 .max { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
 .in { width: 100%; font: inherit; font-size: 17px; color: var(--ink); padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+/* A text answer is the field card itself: one surface, as the editor's field. */
+.in.surface { padding: 18px; border-radius: 18px; background: var(--soft); border-color: var(--soft); }
+.fieldwrap { display: grid; gap: 10px; }
 .in::placeholder { color: var(--muted); }
 .in:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .in[hidden] { display: none; }
@@ -126,6 +135,8 @@ textarea.in { min-height: 150px; resize: none; line-height: 1.5; }
 .btn.primary:disabled { background: transparent; border-color: var(--line); color: var(--muted); cursor: default; }
 .btn[hidden], .quiet[hidden] { display: none; }
 .row.solo { grid-template-columns: minmax(0, 1fr); }
+.quiets { display: flex; justify-content: center; gap: 18px; }
+.quiets:not(:has(button:not([hidden]))) { display: none; }
 .quiet { justify-self: center; min-height: 44px; padding: 0 12px; background: none; border: 0; color: var(--muted); font-size: 15px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .done { display: grid; gap: 14px; padding: 22px; border-radius: 18px; background: var(--soft); }
 .done h2 { margin: 0; font-size: clamp(26px, 7vw, 34px); font-weight: 400; letter-spacing: -.025em; line-height: 1.12; }
@@ -133,17 +144,23 @@ textarea.in { min-height: 150px; resize: none; line-height: 1.5; }
 .list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .list button { width: 100%; text-align: left; min-height: 48px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); cursor: pointer; }
 .gone { padding: 24px; text-align: center; color: var(--muted); }
-/* The phone: the sheet is the whole screen, nothing empty above it; the bar rides above the keyboard. */
-@media (max-width: 620px) {
-  .page { padding: 0; grid-template-rows: minmax(0, 1fr); }
+/* The phone: a bottom sheet, as the editor's. The studio's name sits on the dim,
+   blurred backdrop above; the sheet's content sits right above its buttons, the
+   sheet grows upwards for long content and scrolls inside, and rides on the keyboard. */
+.backdrop { display: none; }
+@media (max-width: 767px) {
+  .page { padding: 0; display: block; }
   .brandbar { display: none; }
-  .sheet { width: 100%; min-height: 100dvh; max-height: none; border-radius: 0; border: 0; align-self: stretch; }
-  .sheet__head { padding: max(18px, env(safe-area-inset-top)) 20px 0; }
-  .sheet__body { padding: 18px 20px calc(160px + env(safe-area-inset-bottom)); }
-  .sheet__foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; padding: 12px 20px max(14px, env(safe-area-inset-bottom)); }
-  .brandline { display: flex; justify-content: space-between; margin: 0 0 14px; }
+  .backdrop { display: grid; position: fixed; inset: 0; z-index: 0; align-content: start; justify-items: center; padding: max(26px, env(safe-area-inset-top)) 20px 0;
+    background: radial-gradient(90% 60% at 50% 18%, #1A3355 0%, #0B1626 70%); }
+  .backdrop__brand { font: 600 15px var(--mono); letter-spacing: .3em; color: rgba(233, 239, 247, .5); filter: blur(.4px); text-shadow: 0 0 18px rgba(143, 197, 242, .35); }
+  .backdrop__dim { position: fixed; inset: 0; background: rgba(4, 10, 20, .35); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; width: 100%; max-height: calc(100dvh - 72px); min-height: 0;
+    border-radius: 26px 26px 0 0; border: 1px solid var(--line); border-bottom: 0; box-shadow: 0 -24px 60px -20px rgba(0, 0, 0, .7); }
+  .sheet__head { padding: 22px 20px 0; }
+  .sheet__body { padding: 16px 20px 18px; }
+  .sheet__foot { padding: 12px 20px max(14px, env(safe-area-inset-bottom)); }
 }
-@media (min-width: 621px) { .brandline { display: none; } }
 @media (prefers-reduced-motion: reduce) { .prog__bar i, .saved { transition: none; } }
 `;
 
@@ -179,7 +196,8 @@ const SCRIPT = String.raw`
   var $ = function (id) { return document.getElementById(id); };
   var main = $('main'), eyebrow = $('eyebrow'), title = $('title'), prog = $('prog'), bar = $('bar'), count = $('count');
   var savedNotes = [$('saved'), $('saved2')];
-  var foot = $('foot'), backBtn = $('back'), nextBtn = $('next'), skipBtn = $('skip'), row = $('row');
+  var foot = $('foot'), backBtn = $('back'), nextBtn = $('next'), skipBtn = $('skip'), row = $('row'), altBtn = $('alt'), back2 = $('back2');
+  var onNext = null, onAlt = null;
   var screen = { kind: 'welcome' };
   var timers = {}, savedTimer = null, stopped = false;
 
@@ -217,21 +235,24 @@ const SCRIPT = String.raw`
     if (total) { count.textContent = n + '/' + total; bar.style.width = Math.round((n / total) * 100) + '%'; }
   }
   // The footer: Retour (outlined) and the main button; « Passer » as a quiet link under them.
+  // opts.alt: an outlined second choice (Modifier) in place of Retour, which then moves to the quiet links.
   function footer(opts) {
-    backBtn.hidden = !opts.back;
-    row.className = 'row' + (opts.back ? '' : ' solo');
+    var alt = Boolean(opts.alt);
+    backBtn.hidden = !opts.back || alt; altBtn.hidden = !alt; if (alt) altBtn.textContent = opts.alt;
+    back2.hidden = !(opts.back && alt);
+    row.className = 'row' + (opts.back || alt ? '' : ' solo');
     nextBtn.textContent = opts.next; nextBtn.disabled = Boolean(opts.disabled);
     skipBtn.hidden = !opts.skip; if (opts.skip) skipBtn.textContent = opts.skip;
+    onNext = opts.onNext || null; onAlt = opts.onAlt || null;
   }
 
   function drawWelcome() {
     var n = essentials().length;
-    head(T.welcome, data.welcome || T.intro, 0, 0);
+    head(T.welcome, 'Bonjour ' + (data.firstName || data.name), 0, 0);
     var card = el('div', 'fcard');
-    card.appendChild(el('p', 'fcard__eyebrow', data.name));
-    // Andy's own welcome replaces the standard line; never say it twice.
-    if (!data.welcome) card.appendChild(el('p', 'content', T.introLine));
-    card.appendChild(el('p', data.welcome ? 'content' : 'mic', T.questions(n) + ' · ' + T.minutes(Math.max(2, Math.round(n * 0.6)))));
+    // Andy's welcome (or the standard lines) in body size under the greeting.
+    card.appendChild(el('p', 'content', data.welcome || (T.intro + ' ' + T.introLine)));
+    card.appendChild(el('p', 'mic', T.questions(n) + ' · ' + T.minutes(Math.max(2, Math.round(n * 0.6)))));
     main.replaceChildren(card);
     var started = visible().some(answered);
     footer({ back: false, next: started ? T.resume : T.start });
@@ -243,25 +264,20 @@ const SCRIPT = String.raw`
     if (q.hint) box.appendChild(el('p', 'hint', q.hint));
     var card = el('div', 'fcard');
     if (q.type === 'approve') {
+      // The prepared content; the decision lives in the footer: Approuver (filled), Modifier (outlined).
       card.appendChild(el('p', 'content', q.content));
-      var pair = el('div', 'pair');
-      var yes = el('button', 'btn'); yes.type = 'button'; yes.textContent = T.approve;
-      var no = el('button', 'btn'); no.type = 'button'; no.textContent = T.modify;
-      pair.appendChild(yes); pair.appendChild(no);
-      var change = el('textarea', 'in'); change.placeholder = T.change; change.maxLength = 4000;
+      var change = el('textarea', 'in surface'); change.placeholder = T.change; change.maxLength = 4000;
       change.value = answers[q.key + '.note'] || '';
       change.setAttribute('aria-label', T.change);
+      change.addEventListener('input', function () { set(q.key + '.note', change.value.trim() ? change.value : null, 600); });
+      box.appendChild(card); box.appendChild(change);
+      var approve = function () { set(q.key, 'approved'); paint(); setTimeout(function () { if (screen.key === q.key) go(1); }, 320); };
       var paint = function () {
         var v = answers[q.key];
-        yes.className = 'btn' + (v === 'approved' ? ' primary' : ''); yes.setAttribute('aria-pressed', String(v === 'approved'));
-        no.className = 'btn' + (v === 'changed' ? ' primary' : ''); no.setAttribute('aria-pressed', String(v === 'changed'));
         change.hidden = v !== 'changed';
-        updateNext(q);
+        if (v === 'changed') footer({ back: true, alt: T.approve, onAlt: approve, next: T.next, skip: null });
+        else footer({ back: true, alt: T.modify, onAlt: function () { set(q.key, 'changed'); paint(); change.focus(); }, next: T.approve, onNext: approve, skip: v ? null : T.skip });
       };
-      yes.addEventListener('click', function () { set(q.key, 'approved'); paint(); setTimeout(function () { if (screen.key === q.key) go(1); }, 320); });
-      no.addEventListener('click', function () { set(q.key, 'changed'); paint(); change.focus(); });
-      change.addEventListener('input', function () { set(q.key + '.note', change.value.trim() ? change.value : null, 600); });
-      box.appendChild(card); card.appendChild(pair); card.appendChild(change);
       main.replaceChildren(box); paint(); return;
     }
     if (q.type === 'choice' || q.type === 'chips') {
@@ -308,16 +324,16 @@ const SCRIPT = String.raw`
       }
       box.appendChild(card); main.replaceChildren(box); refresh(); return;
     }
-    var input = el(q.type === 'long' ? 'textarea' : 'input', 'in');
+    var input = el(q.type === 'long' ? 'textarea' : 'input', 'in surface');
     if (q.type !== 'long') { input.type = 'text'; input.enterKeyHint = 'next'; }
     input.value = answers[q.key] || ''; input.placeholder = T.placeholder;
     input.maxLength = q.type === 'long' ? 4000 : 300;
     input.setAttribute('aria-labelledby', 'title');
     input.addEventListener('input', function () { set(q.key, input.value.trim() ? input.value : null, 600); updateNext(q); });
     if (q.type !== 'long') input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(1); } });
-    card.appendChild(input);
-    if (q.type === 'long') card.appendChild(el('p', 'mic', T.mic));
-    box.appendChild(card); main.replaceChildren(box);
+    var wrapIn = el('div', 'fieldwrap'); wrapIn.appendChild(input);
+    if (q.type === 'long') wrapIn.appendChild(el('p', 'mic', T.mic));
+    box.appendChild(wrapIn); main.replaceChildren(box);
     setTimeout(function () { try { input.focus({ preventScroll: true }); } catch (x) { input.focus(); } }, 60);
     updateNext(q);
   }
@@ -381,14 +397,18 @@ const SCRIPT = String.raw`
   function go(step) { var list = sequence(); show(list[Math.max(0, Math.min(list.length - 1, position() + step))]); }
 
   nextBtn.addEventListener('click', function () {
+    if (onNext) return onNext();
     if (screen.kind === 'welcome') { var first = essentials().filter(function (q) { return !answered(q); })[0]; return first ? show({ kind: 'q', key: first.key }) : go(1); }
     if (screen.kind === 'done') return show({ kind: 'q', key: (essentials()[0] || visible()[0]).key });
     go(1);
   });
   skipBtn.addEventListener('click', function () { if (screen.kind === 'optional') return show({ kind: 'done' }); go(1); });
   backBtn.addEventListener('click', function () { go(-1); });
+  back2.addEventListener('click', function () { go(-1); });
+  altBtn.addEventListener('click', function () { if (onAlt) onAlt(); });
   if (window.visualViewport) {
-    var lift = function () { var vv = window.visualViewport; foot.style.bottom = Math.max(0, window.innerHeight - vv.height - vv.offsetTop) + 'px'; };
+    var sheet = document.querySelector('.sheet');
+    var lift = function () { var vv = window.visualViewport; sheet.style.bottom = Math.max(0, window.innerHeight - vv.height - vv.offsetTop) + 'px'; };
     window.visualViewport.addEventListener('resize', lift); window.visualViewport.addEventListener('scroll', lift);
   }
   window.addEventListener('pagehide', flush);
@@ -411,21 +431,21 @@ export function flowPage(model, nonce) {
 <body>
 <div class="page">
   <header class="brandbar"><span class="brand">${esc(model.brand)}</span><span class="saved" id="saved" role="status"></span></header>
+  <div class="backdrop" aria-hidden="true"><span class="backdrop__brand">${esc(model.brand)}</span><span class="backdrop__dim"></span></div>
   <section class="sheet" aria-labelledby="title">
     <div class="sheet__head">
-      <p class="brandline"><span class="brand">${esc(model.brand)}</span><span class="saved" id="saved2" role="status"></span></p>
-      <p class="eyebrow" id="eyebrow"></p>
+      <div class="sheet__top"><p class="eyebrow" id="eyebrow"></p><span class="saved" id="saved2" role="status"></span></div>
       <h1 class="title" id="title"></h1>
       <div class="prog" id="prog" hidden><div class="prog__bar"><i id="bar"></i></div><span class="prog__n" id="count"></span></div>
     </div>
     <div class="sheet__body" id="body"><div id="main"><noscript><p>Ce questionnaire a besoin de JavaScript.</p></noscript></div></div>
     <footer class="sheet__foot" id="foot">
-      <div class="row" id="row"><button type="button" class="btn" id="back">Retour</button><button type="button" class="btn primary" id="next">Commencer →</button></div>
-      <button type="button" class="quiet" id="skip" hidden>Passer</button>
+      <div class="row" id="row"><button type="button" class="btn" id="back">Retour</button><button type="button" class="btn" id="alt" hidden>Modifier</button><button type="button" class="btn primary" id="next">Commencer →</button></div>
+      <div class="quiets"><button type="button" class="quiet" id="back2" hidden>Retour</button><button type="button" class="quiet" id="skip" hidden>Passer</button></div>
     </footer>
   </section>
 </div>
-<script type="application/json" id="flow-data">${scriptJson({ name: model.name, tu: model.tu, welcome: model.welcome, thanks: model.thanks, optionalIntro: model.optionalIntro, questions: model.questions, answers: model.answers })}</script>
+<script type="application/json" id="flow-data">${scriptJson({ name: model.name, firstName: model.firstName, tu: model.tu, welcome: model.welcome, thanks: model.thanks, optionalIntro: model.optionalIntro, questions: model.questions, answers: model.answers })}</script>
 <script nonce="${nonce}">${SCRIPT}</script>
 </body>
 </html>`;

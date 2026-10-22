@@ -49,6 +49,8 @@ export function setupFrom(file) {
     off: [], media: [], custom,
     clientAnswers: true,
     tu: file.address === 'tu',
+    // « Victor-Louis Lemaire (Louis) »: the name in brackets is the one he goes by.
+    ...(/\(([^)]{1,40})\)/.exec(file.client ?? '')?.[1] ? { firstName: /\(([^)]{1,40})\)/.exec(file.client)[1].trim() } : {}),
     ...(file.welcome ? { welcome: file.welcome } : {}),
     ...(file.thanks ? { thanks: file.thanks } : {}),
     ...(file.optional_intro ? { optionalIntro: file.optional_intro } : {}),

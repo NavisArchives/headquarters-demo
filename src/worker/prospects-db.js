@@ -446,10 +446,12 @@ export async function clientWrite(db, token, key, value, now = Date.now()) {
 
 export const LIVE_MISSES_PER_MINUTE = 20;
 
-/** Whether this address has tried too many wrong links this minute. */
+/** Whether this address has tried too many wrong links in the last minute or two. */
 export async function liveBlocked(db, address, now = Date.now()) {
+  // This minute and the one before together: a burst across a minute's turn still counts as one.
   const minute = new Date(now).toISOString().slice(0, 16);
-  const row = await db.prepare('SELECT count FROM live_misses WHERE address = ? AND minute = ?').bind(address, minute).first();
+  const before = new Date(now - 60000).toISOString().slice(0, 16);
+  const row = await db.prepare('SELECT SUM(count) AS count FROM live_misses WHERE address = ? AND minute IN (?, ?)').bind(address, minute, before).first();
   return (row?.count ?? 0) >= LIVE_MISSES_PER_MINUTE;
 }
 

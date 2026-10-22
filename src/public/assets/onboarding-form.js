@@ -504,6 +504,7 @@ export function cleanConfig(raw) {
   const welcome = cleanString(raw.welcome, 400, 'the welcome text');
   const thanks = cleanString(raw.thanks, 400, 'the thank-you text');
   const optionalIntro = cleanString(raw.optionalIntro, 200, 'the optional intro');
+  const firstName = cleanString(raw.firstName, 40, 'the first name');
   if (raw.accent !== undefined && raw.accent !== null && raw.accent !== '' && !ACCENT.test(raw.accent)) throw new Error('accent must be a colour like #8FC5F2');
   return {
     sections, off, custom: cleanCustom, media: cleanMedia,
@@ -515,6 +516,8 @@ export function cleanConfig(raw) {
     ...(welcome ? { welcome } : {}),
     ...(thanks ? { thanks } : {}),
     ...(optionalIntro ? { optionalIntro } : {}),
+    // « Bonjour Louis »: the name he goes by, when it is not the first word of his name.
+    ...(firstName ? { firstName } : {}),
     // The client's own colour on his questionnaire; everything else is the shared template.
     ...(raw.accent ? { accent: raw.accent } : {}),
   };
