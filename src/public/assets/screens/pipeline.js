@@ -403,7 +403,26 @@ async function questionnaireSetup(p, save) {
     queueMicrotask(() => name.focus());
   });
   top.append(pick, saveAs);
+  // How the client gets it (22 Oct): on his own phone, one question per screen; « tu » or « vous ».
+  const mode = el('div', 'pl-setup__mode');
+  for (const [field, label, title] of [
+    ['clientAnswers', 'The client answers on his phone', 'His onboarding link shows one question per screen, and he answers the choices too.'],
+    ['tu', 'Say « tu »', 'The screens around the questions speak to him with « tu ».'],
+  ]) {
+    const row = el('label', 'pl-check is-small');
+    row.title = title;
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = Boolean(config[field]);
+    box.addEventListener('change', () => {
+      if (box.checked) config[field] = true; else delete config[field];
+      save(config, `${label}: ${box.checked ? 'on' : 'off'}`);
+    });
+    row.append(box, el('span', null, label));
+    mode.appendChild(row);
+  }
   box.appendChild(top);
+  box.appendChild(mode);
 
   // Tailor it: every section the library has, the ones in use first.
   const more = el('details', 'pl-setup__more');
@@ -425,9 +444,13 @@ async function questionnaireSetup(p, save) {
 /** One block per section of the library: on/off, its questions, Andy's own, the videos. */
 function tailorBlocks(config, save) {
   const blocks = [];
-  const order = [...config.sections, ...Object.keys(LIBRARY).filter((id) => !config.sections.includes(id))];
+  // Andy's own sections (c-…) sit beside the library's.
+  const ownSections = Object.fromEntries((config.customSections ?? []).map((x) => [x.id, { id: x.id, fr: x.title, fields: [] }]));
+  const all = { ...LIBRARY, ...ownSections };
+  const order = [...config.sections, ...Object.keys(all).filter((id) => !config.sections.includes(id))];
   for (const sectionId of order) {
-    const section = LIBRARY[sectionId];
+    const section = all[sectionId];
+    if (!section) continue;
     const on = config.sections.includes(sectionId);
     const block = el('div', `pl-setup__sec${on ? '' : ' is-off'}`);
     const head = el('label', 'pl-check');
@@ -459,7 +482,8 @@ function tailorBlocks(config, save) {
       }
       for (const own of config.custom.filter((q) => q.section === sectionId)) {
         const row = el('div', 'pl-check is-small is-own');
-        row.appendChild(el('span', null, own.label));
+        const kind = { text: 'short text', long: 'long text', choice: 'one choice', chips: `several choices${own.max ? `, max ${own.max}` : ''}` }[own.type ?? 'long'];
+        row.appendChild(el('span', null, `${own.label} · ${kind}${own.optional ? ' · optional' : ''}`));
         const drop = el('button', 'pl-text', 'Remove');
         drop.type = 'button';
         drop.addEventListener('click', () => { config.custom = config.custom.filter((q) => q.key !== own.key); save(config, 'Question removed'); });
@@ -469,16 +493,23 @@ function tailorBlocks(config, save) {
       const add = el('form', 'pl-setup__add');
       const input = el('input', 'text-input');
       input.placeholder = 'Add your own question (free text)';
-      input.maxLength = 200;
+      input.maxLength = 300;
       input.setAttribute('aria-label', `Own question in ${t(section, 'fr')}`);
+      const kind = el('select', 'text-input');
+      kind.setAttribute('aria-label', 'Answer type');
+      for (const [id, label] of [['long', 'Long text'], ['text', 'Short text']]) { const o = el('option', null, label); o.value = id; kind.appendChild(o); }
+      const optional = el('label', 'pl-check is-small');
+      const optBox = el('input');
+      optBox.type = 'checkbox';
+      optional.append(optBox, el('span', null, 'Optional'));
       const go = el('button', 'btn small', 'Add');
       go.type = 'submit';
-      add.append(input, go);
+      add.append(input, kind, optional, go);
       add.addEventListener('submit', (event) => {
         event.preventDefault();
         if (!input.value.trim()) return;
         const key = `custom.${Date.now().toString(36).slice(-8)}`;
-        config.custom = [...config.custom, { key, section: sectionId, label: input.value.trim() }];
+        config.custom = [...config.custom, { key, section: sectionId, label: input.value.trim(), type: kind.value, ...(optBox.checked ? { optional: true } : {}) }];
         save(config, 'Question added');
       });
       list.appendChild(add);
@@ -821,14 +852,26 @@ export async function renderProspect(ctx = {}, id) {
     const groups = summarise(p.onboarding, p.entities, 'en', sections);
     if (groups.length) {
       const sum = el('div', 'pl-sum');
+      // Each answer with when it came in: « reçu le » when the client answered it himself.
+      const meta = p.onboarding_meta ?? {};
+      const when = (at) => new Date(at).toLocaleString('fr-BE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
       for (const group of groups) {
         sum.appendChild(el('h3', null, group.title));
         const dl = el('dl');
-        for (const line of group.lines) { dl.appendChild(el('dt', null, line.label)); dl.appendChild(el('dd', null, line.value)); }
+        for (const line of group.lines) {
+          dl.appendChild(el('dt', null, line.label));
+          const dd = el('dd', null, line.value);
+          const m = line.key ? meta[line.key] : null;
+          if (m?.at) dd.appendChild(el('small', `pl-sum__at${m.by === 'client' ? ' is-client' : ''}`, m.by === 'client' ? `reçu le ${when(m.at)}` : `noté le ${when(m.at)}`));
+          dl.appendChild(dd);
+        }
         sum.appendChild(dl);
       }
       ob.appendChild(sum);
     }
+    const asked = sections.filter((x) => !x.info).flatMap((x) => x.fields).filter((f) => f.key && !['entities', 'entity', 'social', 'media'].includes(f.type));
+    const open = asked.filter((f) => p.onboarding?.[f.key] === undefined).length;
+    if (open) ob.appendChild(el('p', 'pl-sub', `${open} question${open > 1 ? 's' : ''} without an answer yet`));
 
     /* the lead it came from, and its missions */
     if (p.lead_uid) {

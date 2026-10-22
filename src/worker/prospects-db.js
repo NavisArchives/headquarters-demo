@@ -4,7 +4,7 @@
 
 import { ValidationError, nowIso, cleanDay } from './db.js';
 import {
-  cleanConfig, configFor, resolveSections, fieldShown, clientWritable, BUILTIN_TEMPLATES,
+  cleanConfig, configFor, resolveSections, fieldShown, clientWritable, clientValueProblem, BUILTIN_TEMPLATES,
 } from '../public/assets/onboarding-form.js';
 
 /** The pipeline, in order. Won and lost are where a deal ends. */
@@ -123,7 +123,7 @@ function parseJson(text, fallback) {
 
 function shape(row) {
   if (!row) return row;
-  const { onboarding, form_config: formConfig, ...rest } = row;
+  const { onboarding, form_config: formConfig, onboarding_meta: meta, ...rest } = row;
   const own = formConfig ? parseJson(formConfig, null) : null;
   return {
     ...rest,
@@ -131,6 +131,7 @@ function shape(row) {
     config: configFor({ form_config: own, template: row.template }),
     entities: parseJson(row.entities, []),
     ...(onboarding !== undefined ? { onboarding: parseJson(onboarding, {}) } : {}),
+    ...(meta !== undefined ? { onboarding_meta: parseJson(meta, {}) } : {}),
   };
 }
 
@@ -147,7 +148,7 @@ export async function listProspects(db) {
 export async function getProspect(db, id) {
   assertId(id);
   const row = await db.prepare(
-    `SELECT ${LIST_COLUMNS}, p.onboarding FROM prospects p LEFT JOIN leads l ON l.uid = p.lead_uid WHERE p.id = ?`,
+    `SELECT ${LIST_COLUMNS}, p.onboarding, p.onboarding_meta FROM prospects p LEFT JOIN leads l ON l.uid = p.lead_uid WHERE p.id = ?`,
   ).bind(id).first();
   if (!row) return null;
   const prospect = shape(row);
@@ -372,14 +373,17 @@ export function cleanAnswers(changes) {
  * old list, null removes the answer). Fields typed on two screens at once
  * never overwrite each other.
  */
-export async function saveOnboarding(db, id, changes) {
+export async function saveOnboarding(db, id, changes, { by = 'andy' } = {}) {
   assertId(id);
   const clean = cleanAnswers(changes);
   const at = nowIso();
+  // When each answer came in and from whom (0020); a cleared answer clears it.
+  const meta = Object.fromEntries(Object.entries(clean).map(([key, value]) => [key, value === null ? null : { at, by }]));
   const row = await db.prepare(
-    `UPDATE prospects SET onboarding = json_patch(onboarding, ?), onboarding_updated_at = ?, updated_at = ?
+    `UPDATE prospects SET onboarding = json_patch(onboarding, ?), onboarding_meta = json_patch(onboarding_meta, ?),
+       onboarding_updated_at = ?, updated_at = ?
      WHERE id = ? AND length(json_patch(onboarding, ?)) <= ? RETURNING onboarding, onboarding_updated_at`,
-  ).bind(JSON.stringify(clean), at, at, id, JSON.stringify(clean), ANSWERS_BYTES_MAX).first();
+  ).bind(JSON.stringify(clean), JSON.stringify(meta), at, at, id, JSON.stringify(clean), ANSWERS_BYTES_MAX).first();
   if (!row) {
     if (await db.prepare('SELECT id FROM prospects WHERE id = ?').bind(id).first()) {
       throw new ValidationError('the questionnaire is full: shorten a long answer', 'answers');
@@ -391,8 +395,9 @@ export async function saveOnboarding(db, id, changes) {
 
 /* ---- the client typing on his live page (F31) ---- */
 
-export const CLIENT_WRITES_PER_MINUTE = 30;
-const CLIENT_TEXT_MAX = { text: 300, long: 2000 };
+// A client tapping through a phone questionnaire saves on every tap.
+export const CLIENT_WRITES_PER_MINUTE = 60;
+const CLIENT_TEXT_MAX = { text: 300, long: 4000 };
 
 export class TooManyWrites extends Error {}
 
@@ -404,11 +409,22 @@ export class TooManyWrites extends Error {}
 export async function clientWrite(db, token, key, value, now = Date.now()) {
   const form = await getLiveView(db, token, now);
   if (!form) return null;
-  const field = resolveSections(form.config).flatMap((s) => s.fields).find((f) => f.key === key);
-  if (!field || !clientWritable(field) || !fieldShown(field, form.answers)) throw new ValidationError('this answer is not yours to write', 'key');
-  if (value !== null && typeof value !== 'string') throw new ValidationError('text only', 'value');
-  const text = value === null ? null : value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
-  if (text !== null && text.length > CLIENT_TEXT_MAX[field.type]) throw new ValidationError(`at most ${CLIENT_TEXT_MAX[field.type]} characters`, 'value');
+  const sections = resolveSections(form.config);
+  const section = sections.find((s) => s.fields.some((f) => f.key === key));
+  const field = section?.fields.find((f) => f.key === key);
+  if (!field || !clientWritable(field, form.config) || !fieldShown(field, form.answers) || !fieldShown(section, form.answers)) {
+    throw new ValidationError('this answer is not yours to write', 'key');
+  }
+  const problem = clientValueProblem(field, value);
+  if (problem) throw new ValidationError(problem, 'value');
+  let clean = value;
+  if (typeof value === 'string') {
+    clean = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+    const max = CLIENT_TEXT_MAX[field.type];
+    if (max && clean.length > max) throw new ValidationError(`at most ${max} characters`, 'value');
+    if (clean === '') clean = null;
+  }
+  if (Array.isArray(value) && !value.length) clean = null;
 
   const minute = new Date(now).toISOString().slice(0, 16);
   const counted = await db.prepare(
@@ -417,7 +433,7 @@ export async function clientWrite(db, token, key, value, now = Date.now()) {
   ).bind(minute, minute, token).first();
   if (!counted) return null;
   if (counted.live_write_count > CLIENT_WRITES_PER_MINUTE) throw new TooManyWrites('too many changes: wait a minute');
-  return saveOnboarding(db, form.id, { [key]: text === '' ? null : text });
+  return saveOnboarding(db, form.id, { [key]: clean }, { by: 'client' });
 }
 
 /* ---- wrong live links: a cap per address and minute ---- */

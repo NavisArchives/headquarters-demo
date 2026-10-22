@@ -101,7 +101,7 @@ function saver(id, onState) {
 
 /* ---------------------------------------------------------- controls --- */
 
-function optionButtons({ options, selected, multi, lang, onChange, small = false }) {
+function optionButtons({ options, selected, multi, lang, onChange, small = false, max = null }) {
   const wrap = el('div', `ob-opts${small ? ' is-small' : ''}`);
   wrap.setAttribute('role', 'group');
   const current = new Set(multi ? (selected ?? []) : (selected ? [selected] : []));
@@ -114,7 +114,9 @@ function optionButtons({ options, selected, multi, lang, onChange, small = false
     button.setAttribute('aria-pressed', String(current.has(option.id)));
     button.addEventListener('click', () => {
       if (multi) {
-        if (current.has(option.id)) current.delete(option.id); else current.add(option.id);
+        if (current.has(option.id)) current.delete(option.id);
+        else if (max && current.size >= max) { toast(`${max} choix maximum`); return; }
+        else current.add(option.id);
       } else {
         const was = current.has(option.id);
         current.clear();
@@ -349,7 +351,11 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
 
   function fieldNode(field, socialHosts, entityHosts) {
     const wrap = el('div', 'ob-field');
-    if (t(field, lang)) wrap.appendChild(el('p', 'ob-label', t(field, lang)));
+    if (t(field, lang)) {
+      const label = el('p', 'ob-label', t(field, lang));
+      if (field.optional) label.appendChild(el('span', 'ob-optional', ' · facultatif'));
+      wrap.appendChild(label);
+    }
     if (field.hint) wrap.appendChild(el('p', 'ob-hint', t(field.hint, lang)));
     // « Voir l'inspiration »: the options that have an example open it in a pop-up.
     const examples = (field.options ?? []).filter((o) => o.inspire)
@@ -361,7 +367,7 @@ export async function renderOnboarding(ctx, id, { safe = false } = {}) {
     }
     if (field.type === 'choice' || field.type === 'chips') {
       wrap.appendChild(optionButtons({
-        options: field.options, selected: answers[field.key], multi: field.type === 'chips', lang,
+        options: field.options, selected: answers[field.key], multi: field.type === 'chips', lang, max: field.max ?? null,
         onChange: (v) => set(field.key, v),
       }));
       if (examples.length) {
