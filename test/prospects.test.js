@@ -353,9 +353,16 @@ describe('F31: tailored questionnaires, templates, the client typing, short link
       expect((await post(database, `/live/${token}/answer`, { key: 'light.domain.name', value: 'x'.repeat(301) })).status).toBe(400);
       expect((await post(database, `/live/${token}/answer`, { key: 'light.domain.name', value: { a: 1 } })).status).toBe(400);
       // At most 60 a minute (a phone questionnaire saves on every tap).
-      let last;
-      for (let i = 0; i < 61; i += 1) last = await post(database, `/live/${token}/answer`, { key: 'light.start.date', value: `mars ${i}` });
-      expect(last.status).toBe(429);
+      // One fixed clock, so the 61 writes never straddle a minute's turn on a slow machine.
+      const at = Date.now();
+      let refused = null;
+      for (let i = 0; i < 61 && !refused; i += 1) {
+        try { await pdb.clientWrite(database, token, 'light.start.date', `mars ${i}`, at); } catch (error) { refused = { i, error }; }
+      }
+      expect(refused?.error).toBeInstanceOf(pdb.TooManyWrites);
+      // The 61st write in a minute at the latest (one written earlier in this test may share the minute).
+      expect(refused.i).toBeGreaterThanOrEqual(59);
+      expect(refused.i).toBeLessThanOrEqual(60);
       // A revoked link writes nothing.
       await pdb.revokeLiveLink(database, made.id);
       expect((await post(database, `/live/${token}/answer`, { key: 'light.start.date', value: 'avril' })).status).toBe(404);
