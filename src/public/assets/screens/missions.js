@@ -651,7 +651,8 @@ export async function renderMissions(ctx = {}) {
       }));
       openCards.unshift(draft);
     }
-    cols.appendChild(column(
+    // Left to right, the way a mission travels (Andy, 23 Oct): Proposed, In progress, Done.
+    const openColumn = column(
       'open',
       filter === 'blocked' ? 'Blocked' : 'In progress',
       filter === 'blocked'
@@ -659,7 +660,7 @@ export async function renderMissions(ctx = {}) {
         : missions.filter((m) => m.status === 'pending' || m.status === 'in_progress').length,
       openCards,
       'Nothing in hand. A mission needs only a title — everything else is optional.',
-    ));
+    );
 
     const proposals = missions.filter((m) => m.status === 'proposed');
     const proposedCards = proposals.map(card);
@@ -684,6 +685,7 @@ export async function renderMissions(ctx = {}) {
       '',
       scanBar(),
     ));
+    cols.appendChild(openColumn);
 
     const shownDone = showAllDone ? doneMissions : doneMissions.slice(0, DONE_CAP);
     const doneNodes = shownDone.map(card);
