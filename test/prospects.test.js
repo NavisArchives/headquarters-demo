@@ -371,7 +371,7 @@ describe('F31: tailored questionnaires, templates, the client typing, short link
       // Another address is not affected.
       expect((await live(database, `/live/${token}`)).status).toBe(200);
     });
-  });
+  }, 30000); // 22 requests, each a read and a synced write: the test's own work, like the 61 writes above.
 });
 
 const { default: worker } = await import('../src/worker/index.js');
