@@ -489,8 +489,11 @@ function column(key, label, count, nodes, emptyLine, extra = null) {
   const eyebrow = el('p', 'ms-eyebrow', `${label} · ${count}`);
   col.appendChild(eyebrow);
   if (extra) col.appendChild(extra);
-  if (!nodes.length) col.appendChild(el('p', 'ms-empty', emptyLine));
-  for (const node of nodes) col.appendChild(node);
+  // Only the cards scroll; the column's title and action stay put (Andy, 23 Oct).
+  const list = el('div', 'ms-list');
+  if (!nodes.length) list.appendChild(el('p', 'ms-empty', emptyLine));
+  for (const node of nodes) list.appendChild(node);
+  col.appendChild(list);
   return col;
 }
 
@@ -699,8 +702,8 @@ export async function renderMissions(ctx = {}) {
 
     stack.appendChild(cols);
     host.replaceChildren(stack);
-    // Each column scrolls on its own; the page and its header stay put.
-    for (const col of cols.children) fillViewport(col);
+    // Each column's cards scroll on their own; the page and the titles stay put.
+    for (const list of cols.querySelectorAll('.ms-list')) fillViewport(list);
   }
 
   async function refresh() {
