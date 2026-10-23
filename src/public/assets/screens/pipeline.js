@@ -688,9 +688,9 @@ export async function renderProspect(ctx = {}, id) {
     }
     root.appendChild(tabs);
 
-    const grid = el('div', 'pl-grid');
+    const grid = el('div', 'pl-grid pl-grid--info');
     const left2 = el('div', 'pl-stack');
-    const right = el('div', 'pl-stack');
+    const right = el('div', 'pl-stack pl-stack--end');
 
     /* next step */
     const next = card('Next step');
@@ -932,10 +932,10 @@ export async function renderProspect(ctx = {}, id) {
     del.type = 'button';
     let armed = false;
     del.addEventListener('click', async () => {
-      if (!armed) { armed = true; del.textContent = 'Really delete? The answers go too.'; return; }
+      if (!armed) { armed = true; del.textContent = isClient ? 'Really remove? The answers go too.' : 'Really delete? The answers go too.'; return; }
       try {
         await apiFetch(`/api/prospects/${id}`, { method: 'DELETE' });
-        toast(`Deleted · ${p.name}`);
+        toast(`${isClient ? 'Removed' : 'Deleted'} · ${p.name}`);
         navigate?.('/pipeline');
       } catch (error) { toast(error?.message || 'Could not delete'); }
     });

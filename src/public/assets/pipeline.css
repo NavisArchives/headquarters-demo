@@ -76,6 +76,11 @@
 .pl-grid--ob { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 .pl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--gap, 18px); align-items: start; }
 .pl-stack { display: grid; gap: var(--gap, 18px); min-width: 0; }
+/* Info tab: the right column runs as tall as the left, and Delete / Remove
+   sits at its bottom, away from the notes (NIRMATA, 23 Oct). */
+.pl-grid--info { align-items: stretch; }
+.pl-stack--end { display: flex; flex-direction: column; }
+.pl-stack--end > .pl-danger { margin-top: auto; }
 .pl-box .eyebrow { margin-bottom: 12px; }
 .pl-next { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
 .pl-next .text-input { min-width: 0; }
