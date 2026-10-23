@@ -238,8 +238,11 @@ function renderHeader() {
   const macBtn = document.getElementById('macbtn');
   const online = macOnline(store.merged);
   clear(macBtn);
+  const macText = online ? 'Mac online' : 'Mac not connected';
   macBtn.appendChild(el('i', `dot ${online ? 'd-ok' : 'd-bad'}`));
-  macBtn.appendChild(document.createTextNode(online ? 'Mac online' : 'Mac not connected'));
+  // The words hide on the smallest phones (CSS); the title keeps them on hand.
+  macBtn.appendChild(el('span', 'mac-label', macText));
+  macBtn.title = macText;
 
   const emailChip = document.getElementById('email-chip');
   if (store.email) {
