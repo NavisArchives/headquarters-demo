@@ -181,6 +181,24 @@ describe('password mode: login', () => {
     expect(cookie).toMatch(/^hq_session=/);
   });
 
+  it('wrangler dev (route host over http, loopback client): cookie without Secure, for the WebKit desktop app', async () => {
+    const env = passwordEnv();
+    const body = new URLSearchParams({ password: env.HQ_PASSWORD }).toString();
+    const headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '::1' };
+    const local = await worker.fetch(new Request('http://hq.example.com/login', { method: 'POST', body, headers }), env, ctx);
+    expect(local.status).toBe(302);
+    expect(cookieHeaderFrom(local)).toMatch(/^hq_session=.+HttpOnly; SameSite=Lax/);
+    expect(cookieHeaderFrom(local)).not.toContain('Secure');
+  });
+
+  it('production (https, real client IP): cookie keeps Secure', async () => {
+    const env = passwordEnv();
+    const body = new URLSearchParams({ password: env.HQ_PASSWORD }).toString();
+    const headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '81.82.83.84' };
+    const prod = await worker.fetch(new Request('https://hq.example.com/login', { method: 'POST', body, headers }), env, ctx);
+    expect(cookieHeaderFrom(prod)).toContain('Secure');
+  });
+
   it('a malformed POST body renders the login page, not a 500', async () => {
     const env = passwordEnv({ STATUS: makeFakeKv() });
     const response = await worker.fetch(

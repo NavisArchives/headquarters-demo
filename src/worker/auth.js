@@ -108,7 +108,12 @@ async function verifySessionCookie(value, password) {
 
 function setCookieHeader(value, maxAgeSec, request) {
   const url = new URL(request.url);
-  const localHttp = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  // `wrangler dev` rewrites the URL to the route's host (http://hq.example.com),
+  // so the loopback client IP is the local signal. Cloudflare always sets it to the
+  // visitor's real IP in production. Safari/WebKit (the desktop app) drops a Secure
+  // cookie on http, where Chrome forgave it on localhost.
+  const loopback = ['::1', '127.0.0.1'].includes(request.headers.get('CF-Connecting-IP') || '');
+  const localHttp = url.protocol === 'http:' && (loopback || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname));
   return `${COOKIE_NAME}=${value}; Path=/; HttpOnly;${localHttp ? '' : ' Secure;'} SameSite=Lax; Max-Age=${maxAgeSec}`;
 }
 
