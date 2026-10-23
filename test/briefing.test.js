@@ -1,30 +1,18 @@
 import { describe, it, expect } from 'vitest';
-import { Miniflare } from 'miniflare';
-import { readFileSync, readdirSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { freshDatabase } from './helpers/d1.js';
+import { writeFileSync, mkdtempSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sqlStatements } from '../scripts/sql-statements.mjs';
 import { cleanBriefing, readBriefing, handleBriefing, TRAVEL_DATASET } from '../src/worker/briefing.js';
 
 /** The morning briefing (22 Oct): the pushed JSON is checked, leads and Travel are counted live. */
-const MIGRATIONS = new URL('../migrations/', import.meta.url);
-
 async function withDatabase(fn) {
-  const mf = new Miniflare({
-    workers: [{ config: { name: 'hq-briefing-test', type: 'worker', compatibilityDate: '2025-07-18',
-      manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } },
-      env: { DB: { type: 'd1', id: 'DB' } } } }],
-  });
+  const { database: db, dispose } = await freshDatabase();
   try {
-    const db = await mf.getD1Database('DB');
-    for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
-      // eslint-disable-next-line no-await-in-loop
-      for (const statement of sqlStatements(readFileSync(new URL(file, MIGRATIONS), 'utf8'))) await db.prepare(statement).run();
-    }
     await fn(db);
   } finally {
-    await mf.dispose();
+    await dispose();
   }
 }
 

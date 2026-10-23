@@ -9,9 +9,7 @@
  * Every database here is created empty and thrown away. No production data.
  */
 import { describe, it, expect } from 'vitest';
-import { Miniflare } from 'miniflare';
-import { sqlStatements } from '../scripts/sql-statements.mjs';
-import { readFileSync, readdirSync } from 'node:fs';
+import { freshDatabase } from './helpers/d1.js';
 import fileRegistry from '../projects.json';
 import {
   mergeRegistry, validateEntry, liveOnly, safeProbeTarget, isPrivateTarget,
@@ -19,32 +17,6 @@ import {
 } from '../src/shared/registry.js';
 import * as store from '../src/worker/registry-store.js';
 import * as db from '../src/worker/db.js';
-
-const MIGRATIONS = new URL('../migrations/', import.meta.url);
-
-async function freshDatabase() {
-  const mf = new Miniflare({
-    workers: [{
-      config: {
-        name: 'hq-registry-test',
-        type: 'worker',
-        compatibilityDate: '2025-07-18',
-        manifest: {
-          mainModule: 'index.mjs',
-          modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } },
-        },
-        env: { DB: { type: 'd1', id: 'DB' } },
-      },
-    }],
-  });
-  const database = await mf.getD1Database('DB');
-  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
-    const sql = readFileSync(new URL(file, MIGRATIONS), 'utf8');
-    // eslint-disable-next-line no-await-in-loop -- migrations are ordered
-    for (const statement of sqlStatements(sql)) await database.prepare(statement).run();
-  }
-  return { database, dispose: () => mf.dispose() };
-}
 
 async function withDatabase(fn) {
   const { database, dispose } = await freshDatabase();
