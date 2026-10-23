@@ -157,6 +157,8 @@
     display: inline-flex; align-items: center; gap: 7px;
   }
   nav.pills button .s { display: none; }
+  /* The icons and « More » belong to the phone's bottom bar only. */
+  nav.pills button .i, nav.pills button.more { display: none; }
   nav.pills button:hover { color: var(--ink); }
   nav.pills button[aria-current="true"] { background: var(--green); color: var(--on-green); }
   .chip-btn {
@@ -899,18 +901,58 @@
        ever hidden. */
     /* The six sections move to a bar along the bottom of the phone, always in
        reach of a thumb; the header keeps only the name and the two controls. */
-    nav.pills {
+    /* Five tabs at most, icon over label (Apple's tab bar, Material 3's
+       navigation bar): Projects and Finance sit behind « More » (Andy, 23 Oct).
+       `header … > nav.pills` outranks the 1000px header grid below, whose
+       justify-self: start shrank this fixed bar to its content. */
+    header .topbar-inner > nav.pills {
       position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
-      display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px;
-      margin: 0; padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+      justify-self: stretch; width: auto; grid-area: auto;
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0;
+      margin: 0; padding: 6px 4px calc(4px + env(safe-area-inset-bottom, 0px));
       border-radius: 0; border: 0; border-top: 1px solid var(--line);
-      background: color-mix(in srgb, var(--card) 94%, transparent); backdrop-filter: blur(12px);
+      background: color-mix(in srgb, var(--ground) 92%, transparent); backdrop-filter: blur(16px);
       overflow: visible; max-width: none;
     }
-    nav.pills button { min-height: 44px; padding: 4px 2px; justify-content: center; font-family: var(--mono); font-size: var(--micro); letter-spacing: .02em; text-transform: uppercase; border-radius: 10px; }
+    nav.pills button {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+      min-height: 54px; padding: 4px 0; border-radius: 0; background: none;
+      font-family: inherit; font-size: 11px; letter-spacing: 0; text-transform: none;
+      color: var(--muted);
+    }
+    nav.pills button.in-more { display: none; }
+    nav.pills button.more { display: flex; }
     nav.pills button .l { display: none; }
-    nav.pills button .s { display: inline; }
-    main#main { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+    nav.pills button .s { display: inline; line-height: 1.1; }
+    nav.pills button .i {
+      display: grid; place-items: center; width: 56px; height: 30px; border-radius: 999px;
+      transition: background .15s ease;
+    }
+    nav.pills button .i svg { width: 22px; height: 22px; }
+    nav.pills button[aria-current="true"] { background: none; color: var(--ink); }
+    nav.pills button[aria-current="true"] .i { background: var(--green); color: var(--on-green); }
+    nav.pills button[aria-current="true"] .s { font-weight: 600; }
+    main#main { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+
+    /* « More »: a bottom sheet with the sections that are not in the bar. */
+    .navsheet { position: fixed; inset: 0; z-index: 60; }
+    .navsheet__backdrop { position: absolute; inset: 0; background: rgba(8, 12, 10, .55); }
+    .navsheet__panel {
+      position: absolute; left: 0; right: 0; bottom: 0;
+      display: grid; gap: 4px; padding: 8px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+      background: var(--card); border-top: 1px solid var(--line); border-radius: 20px 20px 0 0;
+      animation: navsheet-up .18s ease-out;
+    }
+    .navsheet__grip { justify-self: center; width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin: 2px 0 8px; }
+    .navsheet__item {
+      display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 0 14px;
+      font: inherit; font-size: 16px; color: var(--ink); background: none; border: 0; border-radius: 12px; cursor: pointer; text-align: left;
+    }
+    .navsheet__item .i { display: grid; place-items: center; color: var(--muted); }
+    .navsheet__item .i svg { width: 22px; height: 22px; }
+    .navsheet__item[aria-current="true"] { background: color-mix(in srgb, var(--green) 16%, transparent); }
+    .navsheet__item[aria-current="true"] .i { color: var(--green); }
+    @keyframes navsheet-up { from { transform: translateY(100%); } to { transform: none; } }
 
     .chip-btn, .btn, .tab, .x, .sortsel, .picker select, .dd > summary,
     .dd-opt, .modes button, .langs button, .stagebtn, .side-row, .back-link,

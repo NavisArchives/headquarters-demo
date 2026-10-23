@@ -66,14 +66,71 @@ function renderUserMenu() {
 }
 applyTheme(currentTheme());
 
+// `more`: on a phone the bar holds five tabs at most (Apple's and Material's
+// limit), so the two least used on the go live behind « More » (Andy, 23 Oct).
 const NAV = [
-  { path: '/', label: 'Headquarters', short: 'Home', match: (r) => r.name === 'hq' },
-  { path: '/projects', label: 'Projects', short: 'Projects', match: (r) => r.name === 'projects' || r.name === 'project-detail' },
-  { path: '/missions', label: 'Missions', short: 'Missions', match: (r) => r.name === 'missions' },
-  { path: '/leads', label: 'Leads', short: 'Leads', match: (r) => r.name === 'leads' },
-  { path: '/pipeline', label: 'Pipeline', short: 'Pipeline', match: (r) => ['pipeline', 'prospect', 'onboarding'].includes(r.name) },
-  { path: '/finance', label: 'Finance', short: 'Finance', match: (r) => r.name === 'finance' || r.name === 'invoice' },
+  { path: '/', label: 'Headquarters', short: 'Home', icon: 'home', match: (r) => r.name === 'hq' },
+  { path: '/projects', label: 'Projects', short: 'Projects', icon: 'projects', more: true, match: (r) => r.name === 'projects' || r.name === 'project-detail' },
+  { path: '/missions', label: 'Missions', short: 'Missions', icon: 'missions', match: (r) => r.name === 'missions' },
+  { path: '/leads', label: 'Leads', short: 'Leads', icon: 'leads', match: (r) => r.name === 'leads' },
+  { path: '/pipeline', label: 'Pipeline', short: 'Pipeline', icon: 'pipeline', match: (r) => ['pipeline', 'prospect', 'onboarding'].includes(r.name) },
+  { path: '/finance', label: 'Finance', short: 'Finance', icon: 'finance', more: true, match: (r) => r.name === 'finance' || r.name === 'invoice' },
 ];
+
+// 24px line icons for the phone bar (stroke = currentColor), as [tag, attributes].
+const P = (d) => ['path', { d }];
+const DOT = (cx, r = 1.4) => ['circle', { cx, cy: 12, r, fill: 'currentColor' }];
+const NAV_ICONS = {
+  home: [P('M3.5 10.5 12 3.5l8.5 7'), P('M5.5 9v11.5h13V9'), P('M10 20.5v-6h4v6')],
+  projects: [P('M3.5 6.5A1.5 1.5 0 0 1 5 5h4l2 2.5h8a1.5 1.5 0 0 1 1.5 1.5v9.5A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5z')],
+  missions: [['circle', { cx: 12, cy: 12, r: 8.5 }], ['circle', { cx: 12, cy: 12, r: 4.5 }], DOT(12, 0.9)],
+  leads: [['circle', { cx: 9, cy: 8, r: 3.5 }], P('M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5'), P('M15.5 4.7a3.5 3.5 0 0 1 0 6.6'), P('M18 14.8c1.9.8 3.1 2.5 3.5 5.2')],
+  pipeline: [['rect', { x: 3.5, y: 4, width: 4.5, height: 16, rx: 1.5 }], ['rect', { x: 9.75, y: 4, width: 4.5, height: 11, rx: 1.5 }], ['rect', { x: 16, y: 4, width: 4.5, height: 7, rx: 1.5 }]],
+  finance: [P('M17.5 6.6A7 7 0 1 0 17.5 17.4'), P('M4.5 10.5h8.5M4.5 13.5h8.5')],
+  more: [DOT(5.5), DOT(12), DOT(18.5)],
+};
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function navIcon(name) {
+  const span = el('span', 'i');
+  span.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  const attrs = { viewBox: '0 0 24 24', width: 24, height: 24, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, String(v));
+  for (const [tag, at] of NAV_ICONS[name]) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(at)) node.setAttribute(k, String(v));
+    svg.appendChild(node);
+  }
+  span.appendChild(svg);
+  return span;
+}
+
+/** The phone's « More » sheet: the sections that are not in the bar. */
+function openNavSheet(route) {
+  document.querySelector('.navsheet')?.remove();
+  const sheet = el('div', 'navsheet');
+  const close = () => { sheet.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const backdrop = el('div', 'navsheet__backdrop');
+  backdrop.addEventListener('click', close);
+  const panel = el('div', 'navsheet__panel');
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'More sections');
+  panel.appendChild(el('span', 'navsheet__grip'));
+  for (const item of NAV.filter((i) => i.more)) {
+    const b = el('button', 'navsheet__item');
+    b.type = 'button';
+    b.setAttribute('aria-current', String(Boolean(item.match(route))));
+    b.append(navIcon(item.icon), el('span', null, item.label));
+    b.addEventListener('click', () => { close(); navigate(item.path); });
+    panel.appendChild(b);
+  }
+  sheet.append(backdrop, panel);
+  document.body.appendChild(sheet);
+  document.addEventListener('keydown', onKey);
+  panel.querySelector('button')?.focus();
+}
 
 /** Shared, mutable app state. Screens read it via `ctx.store`. */
 const store = {
@@ -143,16 +200,29 @@ function renderNav(route) {
     const button = el('button');
     button.type = 'button';
     button.dataset.path = item.path;
+    if (item.more) button.classList.add('in-more');
     button.setAttribute('aria-label', item.label);
     const long = el('span', 'l', item.label);
     const short = el('span', 's', item.short);
     long.setAttribute('aria-hidden', 'true');
     short.setAttribute('aria-hidden', 'true');
-    button.append(long, short);
+    button.append(navIcon(item.icon), long, short);
     button.setAttribute('aria-current', String(Boolean(item.match(route))));
     button.addEventListener('click', () => navigate(item.path));
     nav.appendChild(button);
   }
+  // Phone only (CSS hides it on wider screens): the fifth tab opens the rest.
+  const more = el('button', 'more');
+  more.type = 'button';
+  more.setAttribute('aria-label', 'More');
+  more.setAttribute('aria-haspopup', 'dialog');
+  more.setAttribute('aria-current', String(NAV.some((i) => i.more && i.match(route))));
+  const moreLabel = el('span', 's', 'More');
+  moreLabel.setAttribute('aria-hidden', 'true');
+  more.append(navIcon('more'), moreLabel);
+  more.addEventListener('click', () => openNavSheet(route));
+  nav.appendChild(more);
+  document.querySelector('.navsheet')?.remove();
 
   // On a phone the strip is narrower than its six sections and scrolls inside
   // itself, so the section you are actually on can start out past the right
