@@ -911,7 +911,8 @@
       display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0;
       margin: 0; padding: 6px 4px calc(4px + env(safe-area-inset-bottom, 0px));
       border-radius: 0; border: 0; border-top: 1px solid var(--line);
-      background: color-mix(in srgb, var(--ground) 92%, transparent); backdrop-filter: blur(16px);
+      /* Opaque: page text must never read through the labels (NIRMATA F1). */
+      background: var(--ground); backdrop-filter: none;
       overflow: visible; max-width: none;
     }
     nav.pills button {
@@ -1048,6 +1049,9 @@
      of the full width — let the chip give up its padding before the row does. */
   @media (max-width: 400px) {
     .topbar-inner { column-gap: 8px; }
+    /* At 320px the chip's words ran over the wordmark: only the dot stays. */
+    #macbtn .mac-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    #macbtn { min-width: 40px; justify-content: center; padding-inline: 0; }
   }
 
 
