@@ -101,7 +101,12 @@ export async function handleProspects(request, env, url) {
     }
 
     if (isCollection) {
-      if (request.method === 'GET') return json({ prospects: await listProspects(env.DB) });
+      if (request.method === 'GET') {
+        // ?for=pipeline: the deals only; ?slug=<project>: that project's client onboardings.
+        const slug = url.searchParams.get('slug');
+        const only = url.searchParams.get('for') === 'pipeline' ? { client: false } : {};
+        return json({ prospects: await listProspects(env.DB, slug ? { slug } : only) });
+      }
       if (request.method === 'POST') return json({ prospect: await createProspect(env.DB, await readJsonObject(request)) }, 201);
       return json({ error: 'method not allowed' }, 405);
     }

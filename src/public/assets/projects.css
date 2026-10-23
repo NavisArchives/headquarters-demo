@@ -431,3 +431,9 @@
 .rx-lab .rx-k { font-family: var(--mono); font-size: var(--micro); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); min-width: 64px; }
 .rx-lab .rx-a { overflow-wrap: anywhere; }
 .rx-line > .dot { flex: none; }
+
+/* A client's onboarding on his project page (0021). */
+.rx-onboarding { display: grid; gap: 10px; }
+.rx-onb { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rx-onb > div { display: grid; gap: 2px; min-width: 0; }
+.rx-onb small { color: var(--muted); }

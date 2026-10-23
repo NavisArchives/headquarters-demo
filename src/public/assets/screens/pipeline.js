@@ -224,7 +224,8 @@ function newProspectModal(onDone) {
 export async function renderPipeline(ctx = {}) {
   ensurePipelineCss();
   const navigate = ctx.navigate;
-  const { prospects } = await apiFetch('/api/prospects');
+  // The deals only: a client's onboarding lives on the client's project page (0021).
+  const { prospects } = await apiFetch('/api/prospects?for=pipeline');
 
   const root = el('div', 'pl');
   const head = el('div', 'pl-head');
@@ -582,15 +583,17 @@ export async function renderProspect(ctx = {}, id) {
     };
     root.replaceChildren();
 
-    const back = el('button', 'back-link', '← Pipeline');
+    // A client's onboarding goes back to the client's project; a deal to the pipeline.
+    const isClient = Boolean(p.client_id);
+    const back = el('button', 'back-link', isClient ? `← ${p.client_name}` : '← Pipeline');
     back.type = 'button';
-    back.addEventListener('click', () => navigate?.('/pipeline'));
+    back.addEventListener('click', () => navigate?.(isClient && p.client_slug ? `/p/${p.client_slug}` : '/pipeline'));
     root.appendChild(back);
 
     const head = el('div', 'pl-head');
     const left = el('div');
     left.appendChild(el('h1', null, p.name));
-    left.appendChild(el('p', 'pl-sub', [p.organisation, p.brand === 'archive' ? identity().brandUgc : identity().brandWeb].filter(Boolean).join(' · ')));
+    left.appendChild(el('p', 'pl-sub', [isClient ? `Client · ${p.client_name}` : p.organisation, p.brand === 'archive' ? identity().brandUgc : identity().brandWeb].filter(Boolean).join(' · ')));
     head.appendChild(left);
     root.appendChild(head);
 
@@ -641,10 +644,11 @@ export async function renderProspect(ctx = {}, id) {
       flowActs.appendChild(reopen);
     }
     flowBox.appendChild(flowActs);
-    root.appendChild(flowBox);
+    // A client is not a deal: no stages, no « meeting held ? ».
+    if (!isClient) root.appendChild(flowBox);
 
     // A meeting whose day has passed: ask, don't call it late (F35).
-    if (p.stage === 'meeting' && p.next_at && String(p.next_at).slice(0, 10) < localDay()) {
+    if (!isClient && p.stage === 'meeting' && p.next_at && String(p.next_at).slice(0, 10) < localDay()) {
       const ask = el('section', 'pl-ask');
       ask.appendChild(el('p', null, `Meeting held on ${shortDay(p.next_at)}?`));
       const yes = el('button', 'btn primary small', 'Yes → Proposal in creation');
@@ -699,6 +703,25 @@ export async function renderProspect(ctx = {}, id) {
     const label = whenLabel(p.next_at, localDay(), p.stage);
     if (label.text) next.appendChild(el('p', `pl-when td-due ${label.cls}`.trim(), label.text));
     left2.appendChild(next);
+
+    /* the client this onboarding is for (0021): linked, it leaves the pipeline */
+    const forClient = card('Client');
+    const pick = el('select', 'text-input');
+    pick.setAttribute('aria-label', 'Client');
+    const none = el('option', null, 'Not a client yet (a prospect in the pipeline)');
+    none.value = '';
+    pick.appendChild(none);
+    const clientList = await apiFetch('/api/finance/clients').then((b) => b?.clients ?? []).catch(() => []);
+    for (const c of clientList) { const o = el('option', null, c.name); o.value = String(c.id); pick.appendChild(o); }
+    pick.value = p.client_id ? String(p.client_id) : '';
+    pick.addEventListener('change', () => {
+      const id = pick.value ? Number(pick.value) : null;
+      const name = clientList.find((c) => c.id === id)?.name;
+      patch({ client_id: id }, id ? `Now with the client ${name}: off the pipeline` : 'Back in the pipeline');
+    });
+    forClient.appendChild(pick);
+    forClient.appendChild(el('p', 'pl-sub', 'A client’s onboarding shows on the client’s project page, not in the pipeline. The link and the answers stay the same.'));
+    left2.appendChild(forClient);
 
     /* contact */
     const contact = card('Contact');
@@ -896,7 +919,7 @@ export async function renderProspect(ctx = {}, id) {
     right.appendChild(notes);
 
     const danger = el('div', 'pl-danger');
-    const del = el('button', 'pl-text is-danger', 'Delete this prospect');
+    const del = el('button', 'pl-text is-danger', isClient ? 'Delete this onboarding' : 'Delete this prospect');
     del.type = 'button';
     let armed = false;
     del.addEventListener('click', async () => {

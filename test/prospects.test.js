@@ -603,3 +603,29 @@ describe('« Autre », the client’s own closing lines, and the question-file c
     expect(() => setupFrom({ essentials: [{ key: 'x.y', type: 'slider', label: 'Q' }] })).toThrow(/unknown type/);
   });
 });
+
+describe('a client’s onboarding (migration 0021)', () => {
+  it('moves an onboarding to a client: off the pipeline, onto the project, the link and answers unchanged', async () => {
+    await withDatabase(async (database) => {
+      await database.prepare(`INSERT INTO clients (id, name, slug, country, created_at) VALUES (7, 'Nord Architects SRL', 'victor-lemaire', 'BE', '2026-10-22T00:00:00Z')`).run();
+      const made = await pdb.createProspect(database, { name: 'Victor-Louis Lemaire', stage: 'won' });
+      const { token } = await pdb.ensureLiveLink(database, made.id);
+      await pdb.saveOnboarding(database, made.id, { 'light.domain': 'yes' }, { by: 'client' });
+      const deals = async () => (await (await call(database, 'GET', '/api/prospects?for=pipeline')).json()).prospects.map((p) => p.id);
+      expect(await deals()).toContain(made.id);
+
+      await expect(pdb.updateProspect(database, made.id, { client_id: 999 })).rejects.toThrow(/no such client/);
+      const moved = await pdb.updateProspect(database, made.id, { client_id: 7 });
+      expect(moved).toMatchObject({ client_id: 7, client_name: 'Nord Architects SRL', client_slug: 'victor-lemaire' });
+      expect(await deals()).not.toContain(made.id);
+      const onProject = (await (await call(database, 'GET', '/api/prospects?slug=victor-lemaire')).json()).prospects;
+      expect(onProject.map((p) => p.id)).toEqual([made.id]);
+      // The link already sent still opens, and the answers are still there.
+      expect((await live(database, `/live/${token}`)).status).toBe(200);
+      expect((await pdb.getProspect(database, made.id)).onboarding).toEqual({ 'light.domain': 'yes' });
+      // Unlinking puts it back in the pipeline.
+      await pdb.updateProspect(database, made.id, { client_id: null });
+      expect(await deals()).toContain(made.id);
+    });
+  });
+});

@@ -764,6 +764,26 @@ export async function renderProjectDetail(ctx, slug) {
   const clients = await apiFetch('/api/finance/clients').then((b) => b?.clients ?? []).catch(() => []);
   page.appendChild(await orderCard(slug, { navigate, clients }));
 
+  // The client's onboarding: his questionnaire or approvals, sent with his link (0021).
+  const { prospects: onboardings = [] } = await apiFetch(`/api/prospects?slug=${encodeURIComponent(slug)}`).catch(() => ({}));
+  if (onboardings.length) {
+    const card = el('section', 'card rx-onboarding');
+    card.appendChild(el('p', 'eyebrow', 'Onboarding'));
+    for (const o of onboardings) {
+      const row = el('div', 'rx-onb');
+      const text = el('div');
+      text.appendChild(el('b', null, o.name));
+      const live = o.live_token && o.live_expires_at > new Date().toISOString();
+      text.appendChild(el('small', null, [`${o.onboarding_answers} answer${o.onboarding_answers === 1 ? '' : 's'} so far`, o.onboarding_updated_at ? `last ${relativeTime(o.onboarding_updated_at)}` : null, live ? 'link on' : 'no link'].filter(Boolean).join(' · ')));
+      const open = el('button', 'btn small', 'Open');
+      open.type = 'button';
+      open.addEventListener('click', () => navigate(`/pipeline/${o.id}`));
+      row.append(text, open);
+      card.appendChild(row);
+    }
+    page.appendChild(card);
+  }
+
   const [{ meta }, { missions }] = await Promise.all([
     apiFetch(`/api/projects/${slug}/meta`), apiFetch(`/api/missions?slug=${encodeURIComponent(slug)}`),
   ]);

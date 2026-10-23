@@ -26,9 +26,11 @@ const ANSWER_KEY = /^[a-z0-9_.-]{1,80}$/;
 const ENTITY_ID = /^[a-z0-9-]{1,40}$/;
 
 const LIST_COLUMNS = `p.id, p.name, p.organisation, p.email, p.phone, p.address, p.brand, p.stage, p.next_step, p.next_at,
-  p.lead_uid, p.gmail_thread, p.entities, p.notes, p.template, p.form_config, p.live_token, p.live_expires_at, p.onboarding_updated_at, p.lost_reason, p.position, p.created_at, p.updated_at,
+  p.lead_uid, p.gmail_thread, p.entities, p.notes, p.template, p.form_config, p.live_token, p.live_expires_at, p.client_id, p.onboarding_updated_at, p.lost_reason, p.position, p.created_at, p.updated_at,
   (SELECT COUNT(*) FROM json_each(p.onboarding)) AS onboarding_answers,
-  l.name AS lead_name`;
+  l.name AS lead_name,
+  (SELECT c.name FROM clients c WHERE c.id = p.client_id) AS client_name,
+  (SELECT c.slug FROM clients c WHERE c.id = p.client_id) AS client_slug`;
 
 function assertId(id) {
   if (!Number.isInteger(id) || id < 1) throw new ValidationError('id must be a positive integer', 'id');
@@ -135,12 +137,19 @@ function shape(row) {
   };
 }
 
-/** Every prospect, in the order the board shows them. */
-export async function listProspects(db) {
-  const { results } = await db.prepare(
+/**
+ * Every prospect, in the order the board shows them. `client` false: only the
+ * deals (the Prospects pipeline). `slug`: the client onboardings of the
+ * clients on that project.
+ */
+export async function listProspects(db, { client = null, slug = null } = {}) {
+  const where = slug ? 'WHERE p.client_id IN (SELECT id FROM clients WHERE slug = ?)'
+    : client === false ? 'WHERE p.client_id IS NULL' : '';
+  const stmt = db.prepare(
     `SELECT ${LIST_COLUMNS} FROM prospects p LEFT JOIN leads l ON l.uid = p.lead_uid
-     ORDER BY p.next_at IS NULL, p.next_at, p.position, p.id`,
-  ).all();
+     ${where} ORDER BY p.next_at IS NULL, p.next_at, p.position, p.id`,
+  );
+  const { results } = await (slug ? stmt.bind(slug) : stmt).all();
   return (results ?? []).map(shape);
 }
 
@@ -160,7 +169,7 @@ export async function getProspect(db, id) {
 }
 
 const WRITABLE = ['name', 'organisation', 'email', 'phone', 'address', 'brand', 'stage', 'next_step', 'next_at',
-  'lead_uid', 'gmail_thread', 'entities', 'notes', 'template', 'form_config', 'lost_reason', 'position'];
+  'lead_uid', 'gmail_thread', 'entities', 'notes', 'template', 'form_config', 'client_id', 'lost_reason', 'position'];
 
 async function cleanField(db, field, value) {
   switch (field) {
@@ -181,6 +190,13 @@ async function cleanField(db, field, value) {
     }
     case 'entities': return JSON.stringify(cleanEntities(value));
     case 'notes': return cleanText(value ?? '', 'notes', { max: NOTES_MAX }) ?? '';
+    case 'client_id': {
+      // The client this onboarding is for (0021); null takes it back to the pipeline.
+      if (value === null || value === '') return null;
+      if (!Number.isInteger(value) || value < 1) throw new ValidationError('client_id must be a client', 'client_id');
+      if (!await db.prepare('SELECT id FROM clients WHERE id = ?').bind(value).first()) throw new ValidationError('no such client', 'client_id');
+      return value;
+    }
     case 'form_config':
       if (value === null) return null;
       try { return JSON.stringify(cleanConfig(value)); } catch (error) { throw new ValidationError(error.message, 'form_config'); }
