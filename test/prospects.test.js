@@ -620,6 +620,8 @@ describe('a client’s onboarding (migration 0021)', () => {
       expect(await deals()).not.toContain(made.id);
       const onProject = (await (await call(database, 'GET', '/api/prospects?slug=victor-lemaire')).json()).prospects;
       expect(onProject.map((p) => p.id)).toEqual([made.id]);
+      // « N answered · N approved » on the project page (notes and « Autre » texts are not answers of their own).
+      expect(onProject[0]).toMatchObject({ onboarding_answers: 1, onboarding_approved: 0 });
       // The link already sent still opens, and the answers are still there.
       expect((await live(database, `/live/${token}`)).status).toBe(200);
       expect((await pdb.getProspect(database, made.id)).onboarding).toEqual({ 'light.domain': 'yes' });

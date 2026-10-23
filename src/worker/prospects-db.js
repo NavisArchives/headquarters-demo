@@ -27,7 +27,8 @@ const ENTITY_ID = /^[a-z0-9-]{1,40}$/;
 
 const LIST_COLUMNS = `p.id, p.name, p.organisation, p.email, p.phone, p.address, p.brand, p.stage, p.next_step, p.next_at,
   p.lead_uid, p.gmail_thread, p.entities, p.notes, p.template, p.form_config, p.live_token, p.live_expires_at, p.client_id, p.onboarding_updated_at, p.lost_reason, p.position, p.created_at, p.updated_at,
-  (SELECT COUNT(*) FROM json_each(p.onboarding)) AS onboarding_answers,
+  (SELECT COUNT(*) FROM json_each(p.onboarding) WHERE key NOT LIKE '%.note' AND key NOT LIKE '%.other') AS onboarding_answers,
+  (SELECT COUNT(*) FROM json_each(p.onboarding) WHERE value = 'approved') AS onboarding_approved,
   l.name AS lead_name,
   (SELECT c.name FROM clients c WHERE c.id = p.client_id) AS client_name,
   (SELECT c.slug FROM clients c WHERE c.id = p.client_id) AS client_slug`;

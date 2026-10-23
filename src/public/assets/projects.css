@@ -437,3 +437,4 @@
 .rx-onb { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .rx-onb > div { display: grid; gap: 2px; min-width: 0; }
 .rx-onb small { color: var(--muted); }
+.rx-onb__acts { display: flex; gap: 8px; flex: none; }

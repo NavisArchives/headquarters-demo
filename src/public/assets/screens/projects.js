@@ -774,11 +774,23 @@ export async function renderProjectDetail(ctx, slug) {
       const text = el('div');
       text.appendChild(el('b', null, o.name));
       const live = o.live_token && o.live_expires_at > new Date().toISOString();
-      text.appendChild(el('small', null, [`${o.onboarding_answers} answer${o.onboarding_answers === 1 ? '' : 's'} so far`, o.onboarding_updated_at ? `last ${relativeTime(o.onboarding_updated_at)}` : null, live ? 'link on' : 'no link'].filter(Boolean).join(' · ')));
+      text.appendChild(el('small', null, [`${o.onboarding_answers} answered`, `${o.onboarding_approved} approved`, o.onboarding_updated_at ? `last ${relativeTime(o.onboarding_updated_at)}` : null, live ? 'link on' : 'no link'].filter(Boolean).join(' · ')));
+      const acts = el('div', 'rx-onb__acts');
+      // Copy his link (the one already sent, while it works; else a new one for 7 days).
+      const copy = el('button', 'btn small', 'Copy link');
+      copy.type = 'button';
+      copy.addEventListener('click', async () => {
+        try {
+          const { live: link } = await apiFetch(`/api/prospects/${o.id}/live`, { method: 'POST' });
+          await navigator.clipboard.writeText(link.url);
+          toast('Onboarding link copied');
+        } catch (error) { toast(error?.message || 'Could not copy the link'); }
+      });
       const open = el('button', 'btn small', 'Open');
       open.type = 'button';
       open.addEventListener('click', () => navigate(`/pipeline/${o.id}`));
-      row.append(text, open);
+      acts.append(copy, open);
+      row.append(text, acts);
       card.appendChild(row);
     }
     page.appendChild(card);

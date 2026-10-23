@@ -585,6 +585,14 @@ export async function renderProspect(ctx = {}, id) {
 
     // A client's onboarding goes back to the client's project; a deal to the pipeline.
     const isClient = Boolean(p.client_id);
+    // A client is never a prospect (F1): the top menu marks Projects, where his project lives.
+    if (typeof document !== 'undefined') {
+      for (const b of document.querySelectorAll('button[data-path]')) {
+        if (b.dataset.path === '/projects' || b.dataset.path === '/pipeline') {
+          b.setAttribute('aria-current', String(b.dataset.path === (isClient ? '/projects' : '/pipeline')));
+        }
+      }
+    }
     const back = el('button', 'back-link', isClient ? `← ${p.client_name}` : '← Pipeline');
     back.type = 'button';
     back.addEventListener('click', () => navigate?.(isClient && p.client_slug ? `/p/${p.client_slug}` : '/pipeline'));
@@ -779,7 +787,8 @@ export async function renderProspect(ctx = {}, id) {
       patch({ entities: [...p.entities, { name: addName.value, kind: addKind.value }] }, `Added · ${addName.value.trim()}`);
     });
     biz.appendChild(addForm);
-    left2.appendChild(biz);
+    // A prospect's businesses (F2): not shown for a client, whose businesses are his project.
+    if (!isClient) left2.appendChild(biz);
 
     /* onboarding */
     const ob = card('Onboarding', 'pl-ob');
@@ -919,7 +928,7 @@ export async function renderProspect(ctx = {}, id) {
     right.appendChild(notes);
 
     const danger = el('div', 'pl-danger');
-    const del = el('button', 'pl-text is-danger', isClient ? 'Delete this onboarding' : 'Delete this prospect');
+    const del = el('button', 'pl-text is-danger', isClient ? 'Remove this onboarding' : 'Delete this prospect');
     del.type = 'button';
     let armed = false;
     del.addEventListener('click', async () => {
