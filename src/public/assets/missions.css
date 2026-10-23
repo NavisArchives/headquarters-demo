@@ -202,5 +202,11 @@ a.ms-chip:hover { border-color: var(--green); }
   .ms-titlebtn { min-height: 40px; display: flex; align-items: center; }
 }
 .ms-card.is-done .ms-titlebtn:hover { color: var(--ground); }
-/* Each column scrolls on its own (fillViewport sets its height on a desktop). */
-.ms-col { scrollbar-width: thin; padding-right: 4px; }
+/* Each column's card list scrolls on its own (fillViewport sets its height on a
+   desktop), under a title that stays put, and without a visible scrollbar. The
+   2px padding keeps card borders and focus rings from being clipped. */
+.ms-list {
+  display: grid; gap: var(--gap); align-content: start; min-width: 0;
+  padding: 2px; margin: -2px; scrollbar-width: none;
+}
+.ms-list::-webkit-scrollbar { display: none; }
