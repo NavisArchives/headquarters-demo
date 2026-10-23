@@ -163,3 +163,10 @@ a.pl-row__v:hover { text-decoration: underline; }
 .pl-budget__sub { margin-top: 14px !important; padding-top: 10px; border-top: 1px solid var(--line-soft); }
 .pl-budget__quoted { margin: 8px 0 0; font-size: 12.5px; color: var(--amber); background: var(--amber-soft); border-radius: 10px; padding: 8px 10px; }
 .pl-box > .pl-budget { margin-top: 0; padding: 0; border: 0; }
+
+/* The phone questionnaire (22 Oct): how the client gets it, and when each answer came in. */
+.pl-setup__mode { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.pl-setup__add { grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; }
+.pl-sum__at { display: block; color: var(--muted); font-size: var(--micro); }
+.pl-sum__at.is-client { color: var(--green); }
+@media (max-width: 700px) { .pl-setup__add { grid-template-columns: minmax(0, 1fr) auto; } }

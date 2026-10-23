@@ -22,6 +22,7 @@
 import { getLiveView, clientWrite, liveBlocked, recordLiveMiss, LIVE_TOKEN, TooManyWrites } from './prospects-db.js';
 import { ValidationError } from './db.js';
 import { identityFrom } from '../shared/identity.js';
+import { flowModel, flowPage } from './flow.js';
 import {
   SOCIAL, SEP, t, socialKeys, sectionAnswered, summarise, fieldShown, resolveSections, clientWritable, shownSections,
   examplesOf, youtube, youtubeEmbed, configFor,
@@ -421,7 +422,9 @@ export async function handleLive(request, env, url) {
     });
   }
   const nonce = nonceValue();
-  return new Response(request.method === 'HEAD' ? null : livePage(model, nonce), {
+  // The client answers on his own (setup `clientAnswers`): one question per screen.
+  const page = form.config?.clientAnswers ? flowPage(flowModel(form, env), nonce) : livePage(model, nonce);
+  return new Response(request.method === 'HEAD' ? null : page, {
     headers: {
       ...HEADERS,
       'Content-Type': 'text/html; charset=utf-8',

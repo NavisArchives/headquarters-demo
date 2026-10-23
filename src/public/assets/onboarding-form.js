@@ -418,22 +418,79 @@ export function configFor(prospect = {}) {
 }
 
 const CUSTOM_KEY = /^custom\.[a-z0-9]{1,12}$/;
+const CUSTOM_SECTION = /^c-[a-z0-9-]{1,30}$/;
+const OPTION_ID = /^[a-z0-9-]{1,40}$/;
+/** What an own question can be (22 Oct, phone questionnaire): text, long text, one choice, several choices. */
+export const CUSTOM_TYPES = Object.freeze(['text', 'long', 'choice', 'chips', 'approve']);
+/** Approval mode (24 Oct): the client reads prepared content and approves it, or says what to change. */
+export const APPROVE_OPTIONS = Object.freeze([{ id: 'approved', fr: 'Approuvé' }, { id: 'changed', fr: 'À modifier' }]);
+const ACCENT = /^#[0-9a-fA-F]{6}$/;
+const cleanString = (value, max, what) => {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value !== 'string' || value.length > max) throw new Error(`${what} must be text of at most ${max} characters`);
+  return value.trim();
+};
 const httpsUrl = (u) => typeof u === 'string' && u.length <= 500 && /^https:\/\/[^\s"'<>]+$/i.test(u);
 
 /** A config as stored: only known sections, sane sizes, https links. Throws a message on anything else. */
 export function cleanConfig(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('the questionnaire setup must be an object');
+  // Sections of Andy's own (an architect is not asked about breasts): an id and a title.
+  const ownSections = Array.isArray(raw.customSections) ? raw.customSections : [];
+  if (ownSections.length > 12) throw new Error('at most 12 own sections');
+  const cleanSections = ownSections.map((x) => {
+    if (!x || !CUSTOM_SECTION.test(x.id) || typeof x.title !== 'string' || !x.title.trim() || x.title.length > 120) {
+      throw new Error('an own section needs an id like c-parcours and a title of at most 120 characters');
+    }
+    return { id: x.id, title: x.title.trim() };
+  });
+  const known = (id) => Boolean(LIBRARY[id]) || cleanSections.some((x) => x.id === id);
   const sections = Array.isArray(raw.sections) ? [...new Set(raw.sections)] : [];
-  if (!sections.length || sections.some((id) => !LIBRARY[id])) throw new Error('unknown section in the questionnaire');
+  if (!sections.length || sections.some((id) => !known(id))) throw new Error('unknown section in the questionnaire');
   const off = Array.isArray(raw.off) ? [...new Set(raw.off)] : [];
   if (off.length > 200 || off.some((k) => typeof k !== 'string' || k.length > 80)) throw new Error('bad list of hidden questions');
   const custom = Array.isArray(raw.custom) ? raw.custom : [];
-  if (custom.length > 30) throw new Error('at most 30 own questions');
+  if (custom.length > 40) throw new Error('at most 40 own questions');
+  const keys = new Set();
   const cleanCustom = custom.map((c) => {
-    if (!c || !CUSTOM_KEY.test(c.key) || !LIBRARY[c.section] || typeof c.label !== 'string' || !c.label.trim() || c.label.length > 200) {
-      throw new Error('an own question needs a section and a label of at most 200 characters');
+    if (!c || !CUSTOM_KEY.test(c.key) || !known(c.section) || typeof c.label !== 'string' || !c.label.trim() || c.label.length > 300) {
+      throw new Error('an own question needs a section and a label of at most 300 characters');
     }
-    return { key: c.key, section: c.section, label: c.label.trim() };
+    if (keys.has(c.key)) throw new Error(`two own questions share the key ${c.key}`);
+    keys.add(c.key);
+    const type = c.type ?? 'long';
+    if (!CUSTOM_TYPES.includes(type)) throw new Error(`an own question is ${CUSTOM_TYPES.join(', ')}`);
+    const out = { key: c.key, section: c.section, label: c.label.trim(), type };
+    if (type === 'choice' || type === 'chips') {
+      const options = Array.isArray(c.options) ? c.options : [];
+      if (options.length < 2 || options.length > 12) throw new Error('a choice question needs 2 to 12 options');
+      const ids = new Set();
+      out.options = options.map((o) => {
+        if (!o || !OPTION_ID.test(o.id) || ids.has(o.id) || typeof o.label !== 'string' || !o.label.trim() || o.label.length > 120) {
+          throw new Error('each option needs a unique id (a-z, 0-9, -) and a label of at most 120 characters');
+        }
+        ids.add(o.id);
+        return { id: o.id, label: o.label.trim() };
+      });
+      // « Autre » (24 Oct): one more option; picking it asks the client to type what (<key>.other).
+      if (c.other) {
+        if (out.options.some((o) => o.id === 'autre')) throw new Error('the option id autre is kept for « Autre »');
+        out.other = true;
+      }
+      if (type === 'chips' && c.max !== undefined && c.max !== null) {
+        if (!Number.isInteger(c.max) || c.max < 1 || c.max > out.options.length + (out.other ? 1 : 0)) throw new Error('max must be between 1 and the number of options');
+        out.max = c.max;
+      }
+    }
+    if (type === 'approve') {
+      const content = cleanString(c.content, 4000, 'the content to approve');
+      if (!content) throw new Error('an approval needs the content to approve');
+      out.content = content;
+    }
+    const hint = cleanString(c.hint, 200, 'a hint');
+    if (hint) out.hint = hint;
+    if (c.optional) out.optional = true;
+    return out;
   });
   const media = Array.isArray(raw.media) ? raw.media : [];
   if (media.length > 6) throw new Error('at most 6 example videos');
@@ -444,7 +501,26 @@ export function cleanConfig(raw) {
     }
     return { tab: exampleKind(m), url: m.url, ...(m.poster ? { poster: m.poster } : {}), ...(m.title ? { title: m.title.trim() } : {}) };
   });
-  return { sections, off, custom: cleanCustom, media: cleanMedia };
+  const welcome = cleanString(raw.welcome, 400, 'the welcome text');
+  const thanks = cleanString(raw.thanks, 400, 'the thank-you text');
+  const optionalIntro = cleanString(raw.optionalIntro, 200, 'the optional intro');
+  const firstName = cleanString(raw.firstName, 40, 'the first name');
+  if (raw.accent !== undefined && raw.accent !== null && raw.accent !== '' && !ACCENT.test(raw.accent)) throw new Error('accent must be a colour like #8FC5F2');
+  return {
+    sections, off, custom: cleanCustom, media: cleanMedia,
+    ...(cleanSections.length ? { customSections: cleanSections } : {}),
+    // The client answers on his own, one question per screen (22 Oct).
+    ...(raw.clientAnswers ? { clientAnswers: true } : {}),
+    // Speak to him with « tu » (Louis's questions do).
+    ...(raw.tu ? { tu: true } : {}),
+    ...(welcome ? { welcome } : {}),
+    ...(thanks ? { thanks } : {}),
+    ...(optionalIntro ? { optionalIntro } : {}),
+    // « Bonjour Louis »: the name he goes by, when it is not the first word of his name.
+    ...(firstName ? { firstName } : {}),
+    // The client's own colour on his questionnaire; everything else is the shared template.
+    ...(raw.accent ? { accent: raw.accent } : {}),
+  };
 }
 
 /** The sections to show for a config: in its order, without the questions turned off, with Andy's own. */
@@ -456,19 +532,49 @@ export function resolveSections(config, today = brusselsToday()) {
   const off = new Set(c.off ?? []);
   // Start slots become ordinary choices, worked out for today (schedule.js).
   const ready = (fd) => (fd.type === 'slots' ? { ...fd, type: 'choice', options: slotOptions(fd.track, today) } : fd);
-  return (c.sections ?? []).map((id) => LIBRARY[id]).filter(Boolean).map((section) => {
+  const own = (c.customSections ?? []).map((x) => ({ id: x.id, fr: x.title, fields: [], custom: true }));
+  const lookup = (id) => LIBRARY[id] ?? own.find((x) => x.id === id);
+  return (c.sections ?? []).map(lookup).filter(Boolean).map((section) => {
     if (section.id === 'inspiration') return { ...section, media: c.media ?? [] };
-    const own = (c.custom ?? []).filter((q) => q.section === section.id)
-      .map((q) => ({ key: q.key, type: 'long', fr: q.label, short: { fr: q.label }, custom: true }));
-    return { ...section, fields: [...section.fields.filter((fd) => !off.has(fd.key)).map(ready), ...own] };
+    const mine = (c.custom ?? []).filter((q) => q.section === section.id).map(ownQuestion);
+    return { ...section, fields: [...section.fields.filter((fd) => !off.has(fd.key)).map(ready), ...mine] };
   }).filter((section) => section.fields.length && !section.examples);
+}
+
+/** An own question as a field like the library's. */
+function ownQuestion(q) {
+  const field = { key: q.key, type: q.type ?? 'long', fr: q.label, short: { fr: q.label }, custom: true };
+  if (q.options) field.options = [...q.options.map((o) => ({ id: o.id, fr: o.label })), ...(q.other ? [{ id: 'autre', fr: 'Autre' }] : [])];
+  if (q.other) field.other = true;
+  if (q.type === 'approve') { field.content = q.content; field.options = APPROVE_OPTIONS.map((o) => ({ ...o })); }
+  if (q.max) field.max = q.max;
+  if (q.hint) field.hint = { fr: q.hint };
+  if (q.optional) field.optional = true;
+  return field;
 }
 
 /** The sections the client sees given his answers: a section with a `when` only once it applies. */
 export const shownSections = (sections, answers = {}) => sections.filter((section) => fieldShown(section, answers));
 
-/** What the client may type himself on the live page: the open text questions, nothing else. */
-export const clientWritable = (field) => field.type === 'text' || field.type === 'long';
+/**
+ * What the client may answer himself on his link: the open text questions;
+ * and, when the setup lets him answer on his own (clientAnswers), the
+ * choices too. Never Andy's business lists or social rows.
+ */
+export const clientWritable = (field, config = null) => field.type === 'text' || field.type === 'long'
+  || (Boolean(config?.clientAnswers) && (field.type === 'choice' || field.type === 'chips' || field.type === 'approve'));
+
+/** Whether a value is a valid answer to a field the client writes; a message when not. */
+export function clientValueProblem(field, value) {
+  if (value === null) return null;
+  if (field.type === 'text' || field.type === 'long') return typeof value === 'string' ? null : 'text only';
+  const ids = new Set((field.options ?? []).map((o) => o.id));
+  if (field.type === 'choice' || field.type === 'approve') return typeof value === 'string' && ids.has(value) ? null : 'not one of the choices';
+  if (!Array.isArray(value) || !value.every((v) => typeof v === 'string' && ids.has(v))) return 'not among the choices';
+  if (new Set(value).size !== value.length) return 'a choice twice';
+  if (field.max && value.length > field.max) return `at most ${field.max} choices`;
+  return null;
+}
 
 /** Kept for older callers: the two questionnaires by their old names. */
 export const TEMPLATES = { full: SECTIONS, light: LIGHT_SECTIONS };
@@ -539,10 +645,19 @@ export function summarise(answers = {}, entities = [], lang = 'fr', sections = S
       let text;
       if (field.type === 'entities') text = value.map(nameOf).join(', ');
       else if (field.type === 'entity') text = nameOf(value);
-      else if (field.type === 'chips') text = value.map((id) => optionLabel(field, id, lang)).join(', ');
-      else if (field.type === 'choice') text = optionLabel(field, value, lang);
+      else if (field.type === 'chips' || field.type === 'choice') {
+        // « Autre » reads as what the client typed.
+        const other = answers[`${field.key}.other`];
+        const label = (id) => (id === 'autre' && field.other && filled(other) ? `Autre : ${other}` : optionLabel(field, id, lang));
+        text = field.type === 'chips' ? value.map(label).join(', ') : label(value);
+      }
+      else if (field.type === 'approve') {
+        // « À modifier » carries what the client wants changed (<key>.note).
+        const note = answers[`${field.key}.note`];
+        text = `${optionLabel(field, value, lang)}${value === 'changed' && filled(note) ? ` : ${note}` : ''}`;
+      }
       else text = String(value);
-      lines.push({ label: t(field.short ?? field, lang), value: text });
+      lines.push({ key: field.key, label: t(field.short ?? field, lang), value: text });
     }
     if (lines.length) out.push({ id: section.id, title: t(section, lang), lines });
   }

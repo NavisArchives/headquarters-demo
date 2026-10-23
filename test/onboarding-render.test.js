@@ -86,11 +86,11 @@ describe('the questionnaire', () => {
       notes: 'Wants it before the congress',
     };
     const fr = summarise(answers, ENTITIES, 'fr');
-    expect(fr.find((g) => g.id === 'activities').lines[0]).toEqual({ label: 'Activités concernées', value: 'Clinique des Tilleuls' });
-    expect(fr.find((g) => g.id === 'web').lines).toContainEqual({ label: 'Langues', value: 'Français, Néerlandais' });
+    expect(fr.find((g) => g.id === 'activities').lines[0]).toEqual({ key: 'activities', label: 'Activités concernées', value: 'Clinique des Tilleuls' });
+    expect(fr.find((g) => g.id === 'web').lines).toContainEqual({ key: 'web.languages', label: 'Langues', value: 'Français, Néerlandais' });
     expect(fr.find((g) => g.id === 'social').lines[0]).toEqual({ label: 'Clinique des Tilleuls', value: 'Instagram, LinkedIn\u2002·\u20022–3 par semaine' });
     const en = summarise(answers, ENTITIES, 'en');
-    expect(en.find((g) => g.id === 'web').lines).toContainEqual({ label: 'The current site', value: 'Needs a refresh' });
+    expect(en.find((g) => g.id === 'web').lines).toContainEqual({ key: 'web.state', label: 'The current site', value: 'Needs a refresh' });
   });
 });
 

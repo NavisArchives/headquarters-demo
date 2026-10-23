@@ -352,15 +352,22 @@ describe('F31: tailored questionnaires, templates, the client typing, short link
       expect((await post(database, `/live/${token}/answer`, { key: 'light.practice.name', value: 'X' })).status).toBe(400);
       expect((await post(database, `/live/${token}/answer`, { key: 'light.domain.name', value: 'x'.repeat(301) })).status).toBe(400);
       expect((await post(database, `/live/${token}/answer`, { key: 'light.domain.name', value: { a: 1 } })).status).toBe(400);
-      // At most 30 a minute.
-      let last;
-      for (let i = 0; i < 31; i += 1) last = await post(database, `/live/${token}/answer`, { key: 'light.start.date', value: `mars ${i}` });
-      expect(last.status).toBe(429);
+      // At most 60 a minute (a phone questionnaire saves on every tap).
+      // One fixed clock, so the 61 writes never straddle a minute's turn on a slow machine.
+      const at = Date.now();
+      let refused = null;
+      for (let i = 0; i < 61 && !refused; i += 1) {
+        try { await pdb.clientWrite(database, token, 'light.start.date', `mars ${i}`, at); } catch (error) { refused = { i, error }; }
+      }
+      expect(refused?.error).toBeInstanceOf(pdb.TooManyWrites);
+      // The 61st write in a minute at the latest (one written earlier in this test may share the minute).
+      expect(refused.i).toBeGreaterThanOrEqual(59);
+      expect(refused.i).toBeLessThanOrEqual(60);
       // A revoked link writes nothing.
       await pdb.revokeLiveLink(database, made.id);
       expect((await post(database, `/live/${token}/answer`, { key: 'light.start.date', value: 'avril' })).status).toBe(404);
     });
-  });
+  }, 30000);
 
   it('keeps the first 64-character links working until they expire', async () => {
     await withDatabase(async (database) => {
@@ -435,5 +442,164 @@ describe('onboarding.example.com: a Realis client’s page on Realis Studio’s 
     expect(liveUrl('realis', 'fontaine-k7q2mx')).toBe('https://onboarding.example.com/fontaine-k7q2mx');
     expect(liveUrl('archive', 'lumen-k7q2mx')).toBe('https://hq.example.com/live/lumen-k7q2mx');
     expect(liveUrl('realis', 'x-aaaaaa', { demoOrigin: 'http://localhost:8790' })).toBe('http://localhost:8790/live/x-aaaaaa');
+  });
+});
+
+/* ---- the phone questionnaire (22 Oct) ---- */
+
+const PHONE = {
+  sections: ['c-parcours', 'c-projets'],
+  customSections: [{ id: 'c-parcours', title: 'Ton parcours' }, { id: 'c-projets', title: 'Tes projets' }],
+  off: [], media: [], clientAnswers: true, tu: true,
+  custom: [
+    { key: 'custom.p1', section: 'c-parcours', type: 'text', label: 'Année de fondation ?' },
+    { key: 'custom.p2', section: 'c-parcours', type: 'chips', label: 'Tes missions ?', max: 2, options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }] },
+    { key: 'custom.p3', section: 'c-projets', type: 'choice', label: 'Ton client type ?', options: [{ id: 'x', label: 'X' }, { id: 'y', label: 'Y' }] },
+    { key: 'custom.p4', section: 'c-projets', type: 'long', label: 'Des prix ?', optional: true },
+  ],
+};
+
+describe('the phone questionnaire: question types, the client answering on his own, received times', () => {
+  it('takes own sections and typed own questions, and refuses broken ones', async () => {
+    const { cleanConfig, resolveSections } = await import('../src/public/assets/onboarding-form.js');
+    const clean = cleanConfig(PHONE);
+    expect(clean).toMatchObject({ clientAnswers: true, tu: true, customSections: PHONE.customSections });
+    expect(resolveSections(clean).map((s) => [s.id, s.fields.map((f) => f.type)])).toEqual([['c-parcours', ['text', 'chips']], ['c-projets', ['choice', 'long']]]);
+    expect(() => cleanConfig({ ...PHONE, custom: [{ ...PHONE.custom[1], max: 9 }] })).toThrow(/max/);
+    expect(() => cleanConfig({ ...PHONE, custom: [{ ...PHONE.custom[2], options: [{ id: 'x', label: 'X' }] }] })).toThrow(/2 to 12/);
+    expect(() => cleanConfig({ ...PHONE, custom: [{ ...PHONE.custom[0], section: 'c-nope' }] })).toThrow(/section/);
+    expect(() => cleanConfig({ ...PHONE, custom: [PHONE.custom[0], PHONE.custom[0]] })).toThrow(/share the key/);
+    // An own question without a type is long text, as before.
+    expect(cleanConfig({ ...PHONE, custom: [{ key: 'custom.z', section: 'c-projets', label: 'Libre' }] }).custom[0].type).toBe('long');
+  });
+
+  it('lets the client answer choices only when his setup says he answers on his own, within the max', async () => {
+    await withDatabase(async (database) => {
+      const made = await pdb.createProspect(database, MARCHAL);
+      await pdb.updateProspect(database, made.id, { form_config: PHONE });
+      const { token } = await pdb.ensureLiveLink(database, made.id);
+      const ok = (key, value) => post(database, `/live/${token}/answer`, { key, value });
+      expect((await ok('custom.p2', ['a', 'b'])).status).toBe(200);
+      expect((await ok('custom.p2', ['a', 'b', 'c'])).status).toBe(400); // over the max
+      expect((await ok('custom.p2', ['zz'])).status).toBe(400); // not an option
+      expect((await ok('custom.p3', 'y')).status).toBe(200);
+      expect((await ok('custom.p3', ['y'])).status).toBe(400); // one choice is a string
+      expect((await ok('custom.p1', '2011')).status).toBe(200);
+      const form = await pdb.getProspect(database, made.id);
+      expect(form.onboarding).toMatchObject({ 'custom.p2': ['a', 'b'], 'custom.p3': 'y', 'custom.p1': '2011' });
+      // When it came in, and from whom.
+      expect(form.onboarding_meta['custom.p3']).toMatchObject({ by: 'client' });
+      expect(Date.parse(form.onboarding_meta['custom.p3'].at)).toBeGreaterThan(Date.now() - 60000);
+      // Andy's own answers are marked as his; a cleared answer clears its time.
+      await pdb.saveOnboarding(database, made.id, { 'custom.p4': 'Prix X' });
+      await ok('custom.p1', null);
+      const after = await pdb.getProspect(database, made.id);
+      expect(after.onboarding_meta['custom.p4'].by).toBe('andy');
+      expect(after.onboarding_meta['custom.p1']).toBeUndefined();
+      // Without « the client answers on his phone », choices stay Andy's.
+      await pdb.updateProspect(database, made.id, { form_config: { ...PHONE, clientAnswers: false } });
+      expect((await ok('custom.p3', 'x')).status).toBe(400);
+    });
+  });
+
+  it('serves one question per screen, essentials first, with nothing internal', async () => {
+    await withDatabase(async (database) => {
+      const made = await pdb.createProspect(database, MARCHAL);
+      await pdb.updateProspect(database, made.id, { form_config: PHONE });
+      const { token } = await pdb.ensureLiveLink(database, made.id);
+      const res = await live(database, `/live/${token}`);
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain('id="flow-data"');
+      const data = JSON.parse(/<script type="application\/json" id="flow-data">([\s\S]*?)<\/script>/.exec(html)[1]);
+      expect(data.questions.map((q) => q.key)).toEqual(['custom.p1', 'custom.p2', 'custom.p3', 'custom.p4']);
+      expect(data.questions.at(-1).optional).toBe(true);
+      expect(data.tu).toBe(true);
+      for (const secret of ['helene@example.com', 'price anchor', 'Meeting at the clinic', 'surgeons-demo/marchal', '1a116b914055d29d', '€']) {
+        expect(html).not.toContain(secret);
+      }
+    });
+  });
+
+  it('cannot be broken out of by what someone typed', async () => {
+    const { flowModel, flowPage } = await import('../src/worker/flow.js');
+    const model = flowModel({ name: '</script><script>alert(1)</script>', brand: 'realis', config: PHONE, answers: { 'custom.p1': '</script><img src=x>' } });
+    const html = flowPage(model, 'n');
+    expect(html).not.toContain('</script><script>alert(1)');
+    expect(html).not.toContain('<img src=x>');
+  });
+});
+
+describe('approval mode and the client accent (24 Oct)', () => {
+  const APPROVAL = {
+    sections: ['c-textes'], customSections: [{ id: 'c-textes', title: 'Textes' }], off: [], media: [],
+    clientAnswers: true, accent: '#A7DBBB',
+    custom: [{ key: 'custom.t1', section: 'c-textes', type: 'approve', label: 'Le titre', content: 'Restaurer, transformer, transmettre.' }],
+  };
+
+  it('needs the content to approve, and a real colour', async () => {
+    const { cleanConfig } = await import('../src/public/assets/onboarding-form.js');
+    expect(cleanConfig(APPROVAL)).toMatchObject({ accent: '#A7DBBB', custom: [{ type: 'approve', content: 'Restaurer, transformer, transmettre.' }] });
+    expect(() => cleanConfig({ ...APPROVAL, custom: [{ ...APPROVAL.custom[0], content: '' }] })).toThrow(/content/);
+    expect(() => cleanConfig({ ...APPROVAL, accent: 'red; background:url(x)' })).toThrow(/accent/);
+  });
+
+  it('lets the client approve or ask for a change with a note, and shows Andy which', async () => {
+    await withDatabase(async (database) => {
+      const made = await pdb.createProspect(database, MARCHAL);
+      await pdb.updateProspect(database, made.id, { form_config: APPROVAL });
+      const { token } = await pdb.ensureLiveLink(database, made.id);
+      const ok = (key, value) => post(database, `/live/${token}/answer`, { key, value });
+      expect((await ok('custom.t1', 'maybe')).status).toBe(400);
+      expect((await ok('custom.t1', 'changed')).status).toBe(200);
+      expect((await ok('custom.t1.note', 'Plutôt « rénover »')).status).toBe(200);
+      expect((await ok('custom.zz.note', 'x')).status).toBe(400); // a note only belongs to an approval
+      const p = await pdb.getProspect(database, made.id);
+      const { summarise, resolveSections } = await import('../src/public/assets/onboarding-form.js');
+      const lines = summarise(p.onboarding, [], 'fr', resolveSections(p.config)).flatMap((g) => g.lines);
+      expect(lines[0].value).toBe('À modifier : Plutôt « rénover »');
+      expect(p.onboarding_meta['custom.t1.note'].by).toBe('client');
+      const page = await (await live(database, `/live/${token}`)).text();
+      expect(page).toContain(':root { --accent: #A7DBBB; }');
+      expect(page).toContain('Restaurer, transformer, transmettre.');
+    });
+  });
+});
+
+describe('« Autre », the client’s own closing lines, and the question-file converter (24 Oct)', () => {
+  const WITH_OTHER = {
+    sections: ['c-a'], customSections: [{ id: 'c-a', title: 'A' }], off: [], media: [], clientAnswers: true,
+    thanks: 'Merci Louis !', optionalIntro: 'Encore quelques-unes.',
+    custom: [{ key: 'custom.o1', section: 'c-a', type: 'chips', label: 'Matériaux ?', max: 2, other: true, options: [{ id: 'chaux', label: 'Chaux' }, { id: 'chanvre', label: 'Chanvre' }] }],
+  };
+
+  it('adds « Autre » and lets the client type what, and reads it back for Andy', async () => {
+    await withDatabase(async (database) => {
+      const made = await pdb.createProspect(database, MARCHAL);
+      await pdb.updateProspect(database, made.id, { form_config: WITH_OTHER });
+      const { token } = await pdb.ensureLiveLink(database, made.id);
+      const ok = (key, value) => post(database, `/live/${token}/answer`, { key, value });
+      expect((await ok('custom.o1', ['chaux', 'autre'])).status).toBe(200);
+      expect((await ok('custom.o1.other', 'Terre crue')).status).toBe(200);
+      const p = await pdb.getProspect(database, made.id);
+      const { summarise, resolveSections } = await import('../src/public/assets/onboarding-form.js');
+      expect(summarise(p.onboarding, [], 'fr', resolveSections(p.config))[0].lines[0].value).toBe('Chaux, Autre : Terre crue');
+      const html = await (await live(database, `/live/${token}`)).text();
+      expect(html).toContain('"thanks":"Merci Louis !"');
+      expect(html).toContain('"optionalIntro":"Encore quelques-unes."');
+    });
+  });
+
+  it('turns a client question file into a checked setup', async () => {
+    const { setupFrom } = await import('../scripts/questionnaire-from-json.mjs');
+    const setup = setupFrom({
+      address: 'tu', thanks: 'Merci !', optional_intro: 'Encore ?',
+      essentials: [{ key: 'rav.founded', type: 'short', label: 'Année ?' }, { key: 'rav.expert', type: 'multi', max: 2, other: true, label: 'Expert ?', options: ['Expertises judiciaires', 'Conseil PEB'] }],
+      optional: [{ key: 'rav.email', type: 'single', label: 'E-mail ?', options: ['a@x.be', 'b@x.be'] }],
+    });
+    expect(setup).toMatchObject({ clientAnswers: true, tu: true, thanks: 'Merci !', optionalIntro: 'Encore ?', sections: ['c-essentiel', 'c-en-plus'] });
+    expect(setup.custom.map((q) => [q.key, q.type, Boolean(q.optional)])).toEqual([['custom.founded', 'text', false], ['custom.expert', 'chips', false], ['custom.email', 'choice', true]]);
+    expect(setup.custom[1].options.map((o) => o.id)).toEqual(['expertises-judiciaires', 'conseil-peb']);
+    expect(() => setupFrom({ essentials: [{ key: 'x.y', type: 'slider', label: 'Q' }] })).toThrow(/unknown type/);
   });
 });
