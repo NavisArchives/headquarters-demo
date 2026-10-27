@@ -29,6 +29,7 @@ import { openLeadPopup } from './leads-popup.js';
 import { fetchReviews, scanReplies } from '../replies-ui.js';
 import { loadProfile, openProfileEditor } from './leads-profile.js';
 import { openAddLead } from './add-lead.js';
+import { openCulling, closeCulling } from './leads-cull.js';
 
 const TAB_KEY = 'hq.leads.business';
 const SORT_KEY = 'hq.leads.sort';
@@ -251,6 +252,14 @@ export async function renderLeads(ctx) {
     toast(`Exported ${visible.length} lead${visible.length === 1 ? '' : 's'}`);
   });
   actions.appendChild(exportBtn);
+
+  // Quick personalization: the coded leads (S1…, B1…, F1…) one by one, to open,
+  // look at and mark while Andy dictates his notes in the MARKETING chat.
+  const cullBtn = el('button', 'chip-btn', 'Quick personalization');
+  cullBtn.type = 'button';
+  cullBtn.title = 'Open each coded lead\'s site, mark it, dictate your notes by its code';
+  cullBtn.addEventListener('click', () => openCulling(leads, { onChanged: () => refresh() }));
+  actions.appendChild(cullBtn);
 
   head.appendChild(actions);
   fragment.appendChild(head);
@@ -748,6 +757,7 @@ export async function renderLeads(ctx) {
   const onKeydown = (event) => {
     if (!root.isConnected) { detach(); return; }
     if (document.querySelector('.scrim')) return; // the popup owns the keyboard
+    if (document.querySelector('.cull')) return; // so does Quick personalization
     const tag = (event.target?.tagName || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
 
@@ -766,6 +776,7 @@ export async function renderLeads(ctx) {
   };
 
   function detach() {
+    closeCulling();
     document.removeEventListener('keydown', onKeydown);
     document.removeEventListener('click', onDocumentClick);
     if (teardown === detach) teardown = null;
