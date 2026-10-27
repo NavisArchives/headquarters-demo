@@ -643,7 +643,7 @@ export async function ordersSection(navigate) {
     eyebrow.querySelectorAll('.n').forEach((n) => n.remove());
     eyebrow.append(el('span', 'n', `${list.length}`));
     if (!list.length) {
-      body.append(el('p', 'hint', 'An order says what a client is charged for — a build, a monthly fee, a day rate, an hourly rate. Start one here, or from a project page, a lead or a mission.'));
+      body.append(el('p', 'ord-empty', 'An order says what a client is charged for — a build, a monthly fee, a day rate, an hourly rate. Start one here, or from a project page, a lead or a mission.'));
       return;
     }
     for (const order of list) {

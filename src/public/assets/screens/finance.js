@@ -127,7 +127,10 @@ export function invoiceRow(invoice, { navigate, onOpen } = {}) {
   const row = el('div', 'invoice-row');
 
   const id = el('div', 'ir-id');
-  id.append(el('b', null, invoice.number || 'Draft'), el('span', null, invoice.subject || 'Untitled'));
+  // The title stops at two lines; the whole of it is in the tooltip (NIRMATA F1, 28 Oct).
+  const subject = el('span', 'ir-subject', invoice.subject || 'Untitled');
+  subject.title = invoice.subject || '';
+  id.append(el('b', null, invoice.number || 'Draft'), subject);
 
   const who = el('div', 'ir-who');
   if (invoice.client_name) who.append(el('span', null, invoice.client_name));
