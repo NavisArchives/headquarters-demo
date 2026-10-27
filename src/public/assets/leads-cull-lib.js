@@ -1,7 +1,7 @@
 // Quick personalization (« culling mode »), the pure part (Andy, 27 Oct).
 //
 // Andy opens each coded lead's site, looks, and dictates what is wrong with it
-// in the MARKETING chat, naming the lead by its code (S3, B12, F7). LEADS writes
+// in the LEADS chat, naming the lead by its code (S3, B12, F7). LEADS writes
 // the codes into the row's `extra.code` (letter = market: S Suisse romande,
 // B Belgium, F France), once, never reused. Here they are read, sorted and
 // filtered; the marks are the lead's own state, so a re-import never touches

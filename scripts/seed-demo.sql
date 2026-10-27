@@ -144,4 +144,5 @@ INSERT INTO leads (uid, dataset, id, business, name, website, category, subcateg
  ('suisse-romande-demo/bureau-jura', 'suisse-romande-demo', 'bureau-jura', 'Web design', 'Bureau Jura Architectes', 'https://example.com/bureau-jura', 'Architecture', 'Studio', 'Delémont', 'Jura', 'Jura', 'Switzerland', '["FR"]', 'info@bureau-jura.example', NULL, 'info@bureau-jura.example', 'email', 71, 'Warm', NULL, '{"extra":{"code":"S10"}}', datetime('now'));
 UPDATE leads SET payload = json_set(payload, '$.extra.code', 'B1') WHERE uid = 'web-redesign-demo/atelier-meridian';
 UPDATE leads SET payload = json_set(payload, '$.extra.code', 'B2') WHERE uid = 'web-redesign-demo/studio-berg';
-UPDATE leads SET payload = json_set(payload, '$.extra.code', 'F1') WHERE uid = 'web-redesign-demo/cabinet-rousseau';
+-- F is France: the demo lead coded F1 sits in a French town.
+UPDATE leads SET payload = json_set(payload, '$.extra.code', 'F1'), city = 'Lille', area = 'Nord', region = 'Hauts-de-France', country = 'France' WHERE uid = 'web-redesign-demo/cabinet-rousseau';

@@ -2,8 +2,8 @@
 //
 // One line per coded lead (S1…, B1…, F1…): the code, big enough to read
 // aloud; the name, town and sector; one « Open site » button; and the three
-// marks. Andy opens a site, looks, and says « S3: … » in the MARKETING chat;
-// MARKETING writes the email from his words. Nothing is written here except
+// marks. Andy opens a site, looks, and says « S3: … » in the LEADS chat;
+// LEADS writes the email from his words. Nothing is written here except
 // the marks, which are the lead's own state (see leads-cull-lib.js).
 //
 // Keys: ↑/↓ or j/k move · Enter or o opens the site · 1 ✓ noted · 2 ✕ skip ·
@@ -64,7 +64,7 @@ export function openCulling(leads, { onChanged } = {}) {
 
   const head = el('div', 'cull-head');
   const titleBox = el('div', 'cull-title');
-  titleBox.append(el('h2', null, 'Quick personalization'), el('p', 'cull-sub', 'Open a site, look, then say its code and what you see in the MARKETING chat.'));
+  titleBox.append(el('h2', null, 'Quick personalization'), el('p', 'cull-sub', 'Open a site, look, then say its code and what you see in the LEADS chat.'));
   const counter = el('p', 'cull-counter');
   const close = el('button', 'chip-btn', 'Close');
   close.type = 'button';

@@ -254,7 +254,7 @@ export async function renderLeads(ctx) {
   actions.appendChild(exportBtn);
 
   // Quick personalization: the coded leads (S1…, B1…, F1…) one by one, to open,
-  // look at and mark while Andy dictates his notes in the MARKETING chat.
+  // look at and mark while Andy dictates his notes in the LEADS chat.
   const cullBtn = el('button', 'chip-btn', 'Quick personalization');
   cullBtn.type = 'button';
   cullBtn.title = 'Open each coded lead\'s site, mark it, dictate your notes by its code';
