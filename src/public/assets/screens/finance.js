@@ -1028,26 +1028,6 @@ function archivedInvoice(invoice, dialog, reopen) {
 
 /* ------------------------------------------------- by year, by client --- */
 
-/** One year's card: what was invoiced, paid, and what is still open — owed
- *  (live) or not proven (archive). The cards of a row share one height. */
-function yearCard(label, figs, selected, onPick) {
-  const card = el('button', `year-card${selected ? ' is-on' : ''}`);
-  card.type = 'button';
-  card.setAttribute('aria-pressed', selected ? 'true' : 'false');
-  card.append(el('span', 'yc-year', label), el('b', 'yc-total', shortMoney(figs.invoiced_cents)));
-  const sub = el('span', 'yc-sub');
-  sub.append(document.createTextNode(`${figs.count} invoice${figs.count === 1 ? '' : 's'} · paid ${shortMoney(figs.paid_cents)}`));
-  card.append(sub);
-  const open = el('span', 'yc-open');
-  if (figs.unpaid_cents) open.append(el('span', 'yc-due', `unpaid ${shortMoney(figs.unpaid_cents)}`));
-  if (figs.unproven_cents) open.append(el('span', 'yc-unproven', `not proven ${shortMoney(figs.unproven_cents)}`));
-  if (!figs.unpaid_cents && !figs.unproven_cents) open.append(el('span', 'yc-clear', 'all paid'));
-  card.append(open);
-  card.append(el('span', 'yc-exp', figs.expenses_cents ? `expenses ${shortMoney(figs.expenses_cents)}` : '\u00a0'));
-  card.addEventListener('click', onPick);
-  return card;
-}
-
 function clientLine(c, selected, onPick) {
   const row = el('button', `client-sum${selected ? ' is-on' : ''}`);
   row.type = 'button';
@@ -1070,8 +1050,9 @@ function clientLine(c, selected, onPick) {
 }
 
 /**
- * The Invoices card: years across the top, the clients of the chosen year on
- * the left, that view's invoices on the right — each list scrolls on its own.
+ * The Invoices card: the clients of the chosen year on the left, that view's
+ * invoices on the right — each list scrolls on its own. The year itself is
+ * picked in the page's year dropdown (Andy, 27 Oct: no row of year cards).
  * Exported so the render test can build it without the API.
  */
 export function invoicesByYear(state, view, { navigate, onOpen, onChange, onExpenses } = {}) {
@@ -1082,18 +1063,13 @@ export function invoicesByYear(state, view, { navigate, onOpen, onChange, onExpe
   });
   const frag = document.createDocumentFragment();
 
-  const years = el('div', 'year-cards');
   const sum = (key) => all.years.reduce((s, y) => s + (y[key] ?? 0), 0);
   const allFigs = {
     count: sum('count'), invoiced_cents: sum('invoiced_cents'), paid_cents: sum('paid_cents'),
     unpaid_cents: sum('unpaid_cents'), unproven_cents: sum('unproven_cents'), expenses_cents: sum('expenses_cents'),
   };
-  years.append(yearCard('All years', allFigs, view.year == null, () => onChange?.({ ...view, year: null })));
-  for (const y of all.years) {
-    if (y.year == null) continue;
-    years.append(yearCard(String(y.year), y, view.year === y.year, () => onChange?.({ ...view, year: y.year })));
-  }
-  frag.append(years);
+  const zero = { count: 0, invoiced_cents: 0, paid_cents: 0, unpaid_cents: 0, unproven_cents: 0, expenses_cents: 0 };
+  const yearTotal = view.year == null ? allFigs : (all.years.find((y) => y.year === view.year) ?? zero);
 
   const split = el('div', 'money-split');
   const left = el('div', 'by-client');
@@ -1102,7 +1078,6 @@ export function invoicesByYear(state, view, { navigate, onOpen, onChange, onExpe
   if (onExpenses) leftHead.append(button('Expenses', () => onExpenses(view.year), 'btn small'));
   left.append(leftHead);
   const clientList = el('div', 'split-scroll');
-  const yearTotal = view.year == null ? allFigs : (all.years.find((y) => y.year === view.year) ?? allFigs);
   clientList.append(clientLine({
     name: 'All clients', count: yearTotal.count, invoiced_cents: yearTotal.invoiced_cents,
     paid_cents: yearTotal.paid_cents, unpaid_cents: yearTotal.unpaid_cents, unproven_cents: yearTotal.unproven_cents,
@@ -1118,7 +1093,11 @@ export function invoicesByYear(state, view, { navigate, onOpen, onChange, onExpe
   rightHead.append(el('p', 'eyebrow', title));
   const t = picked.total;
   const line = el('p', 'money-totals view-totals');
-  [['Invoiced', t.invoiced_cents], ['Paid', t.paid_cents], ['Unpaid', t.unpaid_cents], ['Not proven', t.unproven_cents]]
+  // Expenses belong to a year, not a client, so they join the line only when
+  // no client is picked, and only when there are any.
+  const expenses = view.clientId == null ? yearTotal.expenses_cents : 0;
+  [['Invoiced', t.invoiced_cents], ['Paid', t.paid_cents], ['Unpaid', t.unpaid_cents], ['Not proven', t.unproven_cents],
+    ...(expenses ? [['Expenses', expenses]] : [])]
     .forEach(([label, cents], i) => { if (i) line.append(el('i', 'sep', '·')); line.append(figure(label, shortMoney(cents))); });
   rightHead.append(line);
   right.append(rightHead);
@@ -1171,6 +1150,34 @@ function expensesPanel(expenses, year) {
 
 /* --------------------------------------------------------- the screen --- */
 
+/* The year dropdown: « All years » and every year with an invoice or an
+   expense, newest first, plus this year so the default always exists. */
+const YEAR_KEY = 'hq.finance.year';
+function savedYear() {
+  let v = null;
+  try { v = localStorage.getItem(YEAR_KEY); } catch { /* private window: this year */ }
+  if (v === 'all') return null;
+  return Number(v) || new Date().getFullYear();
+}
+function saveYear(year) {
+  try { localStorage.setItem(YEAR_KEY, year == null ? 'all' : String(year)); } catch { /* not remembered */ }
+}
+export function yearChoices(state) {
+  const { years } = moneyByYear(state.invoices, { expenses: state.expenses });
+  const set = new Set(years.map((y) => y.year).filter((y) => y != null));
+  set.add(new Date().getFullYear());
+  return [...set].sort((a, b) => b - a);
+}
+function fillYears(select, state, current) {
+  const options = [['all', 'All years'], ...yearChoices(state).map((y) => [String(y), String(y)])];
+  select.replaceChildren(...options.map(([value, label]) => {
+    const o = el('option', null, label);
+    o.value = value;
+    return o;
+  }));
+  select.value = current == null ? 'all' : String(current);
+}
+
 const STATS = [
   ['Outstanding', 'outstanding_cents', 'Asked for and not paid yet.'],
   ['Overdue', 'overdue_cents', 'Past its due date.'],
@@ -1194,9 +1201,16 @@ export async function renderFinance(ctx) {
   const state = {
     clients: [], invoices: [], projects: [], overview: null, expenses: [],
   };
-  // Which year and client the Invoices card shows. All years, all clients
-  // until Andy picks one.
-  const view = { year: null, clientId: null };
+  // Which year and client the Invoices card shows: the year Andy last picked
+  // (this year until he picks one), all clients.
+  const view = { year: savedYear(), clientId: null };
+  const yearPick = el('select', 'sortsel finance-year');
+  yearPick.setAttribute('aria-label', 'Year');
+  yearPick.addEventListener('change', () => {
+    view.year = yearPick.value === 'all' ? null : Number(yearPick.value);
+    saveYear(view.year);
+    drawList();
+  });
 
   async function refresh() {
     const [overview, clientsBody, invoicesBody, projectsBody, expensesBody] = await Promise.all([
@@ -1225,6 +1239,7 @@ export async function renderFinance(ctx) {
     }
 
     list.replaceChildren(el('h2', null, 'Invoices'));
+    yearPick.hidden = !state.invoices.length;
     if (!state.invoices.length) {
       list.append(emptyState(
         'Your first invoice starts here',
@@ -1236,6 +1251,7 @@ export async function renderFinance(ctx) {
   }
 
   function drawList() {
+    fillYears(yearPick, state, view.year);
     list.replaceChildren(el('h2', null, 'Invoices'));
     list.append(invoicesByYear(state, view, {
       navigate,
@@ -1267,6 +1283,7 @@ export async function renderFinance(ctx) {
     }, 'btn primary'),
     button('Clients', () => clientsPanel(state, refresh)),
     button('Invoice details', issuerEditor),
+    yearPick,
   );
 
   root.append(head, totals, list, orders);

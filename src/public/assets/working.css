@@ -321,25 +321,9 @@
 .field-hint { display: block; margin-top: 4px; font-size: 12px; line-height: 1.4; color: var(--muted); }
 
 /* ---------- invoices by year and by client (archive 2023–2026) ----------
-   Years across the top (one row, equal heights), the chosen year's clients
+   The year comes from the page's year dropdown; the chosen year's clients
    on the left, its invoices on the right. The page does not grow with the
    archive: each of the two lists scrolls inside its own column. */
-.year-cards { display:grid; gap:10px; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); margin:2px 0 14px; }
-.year-card {
-  display:flex; flex-direction:column; gap:2px; text-align:left; font:inherit; color:inherit; cursor:pointer;
-  padding:10px 12px; border-radius:var(--r-sm); border:1px solid var(--line-soft); background:transparent;
-}
-.year-card:hover, .year-card:focus-visible { border-color:var(--green); }
-.year-card.is-on { border-color:var(--green); background:var(--green-soft); }
-.yc-year { font-family:var(--mono); font-size:var(--micro); letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
-.yc-total { font-size:18px; font-weight:500; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
-.yc-sub, .yc-open, .yc-exp { font-size:12px; line-height:1.4; color:var(--ink-2); font-variant-numeric:tabular-nums; }
-.yc-open { display:flex; flex-wrap:wrap; gap:2px 10px; }
-.yc-due { color:var(--amber); }
-.yc-unproven { color:var(--idle); }
-.yc-clear { color:var(--green); }
-.yc-exp { color:var(--muted); margin-top:auto; }
-
 .money-split { display:grid; gap:16px; grid-template-columns:minmax(260px, 1fr) minmax(0, 2.4fr); align-items:stretch; }
 .by-client, .by-invoice { display:flex; flex-direction:column; min-width:0; min-height:0; }
 .split-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 12px; min-height:34px; margin-bottom:8px; }
