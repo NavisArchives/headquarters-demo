@@ -119,3 +119,7 @@
   .cull-kit__files { grid-template-columns: 1fr; }
   .cull-kit__file { min-height: 44px; }
 }
+
+/* While the message sheet is open, the toast moves to the top so it never covers
+   the documents at the sheet's bottom edge (NIRMATA M5, 28 Oct). */
+body:has(.cull-sheet) .toast { bottom: auto; top: calc(14px + env(safe-area-inset-top, 0px)); }
