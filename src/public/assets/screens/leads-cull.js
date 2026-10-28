@@ -21,7 +21,7 @@ import { toast } from '../leads-ui.js';
 import { normalizeLead } from '../leads-lib.js';
 import {
   MARKETS, MARK_FILTERS, TRAVEL_FILTERS, codeOf, marksOf, togglePatch, cullView, cullCounts,
-  isPersonal, offerOf, applyHow, travelMessage,
+  isPersonal, offerOf, applyHow, travelMessage, seenOf, sendBadge,
 } from '../leads-cull-lib.js';
 
 /** Andy's application kit, in Drive « TRAVEL KIT » (also on his Desktop). */
@@ -171,13 +171,28 @@ export function openCulling(leads, { onChanged } = {}) {
 
     row.append(el('b', 'cull-code', c.code));
     const who = el('div', 'cull-who');
-    who.append(el('b', null, lead.name || lead.business));
+    const name = el('b', null, lead.name || lead.business);
+    // A row that may not be emailed says so (LEADS's extra.sendable); there is
+    // no send path from here either way.
+    const badge = travel ? null : sendBadge(lead);
+    if (badge) {
+      const nameLine = el('span', 'cull-name');
+      const pill = el('span', `cull-badge is-${badge.kind}`, badge.label);
+      if (badge.why) pill.title = badge.why;
+      nameLine.append(name, pill);
+      who.append(nameLine);
+    } else {
+      who.append(name);
+    }
     if (travel) {
       who.append(el('small', null, [lead.city, applyHow(lead).label].filter(Boolean).join(' · ')));
       const offer = offerOf(lead);
       if (offer) who.append(el('small', 'cull-offer', `Offers: ${offer}`));
     } else {
       who.append(el('small', null, [lead.city, lead.subcategory || lead.category].filter(Boolean).join(' · ') || '—'));
+      // What LEADS saw on the site, as a hint for Andy's look (never email text).
+      const seen = seenOf(lead);
+      if (seen) who.append(el('small', 'cull-seen', seen));
     }
     row.append(who);
 
@@ -205,6 +220,8 @@ export function openCulling(leads, { onChanged } = {}) {
   }
 
   function paintRows() {
+    // One height for every row in the view: three lines as soon as one row has a hint.
+    list.classList.toggle('has-hints', rows.some((l) => !isPersonal(codeOf(l).letter) && seenOf(l)));
     list.replaceChildren(...rows.map(rowFor));
     if (!rows.length) {
       list.append(el('p', 'cull-empty', cullCounts(leads, 'all').all

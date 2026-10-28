@@ -20,12 +20,18 @@
 //   ✕ skip = stage « passed »
 // Exported for the screen and the test; no DOM here.
 
-export const CODE_RE = /^([SBFP])(\d+)$/;
+// G United Kingdom, I Ireland, N Nordics, D Germany (LEADS, 29 Oct): research and
+// one-to-one markets; whether each row may be emailed is extra.sendable, below.
+export const CODE_RE = /^([SBFPGIND])(\d+)$/;
 
 export const MARKETS = [
   { v: 'S', label: 'Suisse romande' },
   { v: 'B', label: 'Belgium' },
   { v: 'F', label: 'France' },
+  { v: 'G', label: 'United Kingdom' },
+  { v: 'I', label: 'Ireland' },
+  { v: 'N', label: 'Nordics' },
+  { v: 'D', label: 'Germany' },
   { v: 'P', label: 'Travel stays', personal: true },
 ];
 
@@ -56,7 +62,7 @@ export function codeOf(lead) {
   return m ? { letter: m[1], n: Number(m[2]), code: raw } : null;
 }
 
-const LETTER_ORDER = { S: 0, B: 1, F: 2, P: 3 };
+const LETTER_ORDER = { S: 0, B: 1, F: 2, G: 3, I: 4, N: 5, D: 6, P: 7 };
 
 /** Coded leads only, in market order (S, B, F) then by number: S2 before S10. */
 export function codedLeads(leads = []) {
@@ -199,3 +205,29 @@ export function travelMessage(lead, lang = 'en') {
   ].join('\n');
 }
 
+
+/* ------------------------------------- hints and send rules (S/B/F/G/I/N/D) --- */
+
+/** LEADS's « seen: … » note (what was observed on the site), as a culling hint
+ *  for Andy. Never email text. Null when the row has none. */
+export function seenOf(lead, max = 140) {
+  const ev = String(lead?.evidence ?? '').trim();
+  if (!/^seen:/i.test(ev)) return null;
+  const text = ev.replace(/\s+/g, ' ');
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
+/**
+ * Whether this row may be emailed at all, from LEADS's extra.sendable:
+ *   'pending-andy' → « pending Andy » (UK/IE/SE/FI/NO: one-to-one only, once
+ *                    Andy widens the BE/LU/FR cold-email rule in chat)
+ *   'no'           → « research only » (DE/DK, or a UK sole trader)
+ * `why` is LEADS's own sendRule. Null for sendable rows (and rows without it).
+ */
+export function sendBadge(lead) {
+  const v = String(lead?.extra?.sendable ?? '').trim().toLowerCase();
+  const why = String(lead?.extra?.sendRule ?? '').trim();
+  if (v === 'pending-andy') return { kind: 'pending', label: 'pending Andy', why };
+  if (v === 'no') return { kind: 'research', label: 'research only', why };
+  return null;
+}

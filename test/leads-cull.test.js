@@ -2,7 +2,7 @@
 // their order, and the three marks mapped onto the lead's own state.
 import { describe, it, expect } from 'vitest';
 import {
-  codeOf, codedLeads, marksOf, togglePatch, cullView, cullCounts, offerOf, applyHow, travelMessage,
+  codeOf, codedLeads, marksOf, togglePatch, cullView, cullCounts, offerOf, applyHow, travelMessage, seenOf, sendBadge,
 } from '../src/public/assets/leads-cull-lib.js';
 
 const lead = (code, stage = 'new', starred = false, extra = {}) => ({
@@ -58,7 +58,7 @@ describe('the view and the counter', () => {
   it('counts « noted / total » for the chosen market', () => {
     const s = cullCounts(all, 'S');
     expect(s).toMatchObject({ total: 3, noted: 1, skipped: 1 });
-    expect(cullCounts(all).byMarket).toEqual({ S: 3, B: 1, F: 1, P: 0 });
+    expect(cullCounts(all).byMarket).toEqual({ S: 3, B: 1, F: 1, G: 0, I: 0, N: 0, D: 0, P: 0 });
     expect(cullCounts(all).all).toBe(5);
   });
 });
@@ -109,5 +109,33 @@ describe('P · Travel stays (Andy\'s personal list)', () => {
     expect(en).not.toContain('eco-lodge —');
     expect(en.trim().endsWith('Andy')).toBe(true);
     expect(travelMessage({ name: 'Casa Alba' }, 'es')).toMatch(/^Hola,/);
+  });
+});
+
+describe('G/I/N/D markets, the « seen » hint and the send rule (LEADS, 29 Oct)', () => {
+  it('reads G, I, N and D codes, ordered after S/B/F and before P', () => {
+    for (const c of ['G1', 'I2', 'N3', 'D4']) expect(codeOf(lead(c))?.code).toBe(c);
+    expect(codeOf(lead('X1'))).toBeNull();
+    const order = codedLeads([lead('P1'), lead('D1'), lead('N1'), lead('I1'), lead('G1'), lead('F1'), lead('S1')]).map((l) => l.extra.code);
+    expect(order).toEqual(['S1', 'F1', 'G1', 'I1', 'N1', 'D1', 'P1']);
+  });
+
+  it('keeps G/I/N/D in « All » (they are not personal) with their own tabs', () => {
+    const rows = [lead('S1'), lead('G1'), lead('D1'), lead('P1')];
+    expect(cullView(rows, { market: 'all' }).map((l) => l.extra.code)).toEqual(['S1', 'G1', 'D1']);
+    expect(cullCounts(rows).byMarket).toMatchObject({ G: 1, D: 1, I: 0, N: 0 });
+  });
+
+  it('shows the « seen » note as a hint only when LEADS wrote one', () => {
+    expect(seenOf({ evidence: 'seen: menu breaks on a phone' })).toBe('seen: menu breaks on a phone');
+    expect(seenOf({ evidence: 'Opened profile' })).toBeNull();
+    expect(seenOf({})).toBeNull();
+  });
+
+  it('badges rows that may not be emailed: pending Andy, research only; nothing for sendable rows', () => {
+    expect(sendBadge({ extra: { sendable: 'pending-andy', sendRule: 'one-to-one only' } })).toEqual({ kind: 'pending', label: 'pending Andy', why: 'one-to-one only' });
+    expect(sendBadge({ extra: { sendable: 'no' } })).toMatchObject({ kind: 'research', label: 'research only' });
+    expect(sendBadge({ extra: { sendable: 'yes' } })).toBeNull();
+    expect(sendBadge({ extra: {} })).toBeNull();
   });
 });
