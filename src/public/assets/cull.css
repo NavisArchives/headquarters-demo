@@ -123,3 +123,7 @@
 /* While the message sheet is open, the toast moves to the top so it never covers
    the documents at the sheet's bottom edge (NIRMATA M5, 28 Oct). */
 body:has(.cull-sheet) .toast { bottom: auto; top: calc(14px + env(safe-area-inset-top, 0px)); }
+
+/* « Documents » is for the Travel tab only. HQ's phone rules give .chip-btn a display,
+   which would beat the hidden attribute, so hidden is made explicit here. */
+.cull-head-end .chip-btn[hidden] { display: none !important; }
