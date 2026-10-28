@@ -48,6 +48,10 @@
 .cull-empty { margin: 12px 2px; font-size: 13.5px; color: var(--muted); }
 .cull-keys { margin: 0; font-size: 12px; color: var(--muted); }
 
+/* The list dropdown is the phone's; desktops keep the chips. Short chip labels likewise. */
+.cull-market-select { display: none; }
+.cull-chip .s { display: none; }
+
 /* G/I/N/D and the rest: LEADS's « seen: … » hint, and whether a row may be emailed. */
 .cull-list.has-hints .cull-row:not(.is-travel) { height: 84px; }
 .cull-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -103,7 +107,14 @@
   .cull-head-end .chip-btn { min-height: 44px; }
   /* Filters (M1, M2): every chip visible, wrapping onto as many lines as it needs,
      never a row scrolled sideways with chips cut at either edge. */
-  .cull-filters { display: grid; gap: 6px; }
+  .cull-filters { display: grid; gap: 8px; }
+  /* I2: the lists are one dropdown; the mark filters one row of short chips. */
+  .cull-market-select { display: block; width: 100%; min-height: 44px; }
+  .cull-markets { display: none; }
+  .cull-marks-filter { flex-wrap: nowrap; }
+  .cull-marks-filter .cull-chip { flex: 1 1 0; min-width: 0; padding: 0 6px; justify-content: center; }
+  .cull-chip .l { display: none; }
+  .cull-chip .s { display: inline; }
   .cull-seg { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
   .cull-chip { flex: none; white-space: nowrap; min-height: 40px; }
   /* Two lines per lead: code + name, then Open site + the three marks. */

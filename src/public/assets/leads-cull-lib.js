@@ -40,19 +40,19 @@ export const PERSONAL = new Set(MARKETS.filter((m) => m.personal).map((m) => m.v
 export const isPersonal = (letter) => PERSONAL.has(letter);
 
 export const TRAVEL_FILTERS = [
-  { v: 'all', label: 'All' },
-  { v: 'todo', label: 'To do' },
-  { v: 'email', label: '✉ Email' },
-  { v: 'form', label: '✎ Form' },
-  { v: 'skip', label: '✕ Skip' },
+  { v: 'all', label: 'All', short: 'All' },
+  { v: 'todo', label: 'To do', short: 'To do' },
+  { v: 'email', label: '✉ Email', short: '✉' },
+  { v: 'form', label: '✎ Form', short: '✎' },
+  { v: 'skip', label: '✕ Skip', short: '✕' },
 ];
 
 export const MARK_FILTERS = [
-  { v: 'all', label: 'All' },
-  { v: 'todo', label: 'To do' },
-  { v: 'noted', label: '✓ Noted' },
-  { v: 'skip', label: '✕ Skip' },
-  { v: 'priority', label: '★ Priority' },
+  { v: 'all', label: 'All', short: 'All' },
+  { v: 'todo', label: 'To do', short: 'To do' },
+  { v: 'noted', label: '✓ Noted', short: '✓' },
+  { v: 'skip', label: '✕ Skip', short: '✕' },
+  { v: 'priority', label: '★ Priority', short: '★' },
 ];
 
 /** `{ letter, n, code }` for a lead with a valid code, else null. */

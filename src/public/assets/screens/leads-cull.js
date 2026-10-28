@@ -104,11 +104,15 @@ export function openCulling(leads, { onChanged } = {}) {
   head.append(titleBox, headEnd);
 
   const filters = el('div', 'cull-filters');
-  const marketRow = el('div', 'cull-seg');
+  const marketRow = el('div', 'cull-seg cull-markets');
   marketRow.setAttribute('aria-label', 'Market');
-  const markRow = el('div', 'cull-seg');
+  // On a phone the lists are one dropdown, not rows of chips (NIRMATA I2, 29 Oct).
+  const marketPick = el('select', 'sortsel cull-market-select');
+  marketPick.setAttribute('aria-label', 'List');
+  marketPick.addEventListener('change', () => setView({ market: marketPick.value }));
+  const markRow = el('div', 'cull-seg cull-marks-filter');
   markRow.setAttribute('aria-label', 'Mark');
-  filters.append(marketRow, markRow);
+  filters.append(marketPick, marketRow, markRow);
 
   const list = el('div', 'cull-list');
   list.setAttribute('role', 'listbox');
@@ -122,8 +126,19 @@ export function openCulling(leads, { onChanged } = {}) {
   html.style.overflow = 'hidden';
   document.body.style.overflow = 'hidden';
 
-  function segButton(label, on, pick) {
-    const b = el('button', `cull-chip${on ? ' is-on' : ''}`, label);
+  /** A filter chip; `short` is what it says on a phone (the full label stays its name). */
+  function segButton(label, on, pick, short) {
+    const b = el('button', `cull-chip${on ? ' is-on' : ''}`);
+    if (short && short !== label) {
+      const l = el('span', 'l', label);
+      const sh = el('span', 's', short);
+      l.setAttribute('aria-hidden', 'true');
+      sh.setAttribute('aria-hidden', 'true');
+      b.append(l, sh);
+      b.setAttribute('aria-label', label);
+    } else {
+      b.textContent = label;
+    }
     b.type = 'button';
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
     b.addEventListener('click', pick);
@@ -137,7 +152,10 @@ export function openCulling(leads, { onChanged } = {}) {
       ...MARKETS.map((m) => segButton(`${m.v} · ${m.label} · ${counts.byMarket[m.v]}`, view.market === m.v, () => setView({ market: m.v }))),
     );
     const travel = isPersonal(view.market);
-    markRow.replaceChildren(...filtersFor(view.market).map((f) => segButton(f.label, view.mark === f.v, () => setView({ mark: f.v }))));
+    const options = [['all', `List: All · ${counts.all}`], ...MARKETS.map((m) => [m.v, `List: ${m.v} · ${m.label} · ${counts.byMarket[m.v]}`])];
+    marketPick.replaceChildren(...options.map(([v, label]) => { const o = el('option', null, label); o.value = v; return o; }));
+    marketPick.value = view.market;
+    markRow.replaceChildren(...filtersFor(view.market).map((f) => segButton(f.label, view.mark === f.v, () => setView({ mark: f.v }), f.short)));
     const c = cullCounts(leads, view.market);
     counter.textContent = travel
       ? `${c.decided} / ${c.total} decided · ${c.email} ✉ · ${c.form} ✎ · ${c.skipped} ✕`
