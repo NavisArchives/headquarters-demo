@@ -418,6 +418,8 @@
 .ord-form { display: grid; gap: 12px; }
 @media (max-width: 620px) { .ord-line { grid-template-columns: minmax(0, 1fr) auto; } .ord-x { grid-column: 2; } }
 .ord-list { display: grid; gap: 4px; }
+/* The empty Orders tab reads like the other empty states: body font, full width (NIRMATA F2, 28 Oct). */
+.ord-empty { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--muted); }
 .ord-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--soft-2); border: 1px solid transparent; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
 .ord-row:hover { border-color: var(--green); }
 .ord-row__text { display: grid; min-width: 0; }

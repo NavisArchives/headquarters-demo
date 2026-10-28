@@ -9,7 +9,7 @@
 //   · an API 400 names a field, and that field shows the message — a toast
 //     alone would tell the owner something failed without saying where.
 
-import { el, hero, emptyState, tag } from '../dom.js';
+import { el, hero, emptyState, tag, fillViewport } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { ordersSection } from './orders.js';
 import {
@@ -127,7 +127,10 @@ export function invoiceRow(invoice, { navigate, onOpen } = {}) {
   const row = el('div', 'invoice-row');
 
   const id = el('div', 'ir-id');
-  id.append(el('b', null, invoice.number || 'Draft'), el('span', null, invoice.subject || 'Untitled'));
+  // The title stops at two lines; the whole of it is in the tooltip (NIRMATA F1, 28 Oct).
+  const subject = el('span', 'ir-subject', invoice.subject || 'Untitled');
+  subject.title = invoice.subject || '';
+  id.append(el('b', null, invoice.number || 'Draft'), subject);
 
   const who = el('div', 'ir-who');
   if (invoice.client_name) who.append(el('span', null, invoice.client_name));
@@ -1259,6 +1262,9 @@ export async function renderFinance(ctx) {
       onChange: (next) => { Object.assign(view, next); drawList(); },
       onExpenses: (year) => expensesPanel(state.expenses, year),
     }));
+    // Each list fills what is left of the screen and scrolls inside itself:
+    // the page never does (on a desktop; phones keep the ordinary scroll).
+    for (const scroller of list.querySelectorAll('.split-scroll')) fillViewport(scroller, { bottom: 52, min: 160 });
   }
 
   actions.append(
@@ -1286,7 +1292,34 @@ export async function renderFinance(ctx) {
     yearPick,
   );
 
-  root.append(head, totals, list, orders);
+  // Invoices and Orders share one place under the figures, one at a time, so
+  // the page itself never scrolls (house rule; NIRMATA, 27 Oct). The tab
+  // Andy left it on is remembered.
+  const TAB_KEY = 'hq.finance.tab';
+  let tab = 'invoices';
+  try { if (localStorage.getItem(TAB_KEY) === 'orders') tab = 'orders'; } catch { /* default */ }
+  const tabs = el('div', 'tabs finance-tabs');
+  tabs.setAttribute('role', 'tablist');
+  const tabButton = (key, label) => {
+    const b = el('button', 'tab', label);
+    b.type = 'button';
+    b.setAttribute('role', 'tab');
+    b.addEventListener('click', () => { tab = key; showTab(); });
+    return b;
+  };
+  const invoicesTab = tabButton('invoices', 'Invoices');
+  const ordersTab = tabButton('orders', 'Orders');
+  tabs.append(invoicesTab, ordersTab);
+  function showTab() {
+    invoicesTab.setAttribute('aria-selected', String(tab === 'invoices'));
+    ordersTab.setAttribute('aria-selected', String(tab === 'orders'));
+    list.hidden = tab !== 'invoices';
+    orders.hidden = tab !== 'orders';
+    try { localStorage.setItem(TAB_KEY, tab); } catch { /* not remembered */ }
+  }
+  showTab();
+
+  root.append(head, totals, tabs, list, orders);
   ordersSection(navigate).then((card) => orders.replaceChildren(card)).catch(() => {});
   await refresh();
   return root;
