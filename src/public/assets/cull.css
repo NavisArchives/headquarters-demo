@@ -83,11 +83,17 @@
   .cull { padding-top: 16px; gap: 10px; }
   .cull-sub, .cull-keys { display: none; }
   .cull-title h2 { font-size: 22px; }
-  /* Each filter row is one line that scrolls sideways inside itself. */
-  .cull-filters { display: grid; gap: 8px; }
-  .cull-seg { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
-  .cull-seg::-webkit-scrollbar { display: none; }
-  .cull-chip { flex: none; white-space: nowrap; }
+  /* Header (NIRMATA M3, 28 Oct): the title, then the counter on its own full line,
+     then Documents and Close. */
+  .cull-head { display: grid; gap: 8px; }
+  .cull-head-end { display: flex; flex-wrap: wrap; gap: 8px; }
+  .cull-counter { flex: 1 0 100%; line-height: 1.5; }
+  .cull-head-end .chip-btn { min-height: 44px; }
+  /* Filters (M1, M2): every chip visible, wrapping onto as many lines as it needs,
+     never a row scrolled sideways with chips cut at either edge. */
+  .cull-filters { display: grid; gap: 6px; }
+  .cull-seg { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
+  .cull-chip { flex: none; white-space: nowrap; min-height: 40px; }
   /* Two lines per lead: code + name, then Open site + the three marks. */
   .cull-row {
     grid-template-columns: 52px minmax(0, 1fr) auto;
@@ -99,6 +105,17 @@
   .cull-open { grid-area: open; justify-self: stretch; }
   .cull-marks { grid-area: marks; }
   .cull-row.is-travel { height: auto; }
+  /* What the place offers wraps to two lines on a phone instead of being cut mid-word. */
+  .cull-row.is-travel .cull-offer { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .cull-sheet { padding: 0; place-items: end stretch; }
-  .cull-sheet__panel { border-radius: 18px 18px 0 0; max-height: 92%; }
+  .cull-sheet__panel { border-radius: 18px 18px 0 0; max-height: 92%; padding: 16px; gap: 12px; }
+  /* M4: no cut text, every button at least 44px, a textarea you can work in. */
+  .cull-sheet__top { align-items: flex-start; }
+  .cull-sheet__top h3 { white-space: normal; overflow: visible; font-size: 17px; line-height: 1.35; }
+  .cull-sheet button, .cull-sheet .chip-btn, .cull-sheet .btn.small, .cull-sheet .cull-chip { min-height: 44px; }
+  .cull-sheet__acts { width: 100%; }
+  .cull-sheet__acts .btn { flex: 1 1 140px; }
+  .cull-sheet__text { min-height: 200px; font-size: 16px; }
+  .cull-kit__files { grid-template-columns: 1fr; }
+  .cull-kit__file { min-height: 44px; }
 }

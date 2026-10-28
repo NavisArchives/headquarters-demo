@@ -36,8 +36,8 @@ export const isPersonal = (letter) => PERSONAL.has(letter);
 export const TRAVEL_FILTERS = [
   { v: 'all', label: 'All' },
   { v: 'todo', label: 'To do' },
-  { v: 'email', label: '✉ Email myself' },
-  { v: 'form', label: '✎ Their form' },
+  { v: 'email', label: '✉ Email' },
+  { v: 'form', label: '✎ Form' },
   { v: 'skip', label: '✕ Skip' },
 ];
 
