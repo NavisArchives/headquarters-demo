@@ -2,7 +2,7 @@
 // their order, and the three marks mapped onto the lead's own state.
 import { describe, it, expect } from 'vitest';
 import {
-  codeOf, codedLeads, marksOf, togglePatch, cullView, cullCounts,
+  codeOf, codedLeads, marksOf, togglePatch, cullView, cullCounts, offerOf, applyHow, travelMessage,
 } from '../src/public/assets/leads-cull-lib.js';
 
 const lead = (code, stage = 'new', starred = false, extra = {}) => ({
@@ -58,7 +58,56 @@ describe('the view and the counter', () => {
   it('counts « noted / total » for the chosen market', () => {
     const s = cullCounts(all, 'S');
     expect(s).toMatchObject({ total: 3, noted: 1, skipped: 1 });
-    expect(cullCounts(all).byMarket).toEqual({ S: 3, B: 1, F: 1 });
+    expect(cullCounts(all).byMarket).toEqual({ S: 3, B: 1, F: 1, P: 0 });
     expect(cullCounts(all).all).toBe(5);
+  });
+});
+
+describe('P · Travel stays (Andy\'s personal list)', () => {
+  const p = (code, stage = 'new', extra = {}) => ({ ...lead(code, stage), ...extra });
+  const mixed = [lead('S1'), lead('B1'), p('P2'), p('P1', 'shortlist'), p('P10', 'passed')];
+
+  it('reads P codes and keeps them after S, B and F, numerically', () => {
+    expect(codeOf(p('P7'))).toEqual({ letter: 'P', n: 7, code: 'P7' });
+    expect(codedLeads(mixed).map((l) => l.extra.code)).toEqual(['S1', 'B1', 'P1', 'P2', 'P10']);
+  });
+
+  it('never shows P in « All » or its counts; P is its own tab', () => {
+    expect(cullView(mixed, { market: 'all' }).map((l) => l.extra.code)).toEqual(['S1', 'B1']);
+    expect(cullCounts(mixed).all).toBe(2);
+    expect(cullCounts(mixed).byMarket.P).toBe(3);
+    expect(cullView(mixed, { market: 'P' }).map((l) => l.extra.code)).toEqual(['P1', 'P2', 'P10']);
+  });
+
+  it('decisions: ✉ email myself = shortlist, ✎ their form = looked, ✕ skip = passed; again clears', () => {
+    expect(togglePatch(p('P2'), 'email')).toEqual({ stage: 'shortlist' });
+    expect(togglePatch(p('P2'), 'form')).toEqual({ stage: 'looked' });
+    expect(togglePatch(p('P2'), 'skip')).toEqual({ stage: 'passed' });
+    expect(togglePatch(p('P1', 'shortlist'), 'email')).toEqual({ stage: 'new' });
+    expect(togglePatch(p('P1', 'shortlist'), 'form')).toEqual({ stage: 'looked' });
+    // S/B/F marks do not apply to P, and a place he already wrote to is history.
+    expect(togglePatch(p('P2'), 'priority')).toBeNull();
+    expect(togglePatch(p('P3', 'sent'), 'email')).toBeNull();
+  });
+
+  it('filters and counts the Travel decisions', () => {
+    expect(cullView(mixed, { market: 'P', mark: 'todo' }).map((l) => l.extra.code)).toEqual(['P2']);
+    expect(cullView(mixed, { market: 'P', mark: 'email' }).map((l) => l.extra.code)).toEqual(['P1']);
+    expect(cullCounts(mixed, 'P')).toMatchObject({ total: 3, decided: 2, email: 1, form: 0, skipped: 1 });
+  });
+
+  it('says how to apply and what the place offers', () => {
+    expect(applyHow({ email: 'hola@x.example' })).toEqual({ kind: 'email', label: 'Email: hola@x.example', address: 'hola@x.example' });
+    expect(applyHow({ contact: 'https://www.workaway.info/en/host/1' })).toMatchObject({ kind: 'portal', label: 'Apply on Workaway' });
+    expect(applyHow({ website: 'https://site.example' })).toMatchObject({ kind: 'site', url: 'https://site.example' });
+    expect(offerOf({ research: 'Offers: private room, meals · BEST match · Opened profile' })).toBe('private room, meals');
+  });
+
+  it('writes a message to copy, in English or Spanish, signed by Andy, and nothing else', () => {
+    const en = travelMessage({ name: 'Casa Alba — eco-lodge' });
+    expect(en).toContain('Casa Alba');
+    expect(en).not.toContain('eco-lodge —');
+    expect(en.trim().endsWith('Andy')).toBe(true);
+    expect(travelMessage({ name: 'Casa Alba' }, 'es')).toMatch(/^Hola,/);
   });
 });

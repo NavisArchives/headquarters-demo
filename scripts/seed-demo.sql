@@ -146,3 +146,10 @@ UPDATE leads SET payload = json_set(payload, '$.extra.code', 'B1') WHERE uid = '
 UPDATE leads SET payload = json_set(payload, '$.extra.code', 'B2') WHERE uid = 'web-redesign-demo/studio-berg';
 -- F is France: the demo lead coded F1 sits in a French town.
 UPDATE leads SET payload = json_set(payload, '$.extra.code', 'F1'), city = 'Lille', area = 'Nord', region = 'Hauts-de-France', country = 'France' WHERE uid = 'web-redesign-demo/cabinet-rousseau';
+
+-- Travel stays (P…): Andy's personal list in the culling screen. Fictional places; codes, what each
+-- offers (research) and how to apply, so the demo shows an email row and a portal row.
+UPDATE leads SET payload = json_set(payload, '$.extra.code', 'P1', '$.research', 'Offers: private room with bathroom, two meals a day, wifi · wants a yoga teacher three mornings a week'), contact = 'https://www.workaway.info/en/host/demo-casa-alba', contact_type = 'portal' WHERE uid = 'travel-volunteer-stays/casa-alba';
+UPDATE leads SET payload = json_set(payload, '$.extra.code', 'P2', '$.research', 'Offers: dorm bed and breakfast, lake kayak · looking for photos and short videos for Instagram'), email = 'hola@lago-azul.example', contact = 'hola@lago-azul.example', contact_type = 'email' WHERE uid = 'travel-volunteer-stays/lago-azul';
+UPDATE leads SET payload = json_set(payload, '$.extra.code', 'P3', '$.research', 'Offers: shared room, all meals from the farm · help with the cacao harvest and a weekly yoga class'), contact = 'https://www.worldpackers.com/positions/demo-finca-sol', contact_type = 'portal' WHERE uid = 'travel-volunteer-stays/finca-sol';
+UPDATE leads SET payload = json_set(payload, '$.extra.code', 'P4', '$.research', 'Offers: private cabin by the beach, surf lessons · wants content for their new website'), contact = 'https://example.com/costa-verde/contact', contact_type = 'form' WHERE uid = 'travel-volunteer-stays/costa-verde';

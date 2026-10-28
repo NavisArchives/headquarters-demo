@@ -48,6 +48,37 @@
 .cull-empty { margin: 12px 2px; font-size: 13.5px; color: var(--muted); }
 .cull-keys { margin: 0; font-size: 12px; color: var(--muted); }
 
+/* P · Travel stays: three lines per place (name; town + how to apply; what they offer). */
+.cull-row.is-travel { height: 84px; }
+.cull-offer { color: var(--ink-2) !important; }
+
+/* The message sheet: over the culling layer, never a send button. */
+.cull-sheet {
+  position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 20px;
+  background: rgba(16, 22, 19, .55);
+}
+.cull-sheet__panel {
+  width: min(720px, 100%); max-height: 100%; overflow: auto; overscroll-behavior: contain;
+  display: grid; gap: 14px; padding: 20px; border-radius: var(--r, 16px);
+  background: var(--card); border: 1px solid var(--line);
+}
+.cull-sheet__top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cull-sheet__top h3 { margin: 0; font-size: 18px; font-weight: 500; letter-spacing: -.02em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cull-sheet__how { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.cull-sheet__how p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); flex: 1 1 260px; }
+.cull-sheet__acts, .cull-sheet__msghead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cull-sheet__msghead { justify-content: space-between; }
+.cull-sheet__text { width: 100%; min-height: 220px; font: inherit; font-size: 14px; line-height: 1.55; resize: vertical; }
+.cull-kit { display: grid; gap: 8px; padding-top: 4px; border-top: 1px solid var(--line); }
+.cull-kit__title { margin: 8px 0 0; font-family: var(--mono); font-size: var(--micro); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.cull-kit__files { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+.cull-kit__file {
+  display: flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 10px;
+  font-size: 13.5px; color: var(--ink); text-decoration: none; background: var(--soft-2); border: 1px solid transparent;
+}
+.cull-kit__file:hover { border-color: var(--green); }
+.cull-kit__file.is-folder { color: var(--green); }
+
 @media (max-width: 620px) {
   .cull { padding-top: 16px; gap: 10px; }
   .cull-sub, .cull-keys { display: none; }
@@ -67,4 +98,7 @@
   .cull-who { grid-area: who; }
   .cull-open { grid-area: open; justify-self: stretch; }
   .cull-marks { grid-area: marks; }
+  .cull-row.is-travel { height: auto; }
+  .cull-sheet { padding: 0; place-items: end stretch; }
+  .cull-sheet__panel { border-radius: 18px 18px 0 0; max-height: 92%; }
 }

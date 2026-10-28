@@ -8,14 +8,32 @@
 //
 // Keys: ↑/↓ or j/k move · Enter or o opens the site · 1 ✓ noted · 2 ✕ skip ·
 // 3 ★ priority · Esc closes. Only the list scrolls; feedback is a toast.
+//
+// P (Travel stays, Andy's personal list, 28 Oct) is its own tab: each row says
+// what the place offers and how to apply, and the decisions are ✉ Email myself
+// · ✎ Fill their form · ✕ Skip (keys 1 2 3). Choosing ✉ or ✎ opens a ready-to-
+// copy message (EN / ES) and his documents. There is no send button: nothing is
+// ever sent from HQ for this list; he sends from his own Gmail or the portal.
 
 import { el } from '../dom.js';
 import { apiFetch, ApiError } from '../api.js';
 import { toast } from '../leads-ui.js';
 import { normalizeLead } from '../leads-lib.js';
 import {
-  MARKETS, MARK_FILTERS, codeOf, marksOf, togglePatch, cullView, cullCounts,
+  MARKETS, MARK_FILTERS, TRAVEL_FILTERS, codeOf, marksOf, togglePatch, cullView, cullCounts,
+  isPersonal, offerOf, applyHow, travelMessage,
 } from '../leads-cull-lib.js';
+
+/** Andy's application kit, in Drive « TRAVEL KIT » (also on his Desktop). */
+const KIT_FOLDER = 'https://drive.google.com/drive/folders/DEMO_FOLDER_ID';
+const KIT = [
+  ['CV · Yoga & Wellness', 'DEMO_FILE_ID_1'],
+  ['CV · Yoga & Wellness, without photo', 'DEMO_FILE_ID_2'],
+  ['CV · Wellness Curator', 'DEMO_FILE_ID_3'],
+  ['CV · Hospitality & Content', 'DEMO_FILE_ID_4'],
+  ['Certificate · 200h Vinyasa (Yogashala)', 'DEMO_FILE_ID_5'],
+  ['Certificate · 300h Shivayog Ashram', 'DEMO_FILE_ID_6'],
+].map(([label, id]) => ({ label, url: `https://drive.google.com/file/d/${id}/view` }));
 
 const VIEW_KEY = 'hq.leads.cull';
 
@@ -40,6 +58,13 @@ const MARK_BUTTONS = [
   { mark: 'skip', key: '2', glyph: '✕', label: 'Skip' },
   { mark: 'priority', key: '3', glyph: '★', label: 'Priority' },
 ];
+const TRAVEL_BUTTONS = [
+  { mark: 'email', key: '1', glyph: '✉', label: 'Email myself' },
+  { mark: 'form', key: '2', glyph: '✎', label: 'Fill their form' },
+  { mark: 'skip', key: '3', glyph: '✕', label: 'Skip' },
+];
+const buttonsFor = (lead) => (isPersonal(codeOf(lead)?.letter) ? TRAVEL_BUTTONS : MARK_BUTTONS);
+const filtersFor = (market) => (isPersonal(market) ? TRAVEL_FILTERS : MARK_FILTERS);
 
 /**
  * Opens the culling view. `leads` is the Leads screen's own (normalised)
@@ -64,13 +89,18 @@ export function openCulling(leads, { onChanged } = {}) {
 
   const head = el('div', 'cull-head');
   const titleBox = el('div', 'cull-title');
-  titleBox.append(el('h2', null, 'Quick personalization'), el('p', 'cull-sub', 'Open a site, look, then say its code and what you see in the LEADS chat.'));
+  const sub = el('p', 'cull-sub');
+  titleBox.append(el('h2', null, 'Quick personalization'), sub);
   const counter = el('p', 'cull-counter');
+  const docs = el('button', 'chip-btn', 'Documents');
+  docs.type = 'button';
+  docs.title = 'Your CVs and yoga certificates (Drive « TRAVEL KIT »)';
+  docs.addEventListener('click', () => openSheet(null));
   const close = el('button', 'chip-btn', 'Close');
   close.type = 'button';
   close.addEventListener('click', () => shut());
   const headEnd = el('div', 'cull-head-end');
-  headEnd.append(counter, close);
+  headEnd.append(counter, docs, close);
   head.append(titleBox, headEnd);
 
   const filters = el('div', 'cull-filters');
@@ -82,7 +112,7 @@ export function openCulling(leads, { onChanged } = {}) {
 
   const list = el('div', 'cull-list');
   list.setAttribute('role', 'listbox');
-  const keys = el('p', 'cull-keys', '↑ ↓ move · Enter open site · 1 ✓ noted · 2 ✕ skip · 3 ★ priority · Esc close');
+  const keys = el('p', 'cull-keys');
 
   root.append(head, filters, list, keys);
   document.body.appendChild(root);
@@ -106,13 +136,25 @@ export function openCulling(leads, { onChanged } = {}) {
       segButton(`All · ${counts.all}`, view.market === 'all', () => setView({ market: 'all' })),
       ...MARKETS.map((m) => segButton(`${m.v} · ${m.label} · ${counts.byMarket[m.v]}`, view.market === m.v, () => setView({ market: m.v }))),
     );
-    markRow.replaceChildren(...MARK_FILTERS.map((f) => segButton(f.label, view.mark === f.v, () => setView({ mark: f.v }))));
+    const travel = isPersonal(view.market);
+    markRow.replaceChildren(...filtersFor(view.market).map((f) => segButton(f.label, view.mark === f.v, () => setView({ mark: f.v }))));
     const c = cullCounts(leads, view.market);
-    counter.textContent = `${c.noted} / ${c.total} noted · ${c.skipped} skipped · ${c.priority} ★`;
+    counter.textContent = travel
+      ? `${c.decided} / ${c.total} decided · ${c.email} ✉ · ${c.form} ✎ · ${c.skipped} ✕`
+      : `${c.noted} / ${c.total} noted · ${c.skipped} skipped · ${c.priority} ★`;
+    docs.hidden = !travel;
+    sub.textContent = travel
+      ? 'Your own list: open each place, then decide. Nothing is sent from HQ; you write from your own Gmail or their page.'
+      : 'Open a site, look, then say its code and what you see in the LEADS chat.';
+    keys.textContent = travel
+      ? '↑ ↓ move · Enter open site · 1 ✉ email myself · 2 ✎ their form · 3 ✕ skip · Esc close'
+      : '↑ ↓ move · Enter open site · 1 ✓ noted · 2 ✕ skip · 3 ★ priority · Esc close';
   }
 
   function setView(next) {
     Object.assign(view, next);
+    // A mark filter that does not exist on the new tab falls back to « To do ».
+    if (!filtersFor(view.market).some((f) => f.v === view.mark)) view.mark = 'todo';
     rememberView(view);
     at = 0;
     paint();
@@ -121,7 +163,8 @@ export function openCulling(leads, { onChanged } = {}) {
   function rowFor(lead, i) {
     const c = codeOf(lead);
     const m = marksOf(lead);
-    const row = el('div', `cull-row${i === at ? ' is-at' : ''}${m.skip ? ' is-skip' : ''}`);
+    const travel = isPersonal(c.letter);
+    const row = el('div', `cull-row${travel ? ' is-travel' : ''}${i === at ? ' is-at' : ''}${m.skip ? ' is-skip' : ''}`);
     row.setAttribute('role', 'option');
     row.setAttribute('aria-selected', i === at ? 'true' : 'false');
     row.addEventListener('click', (e) => { if (!e.target.closest('button')) { at = i; paintRows(); } });
@@ -129,7 +172,13 @@ export function openCulling(leads, { onChanged } = {}) {
     row.append(el('b', 'cull-code', c.code));
     const who = el('div', 'cull-who');
     who.append(el('b', null, lead.name || lead.business));
-    who.append(el('small', null, [lead.city, lead.subcategory || lead.category].filter(Boolean).join(' · ') || '—'));
+    if (travel) {
+      who.append(el('small', null, [lead.city, applyHow(lead).label].filter(Boolean).join(' · ')));
+      const offer = offerOf(lead);
+      if (offer) who.append(el('small', 'cull-offer', `Offers: ${offer}`));
+    } else {
+      who.append(el('small', null, [lead.city, lead.subcategory || lead.category].filter(Boolean).join(' · ') || '—'));
+    }
     row.append(who);
 
     const open = el('button', 'btn cull-open', 'Open site');
@@ -139,7 +188,7 @@ export function openCulling(leads, { onChanged } = {}) {
     row.append(open);
 
     const marks = el('div', 'cull-marks');
-    for (const b of MARK_BUTTONS) {
+    for (const b of buttonsFor(lead)) {
       const on = m[b.mark];
       const btn = el('button', `cull-mark${on ? ' is-on' : ''}`, b.glyph);
       btn.type = 'button';
@@ -147,6 +196,7 @@ export function openCulling(leads, { onChanged } = {}) {
       btn.setAttribute('aria-label', b.label);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       btn.disabled = b.mark !== 'priority' && m.locked;
+      if (travel) btn.classList.add('is-decision');
       btn.addEventListener('click', () => { at = i; toggle(b.mark); });
       marks.append(btn);
     }
@@ -159,7 +209,7 @@ export function openCulling(leads, { onChanged } = {}) {
     if (!rows.length) {
       list.append(el('p', 'cull-empty', cullCounts(leads, 'all').all
         ? 'Nothing in this view. Try another market or mark.'
-        : 'No coded leads yet. LEADS adds the codes (S1…, B1…, F1…) to each list.'));
+        : 'No coded leads yet. LEADS adds the codes (S1…, B1…, F1…, P1… for Travel) to each list.'));
     }
     list.children[at]?.scrollIntoView?.({ block: 'nearest' });
   }
@@ -182,7 +232,12 @@ export function openCulling(leads, { onChanged } = {}) {
     const lead = rows[at];
     if (!lead || busy) return;
     const patch = togglePatch(lead, mark);
-    if (!patch) { toast(`${codeOf(lead).code} is already ${lead.stage}: only ★ can change`); return; }
+    if (!patch) {
+      toast(isPersonal(codeOf(lead).letter)
+        ? `${codeOf(lead).code} is already ${lead.stage}`
+        : `${codeOf(lead).code} is already ${lead.stage}: only ★ can change`);
+      return;
+    }
     busy = true;
     try {
       const body = await apiFetch(`/api/leads/${lead.uid}/state`, {
@@ -197,9 +252,11 @@ export function openCulling(leads, { onChanged } = {}) {
       if (idx >= 0) leads[idx] = updated;
       onChanged?.(updated);
       const on = marksOf(updated)[mark];
-      toast(`${codeOf(updated).code} · ${MARK_BUTTONS.find((b) => b.mark === mark).label}${on ? '' : ' removed'}`);
-      // A noted or skipped lead leaves the « To do » view; stay on the same place.
+      toast(`${codeOf(updated).code} · ${buttonsFor(updated).find((b) => b.mark === mark).label}${on ? '' : ' removed'}`);
+      // A decided lead leaves the « To do » view; stay on the same place.
       paint();
+      // Email myself / their form: the message and the documents, ready to copy.
+      if (on && (mark === 'email' || mark === 'form')) openSheet(updated);
     } catch (error) {
       toast(error instanceof ApiError ? error.message : 'Could not save the mark');
     } finally {
@@ -207,20 +264,115 @@ export function openCulling(leads, { onChanged } = {}) {
     }
   }
 
+  /* -------- the Travel sheet: message + documents (never a send button) -------- */
+
+  let sheet = null;
+  function closeSheet() { sheet?.remove(); sheet = null; }
+
+  async function copy(text, what) {
+    try { await navigator.clipboard.writeText(text); toast(`${what} copied`); } catch { toast('Could not copy: select the text and copy it'); }
+  }
+
+  /** `lead` = the place to write to; null = only the documents. */
+  function openSheet(lead) {
+    closeSheet();
+    sheet = el('div', 'cull-sheet');
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-label', lead ? 'Your message' : 'Your documents');
+    const panel = el('div', 'cull-sheet__panel');
+    const top = el('div', 'cull-sheet__top');
+    top.append(el('h3', null, lead ? `${codeOf(lead).code} · ${lead.name}` : 'Your documents'));
+    const x = el('button', 'chip-btn', 'Close');
+    x.type = 'button';
+    x.addEventListener('click', closeSheet);
+    top.append(x);
+    panel.append(top);
+
+    if (lead) {
+      const how = applyHow(lead);
+      const howRow = el('div', 'cull-sheet__how');
+      howRow.append(el('p', null, how.kind === 'email'
+        ? `Write to ${how.address} from your own Gmail, with the documents below attached.`
+        : `${how.label}: paste the message there and attach the documents below.`));
+      const acts = el('div', 'cull-sheet__acts');
+      if (how.address) {
+        const ca = el('button', 'btn small', 'Copy address');
+        ca.type = 'button';
+        ca.addEventListener('click', () => copy(how.address, 'Address'));
+        acts.append(ca);
+      }
+      if (how.url || lead.website) {
+        const op = el('button', 'btn small', how.kind === 'portal' ? 'Open their page' : 'Open their site');
+        op.type = 'button';
+        op.addEventListener('click', () => window.open(how.url || lead.website, '_blank', 'noopener'));
+        acts.append(op);
+      }
+      howRow.append(acts);
+      panel.append(howRow);
+
+      let lang = 'en';
+      const langs = el('div', 'cull-seg');
+      const text = el('textarea', 'text-input cull-sheet__text');
+      text.rows = 12;
+      text.setAttribute('aria-label', 'Your message');
+      const paintLang = () => {
+        text.value = travelMessage(lead, lang);
+        langs.replaceChildren(...[['en', 'English'], ['es', 'Español']].map(([v, label]) => {
+          const b = el('button', `cull-chip${lang === v ? ' is-on' : ''}`, label);
+          b.type = 'button';
+          b.addEventListener('click', () => { lang = v; paintLang(); });
+          return b;
+        }));
+      };
+      paintLang();
+      const copyMsg = el('button', 'btn small primary', 'Copy message');
+      copyMsg.type = 'button';
+      copyMsg.addEventListener('click', () => copy(text.value, 'Message'));
+      const msgHead = el('div', 'cull-sheet__msghead');
+      msgHead.append(langs, copyMsg);
+      panel.append(msgHead, text);
+    }
+
+    const kit = el('div', 'cull-kit');
+    kit.append(el('p', 'cull-kit__title', 'Documents · Drive « TRAVEL KIT » (also on your Desktop)'));
+    const files = el('div', 'cull-kit__files');
+    for (const f of KIT) {
+      const a = el('a', 'cull-kit__file', f.label);
+      a.href = f.url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      files.append(a);
+    }
+    const folder = el('a', 'cull-kit__file is-folder', 'Open the whole folder');
+    folder.href = KIT_FOLDER;
+    folder.target = '_blank';
+    folder.rel = 'noopener';
+    files.append(folder);
+    kit.append(files);
+    panel.append(kit);
+
+    sheet.append(panel);
+    sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
+    root.append(sheet);
+  }
+
   function onKey(e) {
     if (!root.isConnected) { shut(); return; }
+    if (sheet) { if (e.key === 'Escape') { e.preventDefault(); closeSheet(); } return; }
     if (e.target.closest?.('input, textarea, select')) return;
     const k = e.key;
     if (k === 'Escape') { shut(); return; }
     if (k === 'ArrowDown' || k === 'j') { e.preventDefault(); at = Math.min(at + 1, rows.length - 1); paintRows(); return; }
     if (k === 'ArrowUp' || k === 'k') { e.preventDefault(); at = Math.max(at - 1, 0); paintRows(); return; }
     if (k === 'Enter' || k === 'o') { e.preventDefault(); openSite(); return; }
-    const b = MARK_BUTTONS.find((x) => x.key === k);
+    const lead = rows[at];
+    const b = lead && buttonsFor(lead).find((x) => x.key === k);
     if (b) { e.preventDefault(); toggle(b.mark); }
   }
   document.addEventListener('keydown', onKey);
 
   function shut() {
+    closeSheet();
     document.removeEventListener('keydown', onKey);
     root.remove();
     [html.style.overflow, document.body.style.overflow] = before;
