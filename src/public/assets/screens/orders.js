@@ -253,7 +253,7 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
         event.preventDefault();
         navigate(link.getAttribute('href'));
       });
-      row.append('Billed on prepayment ', link, ` — ${money(p.asked_cents)} of ${money(p.total_cents)} invoiced, ${money(p.paid_cents)} paid.`);
+      row.append("Billed on prepayment ", link, ` — ${shortMoney(p.asked_cents)} of ${shortMoney(p.total_cents)} invoiced, ${shortMoney(p.paid_cents)} paid.`);
       lines.append(row);
     }
     if (!order.lines.length && !prepaid.length) lines.append(el('p', 'hint', 'Nothing is charged yet. Add what was agreed.'));

@@ -921,7 +921,10 @@ function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
     fields.slug.control.placeholder = 'dr-lastname';
     fields.name = input('Project name', invoice.project_name || '');
     fields.name.control.placeholder = invoice.client?.name || '';
-    fields.parent = select('Brand', [['realis-studio', 'Realis Studio'], ['andyssarchives', 'andyssarchives']], 'realis-studio');
+    // The brands are HQ's own businesses, read from the registry, never a fixed list.
+    const brands = (state.projects ?? []).filter((p) => p.kind === 'business' && !p.parent);
+    fields.parent = select('Brand', [['', 'No brand'], ...brands.map((p) => [p.slug, p.name])],
+      brands.some((p) => p.slug === 'realis-studio') ? 'realis-studio' : '');
     accept.append(fields.slug.wrap, fields.name.wrap, fields.parent.wrap);
     accept.append(action('Accept quote', async () => {
       const chosen = Object.fromEntries(Object.entries({
