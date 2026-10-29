@@ -161,16 +161,43 @@ export function offerOf(lead, max = 140) {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
-const PORTALS = [[/workaway\./i, 'Workaway'], [/worldpackers\./i, 'Worldpackers'], [/volunteerworld\./i, 'Volunteer World'], [/helpx\./i, 'HelpX']];
+const PORTALS = [[/workaway\./i, 'Workaway'], [/worldpackers\./i, 'Worldpackers'], [/volunteerworld\./i, 'Volunteer World'], [/helpx\./i, 'HelpX'], [/bookretreats\./i, 'BookRetreats']];
 
-/** How to apply: `{ kind: 'email' | 'portal' | 'site', label, address?, url? }`. */
+const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const isWebUrl = (value) => /^https?:\/\//i.test(value);
+
+/** The page the offer was found on, when it is not their own site — a job
+ *  board or a volunteering portal (Retreat One's yoga role is on
+ *  bookretreats.example, not retreat-one.example). Null when the offer is on their site. */
+export function listingOf(lead) {
+  const site = hostOf(lead?.website);
+  for (const candidate of [lead?.evidenceUrl, lead?.extra?.Listing, lead?.contact]) {
+    const url = String(candidate ?? '').trim();
+    if (isWebUrl(url) && hostOf(url) && hostOf(url) !== site) return url;
+  }
+  return null;
+}
+
+/** How to apply: `{ kind: 'email' | 'portal' | 'site', label, address?, url? }`.
+ *  A listing elsewhere wins over their own site, so the label and the button
+ *  lead to the page where the offer actually is (NIRMATA, 29 Oct). */
 export function applyHow(lead) {
   const email = String(lead.email || '').trim();
   if (email) return { kind: 'email', label: `Email: ${email}`, address: email };
-  const url = String(lead.contact || lead.website || '').trim();
+  const listing = listingOf(lead);
+  const url = listing || String(lead.contact || lead.website || '').trim();
   const portal = PORTALS.find(([re]) => re.test(url));
   if (portal) return { kind: 'portal', label: `Apply on ${portal[1]}`, url };
+  if (listing) return { kind: 'portal', label: `Apply on ${hostOf(listing)}`, url: listing };
+  if (lead.contactType === 'portal' && url) return { kind: 'portal', label: 'Apply on their site', url };
   return { kind: 'site', label: url ? 'Contact form on their site' : 'No contact yet', url: url || null };
+}
+
+/** What the place asks of a volunteer (the list's evidence), in full, for the
+ *  sheet: Andy reads the conditions before he decides. Null when there is none. */
+export function conditionsOf(lead) {
+  const text = String(lead?.evidence ?? '').replace(/\s+/g, ' ').trim();
+  return text || null;
 }
 
 /** The ready-to-copy message for one place, in English or Spanish. Andy sends

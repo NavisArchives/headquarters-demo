@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   codeOf, codedLeads, marksOf, togglePatch, cullView, cullCounts, offerOf, applyHow, travelMessage, seenOf, sendBadge,
+  listingOf, conditionsOf,
 } from '../src/public/assets/leads-cull-lib.js';
 
 const lead = (code, stage = 'new', starred = false, extra = {}) => ({
@@ -101,6 +102,27 @@ describe('P · Travel stays (Andy\'s personal list)', () => {
     expect(applyHow({ contact: 'https://www.workaway.info/en/host/1' })).toMatchObject({ kind: 'portal', label: 'Apply on Workaway' });
     expect(applyHow({ website: 'https://site.example' })).toMatchObject({ kind: 'site', url: 'https://site.example' });
     expect(offerOf({ research: 'Offers: private room, meals · BEST match · Opened profile' })).toBe('private room, meals');
+  });
+
+  it('sends Andy to the listing when the offer is not on their own site (Retreat T\'ika, 29 Oct)', () => {
+    const retreat = {
+      website: 'https://retreat-one.example', contactType: 'portal',
+      contact: 'https://bookretreats.example/jobs/job/on-site-yoga-teacher-retreat-one-rj685',
+      evidenceUrl: 'https://bookretreats.example/jobs/job/on-site-yoga-teacher-retreat-one-rj685',
+      evidence: 'Must already be in the Sacred Valley for an interview; CV + cover letter + ayni statement.',
+    };
+    expect(listingOf(retreat)).toBe(retreat.evidenceUrl);
+    expect(applyHow(retreat)).toEqual({ kind: 'portal', label: 'Apply on BookRetreats', url: retreat.evidenceUrl });
+    expect(conditionsOf(retreat)).toMatch(/^Must already be in the Sacred Valley/);
+    expect(applyHow({ ...retreat, evidenceUrl: '', contact: 'https://www.worldpackers.com/positions/1' })).toMatchObject({ label: 'Apply on Worldpackers' });
+  });
+
+  it('keeps their own site when the offer is on it', () => {
+    const own = { website: 'https://www.place.example', contactType: 'portal', evidenceUrl: 'https://place.example/volunteer' };
+    expect(listingOf(own)).toBeNull();
+    expect(applyHow(own)).toEqual({ kind: 'portal', label: 'Apply on their site', url: 'https://www.place.example' });
+    expect(applyHow({ website: 'https://site.example', contactType: 'form' })).toMatchObject({ kind: 'site', label: 'Contact form on their site' });
+    expect(conditionsOf({ evidence: '  ' })).toBeNull();
   });
 
   it('writes a message to copy, in English or Spanish, signed by Andy, and nothing else', () => {

@@ -21,7 +21,7 @@ import { toast } from '../leads-ui.js';
 import { normalizeLead } from '../leads-lib.js';
 import {
   MARKETS, MARK_FILTERS, TRAVEL_FILTERS, codeOf, marksOf, togglePatch, cullView, cullCounts,
-  isPersonal, offerOf, applyHow, travelMessage, seenOf, sendBadge,
+  isPersonal, offerOf, applyHow, travelMessage, seenOf, sendBadge, listingOf, conditionsOf,
 } from '../leads-cull-lib.js';
 
 /** Andy's application kit, in Drive « TRAVEL KIT » (also on his Desktop). */
@@ -214,9 +214,13 @@ export function openCulling(leads, { onChanged } = {}) {
     }
     row.append(who);
 
-    const open = el('button', 'btn cull-open', 'Open site');
+    // An offer found on a job board or portal opens there: their homepage
+    // does not show it. The sheet keeps a second button for their site.
+    const listing = travel ? listingOf(lead) : null;
+    const open = el('button', 'btn cull-open', listing ? 'Open listing' : 'Open site');
     open.type = 'button';
-    open.disabled = !lead.website;
+    if (listing) open.title = listing;
+    open.disabled = !listing && !lead.website;
     open.addEventListener('click', () => { at = i; openSite(); });
     row.append(open);
 
@@ -258,8 +262,9 @@ export function openCulling(leads, { onChanged } = {}) {
 
   function openSite() {
     const lead = rows[at];
-    if (!lead?.website) { toast('No site on this lead'); return; }
-    window.open(lead.website, '_blank', 'noopener');
+    const url = (lead && codeOf(lead).letter === 'P' ? listingOf(lead) : null) || lead?.website;
+    if (!url) { toast('No site on this lead'); return; }
+    window.open(url, '_blank', 'noopener');
   }
 
   let busy = false;
@@ -336,14 +341,31 @@ export function openCulling(leads, { onChanged } = {}) {
         ca.addEventListener('click', () => copy(how.address, 'Address'));
         acts.append(ca);
       }
-      if (how.url || lead.website) {
-        const op = el('button', 'btn small', how.kind === 'portal' ? 'Open their page' : 'Open their site');
+      const listing = listingOf(lead);
+      if (listing) {
+        const ol = el('button', 'btn small', 'Open listing');
+        ol.type = 'button';
+        ol.title = listing;
+        ol.addEventListener('click', () => window.open(listing, '_blank', 'noopener'));
+        acts.append(ol);
+      }
+      const own = listing ? lead.website : (how.url || lead.website);
+      if (own) {
+        const op = el('button', 'btn small', !listing && how.kind === 'portal' ? 'Open their page' : 'Open their site');
         op.type = 'button';
-        op.addEventListener('click', () => window.open(how.url || lead.website, '_blank', 'noopener'));
+        op.addEventListener('click', () => window.open(own, '_blank', 'noopener'));
         acts.append(op);
       }
       howRow.append(acts);
       panel.append(howRow);
+
+      // The conditions, before the message: Andy reads what they ask first.
+      const conditions = conditionsOf(lead);
+      if (conditions) {
+        const cond = el('p', 'cull-sheet__cond');
+        cond.append(el('b', null, 'What they ask: '), document.createTextNode(conditions));
+        panel.append(cond);
+      }
 
       let lang = 'en';
       const langs = el('div', 'cull-seg');

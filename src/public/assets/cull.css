@@ -82,6 +82,8 @@
 .cull-sheet__top h3 { margin: 0; font-size: 18px; font-weight: 500; letter-spacing: -.02em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cull-sheet__how { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
 .cull-sheet__how p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); flex: 1 1 260px; }
+.cull-sheet__cond { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+.cull-sheet__cond b { color: var(--ink); font-weight: 600; }
 .cull-sheet__acts, .cull-sheet__msghead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cull-sheet__msghead { justify-content: space-between; }
 .cull-sheet__text { width: 100%; min-height: 220px; font: inherit; font-size: 14px; line-height: 1.55; resize: vertical; }
