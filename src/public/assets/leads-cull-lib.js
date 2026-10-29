@@ -171,7 +171,8 @@ const isWebUrl = (value) => /^https?:\/\//i.test(value);
  *  bookretreats.example, not retreat-one.example). Null when the offer is on their site. */
 export function listingOf(lead) {
   const site = hostOf(lead?.website);
-  for (const candidate of [lead?.evidenceUrl, lead?.extra?.Listing, lead?.contact]) {
+  // LEADS's own Listing first (when filled in), then the evidence link.
+  for (const candidate of [lead?.extra?.Listing, lead?.evidenceUrl, lead?.contact]) {
     const url = String(candidate ?? '').trim();
     if (isWebUrl(url) && hostOf(url) && hostOf(url) !== site) return url;
   }

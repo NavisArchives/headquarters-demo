@@ -115,6 +115,9 @@ describe('P · Travel stays (Andy\'s personal list)', () => {
     expect(applyHow(retreat)).toEqual({ kind: 'portal', label: 'Apply on BookRetreats', url: retreat.evidenceUrl });
     expect(conditionsOf(retreat)).toMatch(/^Must already be in the Sacred Valley/);
     expect(applyHow({ ...retreat, evidenceUrl: '', contact: 'https://www.worldpackers.com/positions/1' })).toMatchObject({ label: 'Apply on Worldpackers' });
+    // LEADS's Listing wins over the evidence link; an empty Listing falls back to it.
+    expect(listingOf({ ...retreat, extra: { Listing: 'https://www.workaway.info/en/host/9' } })).toBe('https://www.workaway.info/en/host/9');
+    expect(listingOf({ ...retreat, extra: { Listing: '' } })).toBe(retreat.evidenceUrl);
   });
 
   it('keeps their own site when the offer is on it', () => {
