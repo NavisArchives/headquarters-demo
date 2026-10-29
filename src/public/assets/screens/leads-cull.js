@@ -20,7 +20,7 @@ import { apiFetch, ApiError } from '../api.js';
 import { toast } from '../leads-ui.js';
 import { normalizeLead } from '../leads-lib.js';
 import {
-  MARKETS, MARK_FILTERS, TRAVEL_FILTERS, codeOf, marksOf, togglePatch, cullView, cullCounts,
+  MARKETS, MARK_FILTERS, TRAVEL_FILTERS, FIELDS, codeOf, marksOf, togglePatch, cullView, cullCounts, fieldCounts,
   isPersonal, offerOf, applyHow, travelMessage, seenOf, sendBadge, listingOf, conditionsOf,
 } from '../leads-cull-lib.js';
 
@@ -47,7 +47,7 @@ export function ensureCullCss() {
 }
 
 function recallView() {
-  try { return { market: 'all', mark: 'todo', ...JSON.parse(localStorage.getItem(VIEW_KEY) || '{}') }; } catch { return { market: 'all', mark: 'todo' }; }
+  try { return { market: 'all', mark: 'todo', field: 'all', ...JSON.parse(localStorage.getItem(VIEW_KEY) || '{}') }; } catch { return { market: 'all', mark: 'todo', field: 'all' }; }
 }
 function rememberView(view) {
   try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch { /* not remembered */ }
@@ -112,7 +112,13 @@ export function openCulling(leads, { onChanged } = {}) {
   marketPick.addEventListener('change', () => setView({ market: marketPick.value }));
   const markRow = el('div', 'cull-seg cull-marks-filter');
   markRow.setAttribute('aria-label', 'Mark');
-  filters.append(marketPick, marketRow, markRow);
+  // The field of work: chips on a computer, one dropdown on a phone.
+  const fieldRow = el('div', 'cull-seg cull-fields');
+  fieldRow.setAttribute('aria-label', 'Field');
+  const fieldPick = el('select', 'sortsel cull-field-select');
+  fieldPick.setAttribute('aria-label', 'Field');
+  fieldPick.addEventListener('change', () => setView({ field: fieldPick.value }));
+  filters.append(marketPick, marketRow, fieldPick, fieldRow, markRow);
 
   const list = el('div', 'cull-list');
   list.setAttribute('role', 'listbox');
@@ -156,7 +162,19 @@ export function openCulling(leads, { onChanged } = {}) {
     marketPick.replaceChildren(...options.map(([v, label]) => { const o = el('option', null, label); o.value = v; return o; }));
     marketPick.value = view.market;
     markRow.replaceChildren(...filtersFor(view.market).map((f) => segButton(f.label, view.mark === f.v, () => setView({ mark: f.v }), f.short)));
-    const c = cullCounts(leads, view.market);
+    // Fields with a live count for this list; an empty field is not offered.
+    const fc = fieldCounts(leads, view.market);
+    const fields = FIELDS.filter((f) => fc[f.v] > 0);
+    fieldRow.hidden = travel;
+    fieldPick.hidden = travel;
+    fieldRow.replaceChildren(
+      segButton(`All fields · ${fc.all}`, view.field === 'all', () => setView({ field: 'all' }), 'All'),
+      ...fields.map((f) => segButton(`${f.label} · ${fc[f.v]}`, view.field === f.v, () => setView({ field: f.v }), f.short)),
+    );
+    fieldPick.replaceChildren(...[['all', `Field: All · ${fc.all}`], ...fields.map((f) => [f.v, `Field: ${f.label} · ${fc[f.v]}`])]
+      .map(([v, label]) => { const o = el('option', null, label); o.value = v; return o; }));
+    fieldPick.value = view.field;
+    const c = cullCounts(leads, view.market, travel ? 'all' : view.field);
     counter.textContent = travel
       ? `${c.decided} / ${c.total} decided · ${c.email} ✉ · ${c.form} ✎ · ${c.skipped} ✕`
       : `${c.noted} / ${c.total} noted · ${c.skipped} skipped · ${c.priority} ★`;
@@ -173,6 +191,9 @@ export function openCulling(leads, { onChanged } = {}) {
     Object.assign(view, next);
     // A mark filter that does not exist on the new tab falls back to « To do ».
     if (!filtersFor(view.market).some((f) => f.v === view.mark)) view.mark = 'todo';
+    // A field with no rows on a new outreach list falls back to all fields;
+    // the Travel list ignores the field, so it is kept for the way back.
+    if (view.field !== 'all' && !isPersonal(view.market) && !(fieldCounts(leads, view.market)[view.field] > 0)) view.field = 'all';
     rememberView(view);
     at = 0;
     paint();

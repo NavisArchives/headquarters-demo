@@ -151,6 +151,9 @@ UPDATE leads SET payload = json_set(payload, '$.extra.code', 'B1') WHERE uid = '
 UPDATE leads SET payload = json_set(payload, '$.extra.code', 'B2') WHERE uid = 'web-redesign-demo/studio-berg';
 -- F is France: the demo lead coded F1 sits in a French town.
 UPDATE leads SET payload = json_set(payload, '$.extra.code', 'F1'), city = 'Lille', area = 'Nord', region = 'Hauts-de-France', country = 'France' WHERE uid = 'web-redesign-demo/cabinet-rousseau';
+-- Two more coded rows, so Quick personalization's field filter has more than one field.
+UPDATE leads SET category = 'Aesthetic clinic', payload = json_set(payload, '$.extra.code', 'B3') WHERE uid = 'web-redesign-demo/clinique-aurore';
+UPDATE leads SET payload = json_set(payload, '$.extra.code', 'B4') WHERE uid = 'web-redesign-demo/maison-verhoeven';
 
 -- Travel stays (P…): Andy's personal list in the culling screen. Fictional places; codes, what each
 -- offers (research) and how to apply, so the demo shows an email row and a portal row.

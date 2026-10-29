@@ -55,6 +55,33 @@ export const MARK_FILTERS = [
   { v: 'priority', label: '★ Priority', short: '★' },
 ];
 
+/** Fields of work, so Andy can personalize one trade at a time (Andy via
+ *  NIRMATA, 30 Oct). Mapped from LEADS's `category`; anything not listed
+ *  (Professional services, a category added later) is « Other », so a row
+ *  never disappears from every field. */
+export const FIELDS = [
+  { v: 'architects', label: 'Architects', short: 'Arch.', cats: ['architects', 'architecture'] },
+  { v: 'doctors', label: 'Doctors & clinics', short: 'Doctors', cats: ['health practice', 'dental', 'medical centre', 'aesthetic', 'aesthetic clinic', 'dermatology', 'eye care'] },
+  { v: 'hospitality', label: 'Hospitality', short: 'Hotels', cats: ['hospitality'] },
+  { v: 'construction', label: 'Construction', short: 'Build', cats: ['construction & industry'] },
+  { v: 'realestate', label: 'Real estate', short: 'Estate', cats: ['real estate'] },
+  { v: 'other', label: 'Other', short: 'Other', cats: [] },
+];
+
+/** The field a lead belongs to: one of FIELDS' `v`, « other » when unmapped. */
+export function fieldOf(lead) {
+  const category = String(lead?.category ?? '').trim().toLowerCase();
+  return FIELDS.find((f) => f.cats.includes(category))?.v ?? 'other';
+}
+
+/** How many rows of one market fall in each field, plus `all`. */
+export function fieldCounts(leads, market = 'all') {
+  const rows = cullView(leads, { market, mark: 'all' });
+  const out = { all: rows.length };
+  for (const f of FIELDS) out[f.v] = rows.filter((l) => fieldOf(l) === f.v).length;
+  return out;
+}
+
 /** `{ letter, n, code }` for a lead with a valid code, else null. */
 export function codeOf(lead) {
   const raw = String(lead?.extra?.code ?? '').trim().toUpperCase();
@@ -116,11 +143,13 @@ export function togglePatch(lead, mark) {
 }
 
 /** Filter by market letter ('all' = every outreach market, never a personal
- *  one; or a letter) and by mark filter. */
-export function cullView(leads, { market = 'all', mark = 'all' } = {}) {
+ *  one; or a letter), by mark filter and by field of work. */
+export function cullView(leads, { market = 'all', mark = 'all', field = 'all' } = {}) {
   return codedLeads(leads).filter((lead) => {
     const c = codeOf(lead);
     if (market === 'all' ? isPersonal(c.letter) : c.letter !== market) return false;
+    // The field filter is for outreach lists; the personal list ignores it.
+    if (field !== 'all' && !isPersonal(c.letter) && fieldOf(lead) !== field) return false;
     const m = marksOf(lead);
     if (mark === 'todo') return !m.noted && !m.email && !m.form && !m.skip && !m.locked;
     if (mark === 'email') return Boolean(m.email);
@@ -133,10 +162,10 @@ export function cullView(leads, { market = 'all', mark = 'all' } = {}) {
 }
 
 /** « 12 / 80 noted » for the current market, and the per-market counts. */
-export function cullCounts(leads, market = 'all') {
+export function cullCounts(leads, market = 'all', field = 'all') {
   const coded = codedLeads(leads);
   const all = coded.filter((l) => !isPersonal(codeOf(l).letter));
-  const inMarket = market === 'all' ? all : coded.filter((l) => codeOf(l).letter === market);
+  const inMarket = cullView(leads, { market, mark: 'all', field });
   const byMarket = Object.fromEntries(MARKETS.map((x) => [x.v, coded.filter((l) => codeOf(l).letter === x.v).length]));
   return {
     total: inMarket.length,

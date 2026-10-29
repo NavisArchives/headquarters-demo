@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   codeOf, codedLeads, marksOf, togglePatch, cullView, cullCounts, offerOf, applyHow, travelMessage, seenOf, sendBadge,
-  listingOf, conditionsOf,
+  listingOf, conditionsOf, FIELDS, fieldOf, fieldCounts,
 } from '../src/public/assets/leads-cull-lib.js';
 
 const lead = (code, stage = 'new', starred = false, extra = {}) => ({
@@ -162,5 +162,28 @@ describe('G/I/N/D markets, the « seen » hint and the send rule (LEADS, 29 Oct)
     expect(sendBadge({ extra: { sendable: 'no' } })).toMatchObject({ kind: 'research', label: 'research only' });
     expect(sendBadge({ extra: { sendable: 'yes' } })).toBeNull();
     expect(sendBadge({ extra: {} })).toBeNull();
+  });
+});
+
+describe('field of work (Andy via NIRMATA, 30 Oct)', () => {
+  const at = (code, category, stage = 'new') => ({ ...lead(code, stage), category });
+
+  it('maps LEADS categories, and anything new falls into Other', () => {
+    expect(fieldOf({ category: 'Architecture' })).toBe('architects');
+    expect(fieldOf({ category: 'Aesthetic clinic' })).toBe('doctors');
+    expect(fieldOf({ category: 'Construction & industry' })).toBe('construction');
+    expect(fieldOf({ category: 'Professional services' })).toBe('other');
+    expect(fieldOf({ category: 'Something LEADS adds next week' })).toBe('other');
+    expect(fieldOf({})).toBe('other');
+    expect(FIELDS.at(-1).v).toBe('other');
+  });
+
+  it('filters within the list, counts follow, and the Travel list ignores it', () => {
+    const leads = [at('B1', 'Architects'), at('B2', 'Dental'), at('B3', 'Architecture', 'looked'), at('F1', 'Architects'), at('P1', 'Hospitality')];
+    expect(fieldCounts(leads, 'B')).toMatchObject({ all: 3, architects: 2, doctors: 1, hospitality: 0 });
+    expect(cullView(leads, { market: 'B', mark: 'all', field: 'architects' }).map((l) => l.extra.code)).toEqual(['B1', 'B3']);
+    expect(cullView(leads, { market: 'all', mark: 'all', field: 'architects' }).map((l) => l.extra.code)).toEqual(['B1', 'B3', 'F1']);
+    expect(cullCounts(leads, 'B', 'architects')).toMatchObject({ total: 2, noted: 1 });
+    expect(cullView(leads, { market: 'P', mark: 'all', field: 'architects' })).toHaveLength(1);
   });
 });
