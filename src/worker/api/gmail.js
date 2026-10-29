@@ -51,7 +51,7 @@ const BRIDGE_TIMEOUT_MS = 15_000;
 
 /** Free-mail domains say nothing about a company, so a lead is never matched
  *  by them. Verbatim from the old app's sync (modules/leads/assets/app.js). */
-const FREE_MAIL = new Set([
+export const FREE_MAIL = new Set([
   'gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'hotmail.be', 'live.com',
   'yahoo.com', 'yahoo.fr', 'icloud.com', 'me.com', 'proton.me', 'protonmail.com',
   'gmx.de', 'gmx.net', 'web.de', 'telenet.be', 'skynet.be', 'orange.fr', 'free.fr',

@@ -163,12 +163,36 @@ export async function getOrder(db, id, { today } = {}) {
   ).bind(id).first();
   const lines = await linesOf(db, id);
   const entries = await entriesOf(db, id);
-  return { ...order, lines, entries, totals: orderTotals(lines, entries) };
+  const prepayments = await prepaymentsOf(db, order);
+  return { ...order, lines, entries, prepayments, totals: orderTotals(lines, entries, prepayments) };
+}
+
+/** The prepayment invoices this order's project is billed through. A website
+ *  quoted at €1500 is asked for as a deposit and a balance on ONE prepayment
+ *  invoice (and its part 2), never as order lines — a once-line would bill it
+ *  a second time — so the order reads its figures from there instead of
+ *  saying €0. Issued, not void, same client and project. */
+async function prepaymentsOf(db, order) {
+  if (!order.slug) return [];
+  const { results } = await db.prepare(
+    `SELECT i.id, i.number, i.total_cents,
+            MIN(i.total_cents, COALESCE(i.request_cents, i.total_cents)
+              + (SELECT COALESCE(SUM(ch.total_cents), 0) FROM invoices ch
+                 WHERE ch.parent_id = i.id AND ch.number IS NOT NULL AND ch.status != 'void')) AS asked_cents,
+            (SELECT COALESCE(SUM(p.amount_cents), 0) FROM payments p
+              WHERE p.invoice_id = i.id
+                 OR p.invoice_id IN (SELECT ch.id FROM invoices ch WHERE ch.parent_id = i.id AND ch.status != 'void')) AS paid_cents
+     FROM invoices i
+     WHERE i.client_id = ? AND i.slug = ? AND i.kind = 'prepayment' AND i.parent_id IS NULL
+       AND i.number IS NOT NULL AND i.status != 'void'
+     ORDER BY i.id ASC`,
+  ).bind(order.client_id, order.slug).all();
+  return results ?? [];
 }
 
 /** Money, three ways: the agreement's shape, what has accrued, what is owed
  *  but not yet on an invoice. */
-export function orderTotals(lines, entries) {
+export function orderTotals(lines, entries, prepayments = []) {
   const cents = (e) => Math.round(e.unit_cents * e.quantity);
   const accrued = entries.reduce((sum, e) => sum + cents(e), 0);
   const uninvoiced = entries.filter((e) => !e.invoice_id);
@@ -182,6 +206,9 @@ export function orderTotals(lines, entries) {
     accrued_cents: accrued,
     uninvoiced_cents: uninvoiced.reduce((sum, e) => sum + cents(e), 0),
     uninvoiced_count: uninvoiced.length,
+    prepaid_total_cents: prepayments.reduce((s, p) => s + p.total_cents, 0),
+    prepaid_asked_cents: prepayments.reduce((s, p) => s + p.asked_cents, 0),
+    prepaid_paid_cents: prepayments.reduce((s, p) => s + p.paid_cents, 0),
   };
 }
 

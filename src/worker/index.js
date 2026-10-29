@@ -14,6 +14,7 @@ import { handleServices } from './api/services.js';
 import { handleReplies } from './api/replies.js';
 import { handleWorkspace } from './api/workspace.js';
 import { handleFinance } from './api/finance.js';
+import { handleAccept, isAcceptPath } from './api/accept.js';
 import { handleProjects } from './api/projects.js';
 import { handleRegistry } from './api/registry.js';
 import { effectiveRegistry } from './registry-store.js';
@@ -123,6 +124,12 @@ export default {
     if (workspace) return workspace;
     // The registry goes in so finance can say which project an invoice is
     // for — the project page and the invoice are the same job in two places.
+    // Accept quote writes to the registry as well as finance, so it gets the
+    // registry and the caller; it answers before finance sees the path.
+    if (isAcceptPath(url.pathname)) {
+      const { registry, degraded } = await getReg();
+      return handleAccept(request, env, url, { registry, degraded, identity, ctx });
+    }
     if (url.pathname.startsWith('/api/finance/')) {
       // Finance gets the FULL list, archived included. A finished client's
       // money page must keep opening, and every edit of its old invoices must

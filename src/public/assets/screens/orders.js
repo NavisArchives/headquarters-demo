@@ -212,7 +212,19 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
     if (t.hour_rate_cents) figures.append(fig(shortMoney(t.hour_rate_cents), 'per hour'));
     if (t.days_logged) figures.append(fig(String(t.days_logged), t.days_logged === 1 ? 'day logged' : 'days logged'));
     if (t.hours_logged) figures.append(fig(String(t.hours_logged), t.hours_logged === 1 ? 'hour logged' : 'hours logged'));
-    figures.append(fig(shortMoney(t.uninvoiced_cents ?? 0), 'not yet invoiced', t.uninvoiced_cents ? 'is-due' : ''));
+    // A quoted project is billed on its prepayment invoice, not by lines here:
+    // the order shows those figures rather than a misleading €0 (NIRMATA F2, 29 Oct).
+    const prepaid = order.prepayments ?? [];
+    if (prepaid.length) {
+      figures.append(
+        fig(shortMoney(t.prepaid_total_cents ?? 0), 'agreed'),
+        fig(shortMoney(t.prepaid_asked_cents ?? 0), 'invoiced'),
+        fig(shortMoney(t.prepaid_paid_cents ?? 0), 'paid', (t.prepaid_paid_cents ?? 0) < (t.prepaid_asked_cents ?? 0) ? 'is-due' : ''),
+      );
+    }
+    if (!prepaid.length || t.uninvoiced_cents) {
+      figures.append(fig(shortMoney(t.uninvoiced_cents ?? 0), 'not yet invoiced', t.uninvoiced_cents ? 'is-due' : ''));
+    }
     card.append(figures);
 
     const lines = el('div', 'ord-lines');
@@ -232,7 +244,19 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
       row.append(remove);
       lines.append(row);
     }
-    if (!order.lines.length) lines.append(el('p', 'hint', 'Nothing is charged yet. Add what was agreed.'));
+    for (const p of prepaid) {
+      const row = el('p', 'hint');
+      const link = el('a', 'money-link', p.number);
+      link.href = `/finance/${p.id}`;
+      link.addEventListener('click', (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || !navigate) return;
+        event.preventDefault();
+        navigate(link.getAttribute('href'));
+      });
+      row.append('Billed on prepayment ', link, ` — ${money(p.asked_cents)} of ${money(p.total_cents)} invoiced, ${money(p.paid_cents)} paid.`);
+      lines.append(row);
+    }
+    if (!order.lines.length && !prepaid.length) lines.append(el('p', 'hint', 'Nothing is charged yet. Add what was agreed.'));
     card.append(lines);
 
     const actions = el('div', 'ord-actions');
