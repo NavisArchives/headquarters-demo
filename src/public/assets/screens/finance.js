@@ -909,6 +909,43 @@ function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
     wrap.append(pay);
   }
 
+  // A signed quote, in one action: lead won, project, order, onboarding
+  // questionnaire (no link, nothing sent) and the follow-ups. It says what
+  // will change first; steps already done are skipped, so it is safe to run
+  // again (NIRMATA, 29 Oct — the Dr Morel set-up, made repeatable).
+  if (invoice.kind === 'prepayment' && invoice.number && invoice.status !== 'void' && !invoice.parent_id) {
+    const accept = el('div', 'sub-form');
+    accept.append(el('p', 'label', 'Quote accepted'));
+    accept.append(el('p', null, 'Make this a full client in one go: lead won, project, order, onboarding questionnaire (no link is made, nothing is sent) and the follow-ups. You see the list before anything changes.'));
+    fields.slug = input('Project address', invoice.slug || invoice.client?.slug || '');
+    fields.slug.control.placeholder = 'dr-lastname';
+    fields.name = input('Project name', invoice.project_name || '');
+    fields.name.control.placeholder = invoice.client?.name || '';
+    // The brands are HQ's own businesses, read from the registry, never a fixed list.
+    const brands = (state.projects ?? []).filter((p) => p.kind === 'business' && !p.parent);
+    fields.parent = select('Brand', [['', 'No brand'], ...brands.map((p) => [p.slug, p.name])],
+      brands.some((p) => p.slug === 'realis-studio') ? 'realis-studio' : '');
+    accept.append(fields.slug.wrap, fields.name.wrap, fields.parent.wrap);
+    accept.append(action('Accept quote', async () => {
+      const chosen = Object.fromEntries(Object.entries({
+        slug: fields.slug.control.value.trim(),
+        name: fields.name.control.value.trim(),
+        parent: fields.parent.control.value,
+      }).filter(([, value]) => value));
+      const { plan } = await apiFetch(`${base}/invoices/${invoice.id}/accept?${new URLSearchParams(chosen)}`);
+      const left = plan.steps.filter((step) => !step.done);
+      if (left.length) {
+        const list = left.map((step) => `• ${step.label}`).join('\n');
+        if (!window.confirm(`Accept the quote for ${plan.client.name}? This will do:\n\n${list}`)) return;
+        await send(`${base}/invoices/${invoice.id}/accept`, 'POST', chosen);
+        await refresh();
+      }
+      dialog.close();
+      ctx?.navigate?.(`/p/${plan.slug}`);
+    }, opts));
+    wrap.append(accept);
+  }
+
   if (invoice.kind === 'prepayment' && invoice.status !== 'void' && Number(invoice.not_yet_requested_cents ?? 0) > 0) {
     const part = el('div', 'sub-form');
     part.append(el('p', 'label', 'Part 2'));

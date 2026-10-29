@@ -74,6 +74,11 @@ INSERT INTO invoice_lines (invoice_id, description, quantity, unit_cents, amount
  (1, 'UGC video — talking head, NL and EN cuts', 1, 80000, 80000, 0), (1, 'UGC video — product demo', 1, 80000, 80000, 1), (1, 'UGC video — morning routine', 1, 80000, 80000, 2),
  (2, 'Raw files and usage rights, 12 months', 1, 240000, 240000, 0),
  (3, 'Twelve procedure pages, FR and NL', 1, 240000, 240000, 0), (3, 'Online booking', 1, 80000, 80000, 1);
+-- An issued deposit on a quoted website, so « Quote accepted » (Accept quote) can be checked.
+INSERT INTO invoices (id, number, seq, year, client_id, slug, subject, status, issued_on, due_on, sent_on, paid_on, currency, vat_treatment, subtotal_cents, vat_cents, total_cents, notes, created_at, updated_at, kind, request_cents) VALUES
+ (4, '2026.CA.01', 3, 2026, 2, NULL, 'Website — deposit 40 %', 'issued', '2026-10-20', '2026-11-19', '2026-10-20', NULL, 'EUR', 'standard', 150000, 31500, 181500, '', '2026-10-20T10:00:00Z', '2026-10-20T10:00:00Z', 'prepayment', 72600);
+INSERT INTO invoice_lines (invoice_id, description, quantity, unit_cents, amount_cents, position) VALUES
+ (4, 'Website — Package 1, FR and NL', 1, 150000, 150000, 0);
 INSERT INTO payments (invoice_id, amount_cents, paid_on, label, method, created_at) VALUES (1, 240000, '2026-09-15', 'Bank transfer', 'transfer', '2026-09-15T10:00:00Z');
 
 -- The pipeline: fictional prospects at each stage, one with the onboarding

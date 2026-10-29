@@ -497,7 +497,8 @@ export function reachBlock(project, navigate, projects = []) {
     const block = el('div', 'rx-notstarted');
     block.appendChild(el('h4', null, 'Not started'));
     block.appendChild(el('p', null, project.note || 'Nothing exists for this project yet.'));
-    if (project.parent) {
+    // A case study waits inside its brand's site; a client's project does not.
+    if (project.parent && project.kind !== 'client') {
       const parent = projects.find((p) => p.slug === project.parent);
       const line = el('p', 'rx-sub');
       line.appendChild(document.createTextNode('Lives inside '));

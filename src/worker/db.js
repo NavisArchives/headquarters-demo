@@ -1447,6 +1447,18 @@ export async function updateInvoice(db, id, patch = {}) {
   ).bind(...args).first());
 }
 
+/** Ties an issued invoice to its project. Only the slug, and only while it
+ *  has none: the project is HQ's own bookkeeping and is never printed, so it
+ *  may be filled in after issuing (Accept quote does), but an invoice is never
+ *  moved from one project to another. True when it was linked. */
+export async function linkInvoiceProject(db, id, slug) {
+  assertId(id);
+  const row = await db.prepare(
+    'UPDATE invoices SET slug = ?, updated_at = ? WHERE id = ? AND slug IS NULL RETURNING id',
+  ).bind(requireString(slug, 'slug'), nowIso(), id).first();
+  return Boolean(row);
+}
+
 /** Exact half-up division of non-negative integers, in BigInt.
  *  floor((2n + d) / 2d) is half-up for n >= 0: a remainder of exactly half
  *  goes up. BigInt because qty-scaled x unit_cents can exceed 2^53 before the
