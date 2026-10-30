@@ -2,7 +2,7 @@
 // questionnaire. Kept apart from db.js the way db-replies.js and orders-db.js
 // are: one subject per module.
 
-import { ValidationError, nowIso, cleanDay } from './db.js';
+import { ValidationError, nowIso, cleanDay, getLeadStage, patchLeadState, STATE_STAGES } from './db.js';
 import {
   cleanConfig, configFor, resolveSections, fieldShown, clientWritable, clientValueProblem, BUILTIN_TEMPLATES,
 } from '../public/assets/onboarding-form.js';
@@ -212,6 +212,29 @@ async function cleanField(db, field, value) {
   }
 }
 
+/**
+ * A deal moves its lead, one way (A3, NIRMATA's review of 29 Oct): a meeting
+ * or anything after it puts the lead in « talks »; a won deal wins the lead; a
+ * lost deal passes it. Only ever forward, and a won lead is never passed.
+ * Winning or passing the lead is also what closes its warm-lead mission (the
+ * 0012 triggers), so the « follow up » count stops counting it.
+ */
+const LEAD_STAGE_FOR = Object.freeze({
+  meeting: 'talks', onboarding: 'talks', proposal: 'talks', contract: 'talks', won: 'won', lost: 'passed',
+});
+
+export async function syncLeadFromProspect(db, prospect) {
+  const target = LEAD_STAGE_FOR[prospect?.stage];
+  if (!target || !prospect.lead_uid) return false;
+  const current = await getLeadStage(db, prospect.lead_uid);
+  if (current === null || current === target || current === 'won') return false;
+  // A signed deal always wins its lead, even one passed earlier; « passed »
+  // ends anything not won; « talks » only ever moves a lead forward.
+  if (target === 'talks' && STATE_STAGES.indexOf(current) >= STATE_STAGES.indexOf('talks')) return false;
+  await patchLeadState(db, prospect.lead_uid, { stage: target });
+  return true;
+}
+
 export async function createProspect(db, input = {}) {
   // A new prospect starts on the base questionnaire (F31); 'full' is Dr Renard's.
   const fields = { name: input.name, stage: input.stage ?? 'lead', brand: input.brand ?? 'realis', template: input.template ?? 'light' };
@@ -228,7 +251,9 @@ export async function createProspect(db, input = {}) {
   const row = await db.prepare(
     `INSERT INTO prospects (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')}) RETURNING id`,
   ).bind(...values).first();
-  return getProspect(db, row.id);
+  const made = await getProspect(db, row.id);
+  await syncLeadFromProspect(db, made);
+  return made;
 }
 
 export async function updateProspect(db, id, patch = {}) {
@@ -244,7 +269,10 @@ export async function updateProspect(db, id, patch = {}) {
   sets.push('updated_at = ?');
   args.push(nowIso(), id);
   const row = await db.prepare(`UPDATE prospects SET ${sets.join(', ')} WHERE id = ? RETURNING id`).bind(...args).first();
-  return row ? getProspect(db, row.id) : null;
+  if (!row) return null;
+  const saved = await getProspect(db, row.id);
+  if (patch.stage !== undefined || patch.lead_uid !== undefined) await syncLeadFromProspect(db, saved);
+  return saved;
 }
 
 export async function deleteProspect(db, id) {

@@ -608,3 +608,47 @@ describe('a client’s onboarding (migration 0021)', () => {
     });
   });
 });
+
+describe('a deal moves its lead, one way (A3)', () => {
+  const stageOf = async (database) => (await database.prepare("SELECT COALESCE(s.stage, 'new') AS stage FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid WHERE l.uid = 'surgeons-demo/marchal'").first()).stage;
+
+  it('a meeting puts the lead in talks; won wins it and closes its warm mission', async () => {
+    await withDatabase(async (database) => {
+      const p = await pdb.createProspect(database, { name: 'Dr Marchal', stage: 'lead', lead_uid: 'surgeons-demo/marchal' });
+      expect(await stageOf(database)).toBe('new');
+      await pdb.updateProspect(database, p.id, { stage: 'meeting' });
+      expect(await stageOf(database)).toBe('talks');
+      const open = await database.prepare("SELECT COUNT(*) AS n FROM missions WHERE lead_uid = 'surgeons-demo/marchal' AND status <> 'done'").first();
+      expect(open.n).toBe(1);
+      await pdb.updateProspect(database, p.id, { stage: 'won' });
+      expect(await stageOf(database)).toBe('won');
+      const still = await database.prepare("SELECT COUNT(*) AS n FROM missions WHERE lead_uid = 'surgeons-demo/marchal' AND status <> 'done'").first();
+      expect(still.n).toBe(0);
+    });
+  });
+
+  it('lost passes the lead, but a won lead is never passed, and nothing moves back', async () => {
+    await withDatabase(async (database) => {
+      const p = await pdb.createProspect(database, { name: 'Dr Marchal', stage: 'proposal', lead_uid: 'surgeons-demo/marchal' });
+      expect(await stageOf(database)).toBe('talks');
+      await pdb.updateProspect(database, p.id, { stage: 'lead' });
+      expect(await stageOf(database)).toBe('talks');
+      await pdb.updateProspect(database, p.id, { stage: 'lost' });
+      expect(await stageOf(database)).toBe('passed');
+
+      // They came back and signed: a won deal wins even a passed lead, and it stays won.
+      const q = await pdb.createProspect(database, { name: 'Again', stage: 'won', lead_uid: 'surgeons-demo/marchal' });
+      expect(await stageOf(database)).toBe('won');
+      await pdb.updateProspect(database, p.id, { stage: 'lost' });
+      await pdb.updateProspect(database, q.id, { stage: 'meeting' });
+      expect(await stageOf(database)).toBe('won');
+    });
+  });
+
+  it('a deal with no lead changes no lead', async () => {
+    await withDatabase(async (database) => {
+      await pdb.createProspect(database, { name: 'Walk-in', stage: 'won' });
+      expect(await stageOf(database)).toBe('new');
+    });
+  });
+});
