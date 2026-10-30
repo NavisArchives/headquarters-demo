@@ -3,9 +3,16 @@
 // an open is recorded exactly where px.js records one — `opens:<uid>` in the
 // OPENS KV — so the Leads screen needs no change to show it.
 //
+// A hard bounce, an invalid address, a block, an unsubscribe or a spam
+// complaint (A5, 30 Oct) is a lead never to email again: it moves to « passed »
+// with the reason on its history, so no later batch picks it up. A won lead
+// keeps its stage; the event is still recorded. Soft bounces are ignored.
+//
 // Like the pixel, this runs before authenticate(): Brevo has no cookie and no
 // Access header. The secret in the path (env.BREVO_HOOK_TOKEN) is the only
 // gate, so an unset token or a wrong one answers 404 like any unknown path.
+
+import { getLeadStage, patchLeadState } from './db.js';
 
 const PATH = /^\/hooks\/brevo\/([^/]+)$/;
 
@@ -13,6 +20,11 @@ const PATH = /^\/hooks\/brevo\/([^/]+)$/;
 // proxy_open / unique_proxy_open — a machine loading the image, not a person.
 const OPEN_EVENTS = new Set(['opened', 'unique_opened']);
 const MAX_HITS = 200;
+/** Brevo event → the reason written on the lead. */
+export const STOP_EVENTS = Object.freeze({
+  hard_bounce: 'hard bounce', invalid_email: 'invalid address', blocked: 'blocked by Brevo',
+  unsubscribed: 'unsubscribed', spam: 'marked as spam', complaint: 'marked as spam',
+});
 
 function notFound() {
   return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
@@ -59,6 +71,19 @@ async function recordOpen(kv, uid, iso) {
   return true;
 }
 
+/** One stop event for one lead: passed (unless won), follow-up cleared, the
+ *  reason on its history. Brevo retries, so the same event is recorded once. */
+export async function recordStop(db, uid, reason, iso) {
+  const detail = `Brevo: ${reason}`;
+  const seen = await db.prepare("SELECT 1 FROM lead_events WHERE uid = ? AND kind = 'stop' AND detail = ? AND at = ?").bind(uid, detail, iso).first();
+  if (seen) return false;
+  const stage = await getLeadStage(db, uid);
+  if (stage === null) return false;
+  if (stage !== 'won' && stage !== 'passed') await patchLeadState(db, uid, { stage: 'passed', follow_up: null }, iso);
+  await db.prepare('INSERT INTO lead_events (uid, kind, detail, at) VALUES (?, ?, ?, ?)').bind(uid, 'stop', detail, iso).run();
+  return true;
+}
+
 /** Handle `POST /hooks/brevo/<token>`. Returns null for every other path. */
 export async function handleBrevoHook(request, env, url) {
   const match = PATH.exec(url.pathname);
@@ -75,6 +100,21 @@ export async function handleBrevoHook(request, env, url) {
   const events = Array.isArray(body) ? body : [body];
 
   let recorded = 0;
+  let stopped = 0;
+  if (env.DB) {
+    for (const event of events) {
+      const reason = STOP_EVENTS[String(event?.event || '').toLowerCase()];
+      if (!reason) continue;
+      try {
+        const iso = eventTime(event);
+        for (const uid of await uidsFor(env, event.email)) {
+          if (await recordStop(env.DB, uid, reason, iso)) stopped += 1;
+        }
+      } catch (error) {
+        console.error('brevo hook (stop):', error);
+      }
+    }
+  }
   if (env.OPENS) {
     for (const event of events) {
       if (!OPEN_EVENTS.has(String(event?.event || '').toLowerCase())) continue;
@@ -89,7 +129,7 @@ export async function handleBrevoHook(request, env, url) {
     }
   }
   // Always 200 for a valid token, so Brevo doesn't retry events we chose to skip.
-  return new Response(JSON.stringify({ ok: true, recorded }), {
+  return new Response(JSON.stringify({ ok: true, recorded, stopped }), {
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
   });
 }

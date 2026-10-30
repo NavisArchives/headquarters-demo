@@ -258,12 +258,12 @@ describe('whose turn it is: the mission follows the mailbox (migration 0014)', (
       await db.recordMailTimes(database, uid, { sentAt: '2026-10-14T14:11:00Z', repliedAt: '2026-10-07T10:00:00Z' }, '2026-10-14');
       const m = await titleOf(database, uid);
       expect(m.title).toBe('Claire Morel — waiting for their answer (you wrote 14 Oct)');
-      expect(m.due).toBe('2026-10-18');
+      expect(m.due).toBe('2026-10-21');
       const state = await database.prepare('SELECT follow_up, last_sent_at FROM lead_state WHERE uid = ?').bind(uid).first();
-      expect(state).toEqual({ follow_up: '2026-10-18', last_sent_at: '2026-10-14T14:11:00Z' });
+      expect(state).toEqual({ follow_up: '2026-10-21', last_sent_at: '2026-10-14T14:11:00Z' });
 
-      // She answers on the 16th: Andy's turn again, and the stale chase is gone.
-      await db.recordMailTimes(database, uid, { repliedAt: '2026-10-16T08:00:00Z' }, '2026-10-19');
+      // She answers on the 16th, seen on the 22nd: Andy's turn again, and the stale chase is gone.
+      await db.recordMailTimes(database, uid, { repliedAt: '2026-10-16T08:00:00Z' }, '2026-10-22');
       expect((await titleOf(database, uid)).title).toBe('Claire Morel — they replied, your turn to answer');
       expect((await database.prepare('SELECT follow_up FROM lead_state WHERE uid = ?').bind(uid).first()).follow_up).toBeNull();
     });
@@ -276,16 +276,16 @@ describe('whose turn it is: the mission follows the mailbox (migration 0014)', (
       expect(await db.recordMailTimes(database, uid, { sentAt: '2026-10-14T10:00:00Z' }, '2026-10-14')).toBe(true);
       expect(await db.recordMailTimes(database, uid, { sentAt: '2026-10-01T10:00:00Z' }, '2026-10-14')).toBe(false);
       const state = await database.prepare('SELECT last_sent_at, follow_up FROM lead_state WHERE uid = ?').bind(uid).first();
-      expect(state).toEqual({ last_sent_at: '2026-10-14T10:00:00Z', follow_up: '2026-10-18' });
+      expect(state).toEqual({ last_sent_at: '2026-10-14T10:00:00Z', follow_up: '2026-10-21' });
     });
   }, 30000);
 
-  it('no reply yet: every new email Andy sends moves the follow-up 4 days on', async () => {
+  it('no reply yet: a new email Andy sends moves the follow-up 7 days on (A5 rhythm)', async () => {
     await withDatabase(async (database) => {
       const uid = await addLead(database);
       await db.patchLeadState(database, uid, { stage: 'sent', follow_up: '2026-09-27' });
       await db.recordMailTimes(database, uid, { sentAt: '2026-10-13T09:00:00Z' }, '2026-10-14');
-      expect((await database.prepare('SELECT follow_up FROM lead_state WHERE uid = ?').bind(uid).first()).follow_up).toBe('2026-10-17');
+      expect((await database.prepare('SELECT follow_up FROM lead_state WHERE uid = ?').bind(uid).first()).follow_up).toBe('2026-10-20');
     });
   }, 30000);
 

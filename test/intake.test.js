@@ -395,7 +395,7 @@ describe('outreach_sent (one email that went out)', () => {
       await aLead(database, { stage: 'shortlist' });
       const res = await call(env, { body: sent() });
       expect(res.status).toBe(201);
-      expect(await res.json()).toMatchObject({ kind: 'outreach_sent', lead_uid: 'clinics/morel', moved: true, follow_up: '2026-10-31' });
+      expect(await res.json()).toMatchObject({ kind: 'outreach_sent', lead_uid: 'clinics/morel', moved: true, follow_up: '2026-11-03' });
       const event = await database.prepare("SELECT detail FROM lead_events WHERE uid = ? AND kind = 'sent'").bind('clinics/morel').first();
       expect(event.detail).toBe('batch 2026-10-27-b2 · template v3-short');
     });
@@ -411,7 +411,14 @@ describe('outreach_sent (one email that went out)', () => {
       expect((await database.prepare("SELECT COUNT(*) AS n FROM lead_events WHERE kind = 'sent'").first()).n).toBe(1);
       const next = await call(env, { body: sent({ batch: '2026-11-03-f1', sent_at: '2026-11-03T08:00:00Z' }) });
       expect(next.status).toBe(201);
-      expect((await next.json()).follow_up).toBe('2026-11-07');
+      // Second email: +14 days (the A5 rhythm). A third ends the sequence.
+      expect((await next.json()).follow_up).toBe('2026-11-17');
+      const third = await call(env, { body: sent({ batch: '2026-11-17-f2', sent_at: '2026-11-17T08:00:00Z' }) });
+      expect((await third.json()).follow_up).toBeNull();
+      // They answer: the rhythm starts over with the next email.
+      await db.recordMailTimes(database, 'clinics/morel', { repliedAt: '2026-11-20T08:00:00Z' }, '2026-11-20');
+      const fresh = await call(env, { body: sent({ batch: '2026-11-25-r1', sent_at: '2026-11-25T08:00:00Z' }) });
+      expect((await fresh.json()).follow_up).toBe('2026-12-02');
     });
   });
 

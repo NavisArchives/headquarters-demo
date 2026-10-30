@@ -315,7 +315,7 @@ describe('the mailbox sync writes to HQ', () => {
     const body = await (await call('POST', '/api/gmail/activity', { env: { DB: db, GMAIL_BRIDGE: BRIDGE }, fetchImpl })).json();
     expect(body).toMatchObject({ applied: 0, skipped: 1, updated: 1 });
     const write = db.calls.find((c) => /UPDATE lead_state SET last_sent_at/.test(c.sql));
-    expect(write.args.slice(0, 3)).toEqual(['2026-10-14T14:11:00Z', '2026-10-12T09:00:00Z', '2026-10-18']);
+    expect(write.args.slice(0, 3)).toEqual(['2026-10-14T14:11:00Z', '2026-10-12T09:00:00Z', '2026-10-21']);
   });
 
   it('refuses to drag a lead in talks back to replied', async () => {
