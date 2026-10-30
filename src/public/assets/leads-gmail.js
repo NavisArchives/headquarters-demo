@@ -11,7 +11,7 @@ import { apiFetch, ApiError } from './api.js';
 
 /** What the screen assumes when the bridge cannot be reached at all. */
 const UNREACHABLE = Object.freeze({
-  configured: false, connected: false, email: '', unreachable: true,
+  configured: false, connected: false, expired: false, email: '', unreachable: true,
 });
 
 let cachedStatus = null;
@@ -28,6 +28,9 @@ export async function gmailStatus({ refresh = false } = {}) {
     cachedStatus = {
       configured: Boolean(body?.configured),
       connected: Boolean(body?.connected),
+      // Google's 7-day sign-in ran out (the OAuth app is in Testing): the
+      // Leads screen then offers « Connect Gmail ».
+      expired: Boolean(body?.expired),
       email: body?.email || '',
       unreachable: false,
     };
