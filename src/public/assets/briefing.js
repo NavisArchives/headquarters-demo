@@ -94,7 +94,8 @@ function cardFor(finding, go) {
   }
   if (finding.note) card.appendChild(el('p', 'brf-card__note', finding.note));
   // The live lists show their top 3 whole, then a link to the rest (nothing cut in half).
-  const shown = finding.live ? (finding.items ?? []).slice(0, 3) : (finding.items ?? []);
+  // The pipeline card lists every item it counts: each is something to act on (NIRMATA F1, 30 Oct).
+  const shown = finding.live && finding.type !== 'pipeline' ? (finding.items ?? []).slice(0, 3) : (finding.items ?? []);
   if (shown.length) {
     const list = el('ul', 'brf-items');
     for (const entry of shown) list.appendChild(item(entry, go));
@@ -104,7 +105,7 @@ function cardFor(finding, go) {
   if (allHref) {
     const n = finding.type === 'travel' ? finding.counts?.total : finding.counts?.hot;
     const all = el('a', 'brf-card__all', finding.type === 'leads' ? `See all ${n ?? ''} hot leads →`.replace('  ', ' ')
-      : finding.type === 'pipeline' ? `Open the pipeline${finding.counts?.['need you'] > 3 ? ` (${finding.counts['need you']} need you)` : ''} →`
+      : finding.type === 'pipeline' ? 'Open the pipeline →'
       : `Open the list${n ? ` (${n})` : ''} →`);
     all.href = allHref;
     all.addEventListener('click', (event) => { event.preventDefault(); go(allHref); });

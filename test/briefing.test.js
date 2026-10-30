@@ -119,7 +119,7 @@ describe('the pipeline card (A4)', () => {
       const { findings } = await readBriefing(db, NOW);
       const card = findings.find((f) => f.type === 'pipeline');
       expect(findings[0].type).toBe('pipeline');
-      expect(card.summary).toBe('4 open deals · 1 proposal out · 4 need you');
+      expect(card.summary).toBe('4 open deals · 1 proposal out · 3 deals and 1 conversation need you');
       expect(card.items.map((i) => [i.label, i.detail])).toEqual([
         ['Dr Proposal', 'Proposal out, no movement for 8 days: chase it'],
         ['Name surgeons/quiet', 'Replied, quiet for 12 days, with no deal'],
@@ -127,6 +127,18 @@ describe('the pipeline card (A4)', () => {
         ['Dr Nodate', 'No next step date'],
       ]);
       expect(card.items.every((i) => i.href.startsWith('/pipeline/') || i.href.startsWith('/leads?lead='))).toBe(true);
+    });
+  });
+
+  it('a lead with a deal of its own (same name or address) is listed once, as the deal', async () => {
+    await withDatabase(async (db) => {
+      await db.prepare("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('hotels', 'Web design', 'Hotels', 70, 50, 'x')").run();
+      await db.prepare("INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, imported_at) VALUES ('hotels/verhoeven', 'hotels', 'verhoeven', 'B', 'Maison Verhoeven', '', 'Hotel', 'BE', 'events@verhoeven.example', 80, 'Hot', '{}', 'x')").run();
+      await db.prepare("INSERT INTO lead_state (uid, stage, starred, notes, updated_at) VALUES ('hotels/verhoeven', 'talks', 0, '', '2026-10-01T00:00:00Z')").run();
+      await deal(db, { name: 'Maison Verhoeven', stage: 'proposal', next: '2026-11-02T10:00', updated: '2026-10-01T00:00:00Z' });
+      const card = (await readBriefing(db, NOW)).findings.find((f) => f.type === 'pipeline');
+      expect(card.items.map((i) => i.label)).toEqual(['Maison Verhoeven']);
+      expect(card.counts['need you']).toBe(card.items.length);
     });
   });
 

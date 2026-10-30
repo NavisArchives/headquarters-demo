@@ -146,7 +146,11 @@ export async function pipelineFinding(db, now = Date.now()) {
   const { results: quiet } = await db.prepare(
     `SELECT s.uid, l.name, s.stage, s.updated_at FROM lead_state s JOIN leads l ON l.uid = s.uid
      WHERE s.stage IN ('replied', 'talks') AND s.updated_at < ? AND l.dataset <> ?
-       AND s.uid NOT IN (SELECT lead_uid FROM prospects WHERE lead_uid IS NOT NULL)
+       -- A lead that already has a deal (linked, or the same address or name) is
+       -- covered by that deal's own line (NIRMATA F2, 30 Oct).
+       AND NOT EXISTS (SELECT 1 FROM prospects p WHERE p.lead_uid = s.uid
+         OR (p.email IS NOT NULL AND p.email <> '' AND LOWER(p.email) = LOWER(l.email))
+         OR LOWER(p.name) = LOWER(l.name) OR (p.organisation <> '' AND LOWER(p.organisation) = LOWER(l.name)))
      ORDER BY s.updated_at ASC LIMIT 20`,
   ).bind(new Date(now - 7 * DAY).toISOString(), TRAVEL_DATASET).all();
   const open = deals ?? [];
@@ -163,17 +167,26 @@ export async function pipelineFinding(db, now = Date.now()) {
   }
   for (const l of quiet ?? []) {
     const idle = daysSince(l.updated_at, now);
-    alerts.push({ label: l.name, detail: `${l.stage === 'talks' ? 'In talks' : 'Replied'}, quiet for ${idle} days, with no deal`, meta: 'lead', href: `/leads?lead=${encodeURIComponent(l.uid)}`, idle, rank: 1 });
+    alerts.push({ label: l.name, detail: `${l.stage === 'talks' ? 'In talks' : 'Replied'}, quiet for ${idle} days, with no deal`, meta: 'lead', href: `/leads?lead=${encodeURIComponent(l.uid)}`, idle, rank: 1, isLead: true });
   }
   // Money first: a proposal waiting, then a conversation going cold, then the rest; oldest first within each.
   alerts.sort((a, b) => a.rank - b.rank || b.idle - a.idle);
   const proposals = open.filter((d) => d.stage === 'proposal').length;
+  const leadAlerts = alerts.filter((a) => a.isLead).length;
+  const dealAlerts = alerts.length - leadAlerts;
   return {
     id: 'pipeline', type: 'pipeline', title: 'Pipeline', live: true,
-    summary: `${open.length} open deal${open.length === 1 ? '' : 's'} · ${proposals} proposal${proposals === 1 ? '' : 's'} out · ${alerts.length} need${alerts.length === 1 ? 's' : ''} you`,
+    summary: [
+      `${open.length} open deal${open.length === 1 ? '' : 's'}`,
+      `${proposals} proposal${proposals === 1 ? '' : 's'} out`,
+      alerts.length ? `${[
+        dealAlerts && `${dealAlerts} deal${dealAlerts === 1 ? '' : 's'}`,
+        leadAlerts && `${leadAlerts} conversation${leadAlerts === 1 ? '' : 's'}`,
+      ].filter(Boolean).join(' and ')} need${alerts.length === 1 ? 's' : ''} you` : 'nothing needs you',
+    ].join(' · '),
     counts: { open: open.length, proposals, 'need you': alerts.length },
     href: '/pipeline',
-    items: alerts.map(({ idle, rank, ...item }) => item),
+    items: alerts.map(({ idle, rank, isLead, ...item }) => item),
   };
 }
 
