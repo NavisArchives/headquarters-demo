@@ -23,7 +23,7 @@ import {
   tierClass, isUrl, shortUrl, toCsv, csvFilename,
 } from '../leads-lib.js';
 import {
-  gmailStatus, fetchReplies, syncMailbox, forgetGmailStatus, autoSyncMailbox,
+  gmailStatus, fetchReplies, syncMailbox, forgetGmailStatus, autoSyncMailbox, authorizeUrl,
 } from '../leads-gmail.js';
 import { openLeadPopup } from './leads-popup.js';
 import { fetchReviews, scanReplies } from '../replies-ui.js';
@@ -183,7 +183,7 @@ export async function renderLeads(ctx) {
     ? 'Read your Sent and Inbox and move the leads it recognises'
     : 'Reading your mailbox needs HQ running on the Mac';
   syncBtn.addEventListener('click', async () => {
-    if (!gmailInfo.connected) { toast('Reading your mailbox needs HQ running on the Mac, with Gmail connected'); return; }
+    if (!gmailInfo.connected) { toast(gmailInfo.expired ? 'Your Gmail sign-in expired: press Connect Gmail' : 'Reading your mailbox needs HQ running on the Mac, with Gmail connected'); return; }
     syncBtn.disabled = true;
     toast('Reading your mailbox…');
     try {
@@ -204,6 +204,30 @@ export async function renderLeads(ctx) {
   });
   actions.appendChild(syncBtn);
 
+  // Signing Gmail in again (it lapses every 7 days while Google's app is in
+  // Testing). Shown only when the bridge answers and Gmail is not connected;
+  // the consent opens in a new tab and the button goes once it took.
+  const connectBtn = el('button', 'chip-btn', 'Connect Gmail');
+  connectBtn.type = 'button';
+  connectBtn.title = 'Sign Gmail in again with owner@example.com';
+  const paintConnect = () => { connectBtn.hidden = !gmailInfo.configured || gmailInfo.connected || gmailInfo.unreachable; };
+  paintConnect();
+  connectBtn.addEventListener('click', async () => {
+    const url = await authorizeUrl();
+    if (!url) { toast('Gmail sign-in needs HQ running on the Mac'); return; }
+    window.open(url, '_blank', 'noopener');
+    toast('Finish the Google sign-in in the new tab, then come back here');
+    // Back on this tab: ask once more, and say so when it worked.
+    window.addEventListener('focus', async function back() {
+      window.removeEventListener('focus', back);
+      forgetGmailStatus();
+      gmailInfo = await gmailStatus({ refresh: true });
+      paintConnect();
+      if (gmailInfo.connected) toast(`Gmail connected · ${gmailInfo.email}`);
+    });
+  });
+  actions.appendChild(connectBtn);
+
   // Reading replies needs the Mac (for the mailbox) and something that can
   // read (an API key, or Claude Code on that same Mac). Whatever is missing
   // is a state the button wears, in the Worker's own words — never an error,
@@ -213,7 +237,7 @@ export async function renderLeads(ctx) {
   scanBtn.title = 'Read the replies that came in and propose what to do about them';
   scanBtn.addEventListener('click', async () => {
     // Whatever is missing is said when the button is pressed, never beside it.
-    if (!gmailInfo.connected) { toast('Scanning replies needs HQ running on the Mac, with Gmail connected'); return; }
+    if (!gmailInfo.connected) { toast(gmailInfo.expired ? 'Your Gmail sign-in expired: press Connect Gmail' : 'Scanning replies needs HQ running on the Mac, with Gmail connected'); return; }
     if (!canReadReplies) { toast(readNote); return; }
     scanBtn.disabled = true;
     toast('Reading your replies…');
@@ -866,8 +890,9 @@ export async function renderLeads(ctx) {
     if (!root.isConnected) return;
     forgetGmailStatus();
     const again = await gmailStatus({ refresh: true });
-    if (again.connected !== gmailInfo.connected) {
+    if (again.connected !== gmailInfo.connected || again.expired !== gmailInfo.expired) {
       gmailInfo = again;
+      paintConnect();
       syncBtn.title = again.connected
         ? 'Read your Sent and Inbox and move the leads it recognises'
         : 'Reading your mailbox needs HQ running on the Mac';
