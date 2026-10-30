@@ -13,7 +13,7 @@ import { el } from './dom.js';
 import { apiFetch } from './api.js';
 
 const SEEN = 'hq.briefing.seen';
-const TYPE_LABEL = { leads: 'Leads', travel: 'Travel list', emails: 'Important emails', commits: 'Changes', reports: 'Findings', note: 'Note' };
+const TYPE_LABEL = { pipeline: 'Pipeline', leads: 'Leads', travel: 'Travel list', emails: 'Important emails', commits: 'Changes', reports: 'Findings', note: 'Note' };
 
 export function ensureBriefingCss() {
   if (typeof document === 'undefined' || document.getElementById('briefing-css')) return;
@@ -103,7 +103,9 @@ function cardFor(finding, go) {
   const allHref = finding.href ?? (finding.type === 'leads' ? '/leads' : null);
   if (allHref) {
     const n = finding.type === 'travel' ? finding.counts?.total : finding.counts?.hot;
-    const all = el('a', 'brf-card__all', finding.type === 'leads' ? `See all ${n ?? ''} hot leads →`.replace('  ', ' ') : `Open the list${n ? ` (${n})` : ''} →`);
+    const all = el('a', 'brf-card__all', finding.type === 'leads' ? `See all ${n ?? ''} hot leads →`.replace('  ', ' ')
+      : finding.type === 'pipeline' ? `Open the pipeline${finding.counts?.['need you'] > 3 ? ` (${finding.counts['need you']} need you)` : ''} →`
+      : `Open the list${n ? ` (${n})` : ''} →`);
     all.href = allHref;
     all.addEventListener('click', (event) => { event.preventDefault(); go(allHref); });
     // Shown in the footer, beside Previous / Next: always in view, never under the fade.
