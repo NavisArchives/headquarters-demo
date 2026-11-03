@@ -1,0 +1,471 @@
+// The intake door: one route where machines file missions into HQ.
+//
+//   POST /api/intake                   file a mission (see docs/api.md)
+//   GET  /api/missions?status=open     what is open, for an agent
+//
+// Both run before authenticate(): the callers are NIRMATA, an iOS Shortcut and
+// the email worker, none of which has the owner's session. Each has its own
+// bearer token, a Worker secret of its own, never HQ_PASSWORD. The token says
+// who is calling; nothing in the body can claim to be someone else.
+//
+// Two kinds carry mail facts that a Claude chat session read (Andy's rule of
+// 14 Oct: no AI in HQ; the session does the reading, HQ only stores it):
+//   reply          one reply: its reading (intent, summary, asks), filed as a
+//                  reply review with its proposed missions, and the lead moved
+//                  to « replied ». Idempotent on the Gmail message id.
+//   outreach_sent  one outreach email that went out: the lead moved to « sent »,
+//                  its follow-up dated, the template and batch on record.
+//                  Idempotent on (lead, batch).
+//
+// What a caller can file is narrow on purpose. A mission is created as a
+// plain `pending` mission; a proposition's title is written by HQ from
+// structured fields, never by the sender; an email's own words only ever
+// reach the detail, labelled unverified.
+import { constantTimeEqual } from './auth.js';
+import {
+  ValidationError, nowIso, getMission, listMissions, getLeadStage, patchLeadState, recordMailTimes,
+} from './db.js';
+import { insertReview, getReviewByMessageId, createProposedMission, proposalsFor } from './db-replies.js';
+import { validateClassification, ClassifierError } from './replies-classify.js';
+import { uidForAddress, movesForward } from './api/gmail.js';
+
+/** Who may call, and the secret that proves it. */
+export const INTAKE_SOURCES = Object.freeze({
+  nirmata: 'INTAKE_TOKEN_NIRMATA',
+  shortcut: 'INTAKE_TOKEN_SHORTCUT',
+  email: 'INTAKE_TOKEN_EMAIL',
+});
+
+/** What each source may file. A Shortcut is Andy dictating a task; the email
+ *  worker files propositions, warm replies, and Andy's own mission@ mails. */
+const KINDS_FOR = Object.freeze({
+  // The Claude sessions (« check the mail », MARKETING) file through NIRMATA's
+  // token: they all report to NIRMATA, so no new secret is needed for them.
+  nirmata: ['mission', 'proposition', 'warm_lead', 'reply', 'outreach_sent'],
+  shortcut: ['mission'],
+  email: ['mission', 'proposition', 'warm_lead', 'reply'],
+});
+export const INTAKE_KINDS = Object.freeze(['mission', 'proposition', 'warm_lead', 'reply', 'outreach_sent']);
+
+export const PROPOSITION_CATEGORIES = Object.freeze({
+  brand_deal: 'brand deal',
+  site_request: 'website request',
+  collaboration: 'collaboration',
+  client_work: 'client work',
+  meeting: 'meeting proposed',
+  other: 'proposition',
+});
+const BRANDS = Object.freeze({ realis: 'Realis Studio', andyssarchives: 'andyssarchives' });
+
+export const LIMITS = Object.freeze({
+  body: 16_384,
+  title: 200,
+  detail: 4_000,
+  key: 200,
+  name: 120,
+  subject: 500,
+  excerpt: 2_000,
+  batch: 80,
+  email: 254,
+  perMinute: 20,
+  perDay: 500,
+});
+// A token shorter than this is a mistake, not a secret.
+const TOKEN_MIN = 32;
+
+function json(body, status = 200, headers = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers },
+  });
+}
+
+const unauthorized = () => json({ error: 'unauthorized' }, 401, { 'WWW-Authenticate': 'Bearer' });
+
+/** The source whose token this is, or null. Every configured token is
+ *  compared, each in constant time, so the answer takes as long either way. */
+export async function sourceFor(request, env) {
+  const header = request.headers.get('Authorization') || '';
+  const match = /^Bearer\s+(\S+)\s*$/i.exec(header);
+  if (!match) return null;
+  let found = null;
+  for (const [source, secretName] of Object.entries(INTAKE_SOURCES)) {
+    const secret = env?.[secretName];
+    if (typeof secret !== 'string' || secret.length < TOKEN_MIN) continue;
+    // eslint-disable-next-line no-await-in-loop -- compare every token, always
+    if (await constantTimeEqual(match[1], secret)) found = source;
+  }
+  return found;
+}
+
+/* ------------------------------------------------------------ validation --- */
+
+function text(value, field, max, { required = false } = {}) {
+  if (value === undefined || value === null) {
+    if (required) throw new ValidationError(`${field} is required`, field);
+    return null;
+  }
+  if (typeof value !== 'string') throw new ValidationError(`${field} must be text`, field);
+  // Control characters other than newlines and tabs never belong in a mission.
+  const clean = value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+  if (required && !clean) throw new ValidationError(`${field} is required`, field);
+  if (clean.length > max) throw new ValidationError(`${field} must be at most ${max} characters`, field);
+  return clean || null;
+}
+
+function dateOrNull(value, field) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
+    throw new ValidationError(`${field} must be a date, YYYY-MM-DD`, field);
+  }
+  return value;
+}
+
+/** The next working day after `now`, in UTC — what a new mission is due. */
+export function nextWorkingDay(now = new Date()) {
+  const day = now.getUTCDay();
+  const add = day === 5 ? 3 : day === 6 ? 2 : 1;
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + add)).toISOString().slice(0, 10);
+}
+
+/** The request, checked field by field. Throws ValidationError naming the field. */
+export function validateIntake(body, source) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ValidationError('the body must be a JSON object', 'body');
+  if (body.source !== undefined && body.source !== source) {
+    throw new ValidationError('source does not match the token', 'source');
+  }
+  const kind = body.kind;
+  if (!INTAKE_KINDS.includes(kind)) {
+    throw new ValidationError(`kind must be one of ${INTAKE_KINDS.join(', ')}`, 'kind');
+  }
+  if (!KINDS_FOR[source].includes(kind)) throw new ValidationError(`${source} cannot file a ${kind}`, 'kind');
+  if (kind === 'reply') return validateReply(body);
+  if (kind === 'outreach_sent') return validateOutreach(body);
+
+  const key = text(body.idempotency_key, 'idempotency_key', LIMITS.key, { required: true });
+  const out = {
+    kind,
+    key,
+    title: text(body.title, 'title', LIMITS.title, { required: kind === 'mission' }),
+    detail: text(body.detail, 'detail', LIMITS.detail) ?? '',
+    due: dateOrNull(body.due, 'due'),
+    lead_uid: text(body.lead_uid, 'lead_uid', LIMITS.key, { required: kind === 'warm_lead' }),
+    contact: null,
+    brand: null,
+    category: null,
+  };
+
+  const contact = body.contact;
+  if (contact !== undefined && contact !== null) {
+    if (typeof contact !== 'object' || Array.isArray(contact)) throw new ValidationError('contact must be { name, email }', 'contact');
+    const email = text(contact.email, 'contact.email', LIMITS.email);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ValidationError('contact.email is not an address', 'contact.email');
+    out.contact = { name: text(contact.name, 'contact.name', LIMITS.name), email };
+  }
+
+  if (kind === 'proposition') {
+    if (!out.contact?.name && !out.contact?.email) {
+      throw new ValidationError('a proposition needs contact.name or contact.email', 'contact');
+    }
+    if (!Object.hasOwn(BRANDS, body.brand)) throw new ValidationError('brand must be realis or andyssarchives', 'brand');
+    if (!Object.hasOwn(PROPOSITION_CATEGORIES, body.category)) {
+      throw new ValidationError(`category must be one of ${Object.keys(PROPOSITION_CATEGORIES).join(', ')}`, 'category');
+    }
+    out.brand = body.brand;
+    out.category = body.category;
+  }
+  return out;
+}
+
+function timestamp(value, field) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || value.length > 40 || Number.isNaN(Date.parse(value))) {
+    throw new ValidationError(`${field} must be an ISO date-time`, field);
+  }
+  return new Date(value).toISOString();
+}
+
+function address(value, field, { required = false } = {}) {
+  const email = text(value, field, LIMITS.email, { required });
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ValidationError(`${field} is not an address`, field);
+  return email ? email.toLowerCase() : null;
+}
+
+/** A reply as a session read it. The reading goes through the same validator
+ *  as the reply scanner's, so nothing else can reach reply_reviews. The key is
+ *  the Gmail message id: the same reply sent twice is filed once. */
+function validateReply(body) {
+  const messageId = text(body.message_id, 'message_id', LIMITS.key, { required: true });
+  let reading;
+  try {
+    reading = validateClassification(body.reading);
+  } catch (error) {
+    if (error instanceof ClassifierError) throw new ValidationError(`reading: ${error.message}`, 'reading');
+    throw error;
+  }
+  return {
+    kind: 'reply',
+    key: `reply:${messageId}`,
+    message_id: messageId,
+    thread_id: text(body.thread_id, 'thread_id', LIMITS.key),
+    from: address(body.from, 'from', { required: true }),
+    subject: text(body.subject, 'subject', LIMITS.subject) ?? '',
+    received_at: timestamp(body.received_at, 'received_at'),
+    excerpt: text(body.excerpt, 'excerpt', LIMITS.excerpt) ?? '',
+    lead_uid: text(body.lead_uid, 'lead_uid', LIMITS.key),
+    reading,
+  };
+}
+
+/** One outreach email that went out. The key is (lead, batch): a batch log
+ *  sent twice moves each lead once. */
+function validateOutreach(body) {
+  const uid = text(body.lead_uid, 'lead_uid', LIMITS.key, { required: true });
+  const batch = text(body.batch, 'batch', LIMITS.batch, { required: true });
+  return {
+    kind: 'outreach_sent',
+    key: `sent:${uid}:${batch}`,
+    lead_uid: uid,
+    batch,
+    template: text(body.template, 'template', LIMITS.batch),
+    message_id: text(body.message_id, 'message_id', LIMITS.key),
+    to: address(body.to, 'to'),
+    sent_at: timestamp(body.sent_at, 'sent_at'),
+  };
+}
+
+/** "New proposition: Jane Roe → Realis Studio: website request". Built from
+ *  the structured fields only: who (a name, else the address's domain), which
+ *  brand, which category. Nothing a sender wrote is ever the title. */
+export function propositionTitle({ contact, brand, category }) {
+  const domain = contact?.email ? contact.email.split('@').pop() : '';
+  const who = (contact?.name || domain || 'someone').slice(0, 80);
+  return `New proposition: ${who} → ${BRANDS[brand]}: ${PROPOSITION_CATEGORIES[category]}`;
+}
+
+const SOURCE_LABEL = Object.freeze({ nirmata: 'NIRMATA', shortcut: 'the iOS Shortcut', email: 'an email' });
+
+function propositionDetail(input, source) {
+  const lines = [`Filed by ${SOURCE_LABEL[source]} — unverified.`];
+  if (input.contact?.name) lines.push(`Name: ${input.contact.name}`);
+  if (input.contact?.email) lines.push(`Email: ${input.contact.email}`);
+  if (input.detail) lines.push('', `What they want (${source === 'email' ? 'from email, unverified' : 'as filed'}): ${input.detail}`);
+  return lines.join('\n');
+}
+
+/* --------------------------------------------------------------- writing --- */
+
+async function rateLimited(db, source, now) {
+  const minute = new Date(now.getTime() - 60_000).toISOString();
+  const day = new Date(now.getTime() - 86_400_000).toISOString();
+  const row = await db.prepare(
+    `SELECT SUM(received_at >= ?) AS minute, COUNT(*) AS day
+     FROM intake_requests WHERE source = ? AND received_at >= ?`,
+  ).bind(minute, source, day).first();
+  if (Number(row?.minute ?? 0) >= LIMITS.perMinute) return 60;
+  if (Number(row?.day ?? 0) >= LIMITS.perDay) return 3600;
+  return 0;
+}
+
+async function insertMission(db, { title, detail, due, source, ref, leadUid = null }) {
+  const at = nowIso();
+  return db.prepare(
+    `INSERT INTO missions (title, detail, slug, status, blocked_on, due, position, created_at, updated_at, done_at, lead_uid, source, source_ref)
+     VALUES (?, ?, NULL, 'pending', NULL, ?, 0, ?, ?, NULL, ?, ?, ?)
+     RETURNING id`,
+  ).bind(title, detail, due, at, at, leadUid, source, ref).first();
+}
+
+/** A warm lead, filed by hand: the same mission the 0012 triggers write, or
+ *  the one already open for that lead. */
+async function warmLeadMission(db, input, source) {
+  const open = await db.prepare(
+    "SELECT id FROM missions WHERE lead_uid = ? AND status <> 'done'",
+  ).bind(input.lead_uid).first();
+  if (open) return { id: open.id, existed: true };
+  const row = await db.prepare(
+    'SELECT title, detail, due FROM warm_lead_mission_rows WHERE uid = ?',
+  ).bind(input.lead_uid).first();
+  if (!row) throw new ValidationError('no lead with that uid', 'lead_uid');
+  const made = await insertMission(db, {
+    title: row.title,
+    detail: input.detail ? `${row.detail}\n\nFiled by ${SOURCE_LABEL[source]}: ${input.detail}` : row.detail,
+    due: input.due ?? row.due,
+    source,
+    ref: input.key,
+    leadUid: input.lead_uid,
+  });
+  return { id: made.id, existed: false };
+}
+
+/** Moves a lead forward to `stage` (never back) at `at`. True when it moved. */
+async function forward(db, uid, stage, at) {
+  const current = await getLeadStage(db, uid);
+  if (current === null || !movesForward(current, stage)) return false;
+  await patchLeadState(db, uid, { stage }, at);
+  return true;
+}
+
+/** A reply: the review, its proposed missions, and the lead's stage and times. */
+async function fileReply(db, input, now) {
+  const known = await getReviewByMessageId(db, input.message_id);
+  if (known) return { ref: String(known.id), result: { review_id: known.id, lead_uid: known.uid ?? null, proposed: 0 }, existed: true };
+
+  let uid = null;
+  if (input.lead_uid) {
+    if (await getLeadStage(db, input.lead_uid) === null) throw new ValidationError('no lead with that uid', 'lead_uid');
+    uid = input.lead_uid;
+  } else {
+    uid = await uidForAddress(db, input.from);
+  }
+  const lead = uid ? await db.prepare('SELECT name FROM leads WHERE uid = ?').bind(uid).first() : null;
+  const review = await insertReview(db, {
+    uid,
+    message_id: input.message_id,
+    thread_id: input.thread_id,
+    from_email: input.from,
+    subject: input.subject,
+    received_at: input.received_at,
+    body_excerpt: input.excerpt,
+    intent: input.reading.intent,
+    summary: input.reading.summary,
+    asks: input.reading.asks,
+    language: input.reading.language,
+    status: input.reading.intent === 'auto_reply' ? 'handled' : 'open',
+  });
+  let proposed = 0;
+  for (const proposal of proposalsFor(input.reading, { who: lead?.name || input.from })) {
+    // eslint-disable-next-line no-await-in-loop -- a handful at most (ASKS_MAX)
+    await createProposedMission(db, { ...proposal, reviewId: review.id });
+    proposed += 1;
+  }
+  let moved = false;
+  if (uid && input.reading.intent !== 'auto_reply') {
+    const at = input.received_at ?? now.toISOString();
+    moved = await forward(db, uid, 'replied', at);
+    await recordMailTimes(db, uid, { repliedAt: at });
+  }
+  return { ref: String(review.id), result: { review_id: review.id, lead_uid: uid, proposed, moved }, existed: false };
+}
+
+/** An outreach email that went out: stage, follow-up date, and what was sent. */
+async function fileOutreach(db, input, now) {
+  const uid = input.lead_uid;
+  if (await getLeadStage(db, uid) === null) throw new ValidationError('no lead with that uid', 'lead_uid');
+  const at = input.sent_at ?? now.toISOString();
+  const moved = await forward(db, uid, 'sent', at);
+  const detail = [`batch ${input.batch}`, input.template && `template ${input.template}`, input.to && `to ${input.to}`, input.message_id && `message ${input.message_id}`]
+    .filter(Boolean).join(' · ');
+  // The event first: the follow-up rhythm counts the « sent » events.
+  await db.prepare('INSERT INTO lead_events (uid, kind, detail, at) VALUES (?, ?, ?, ?)').bind(uid, 'sent', detail, at).run();
+  await recordMailTimes(db, uid, { sentAt: at });
+  const state = await db.prepare('SELECT follow_up FROM lead_state WHERE uid = ?').bind(uid).first();
+  return { ref: uid, result: { lead_uid: uid, moved, follow_up: state?.follow_up ?? null } };
+}
+
+/** Files one request. Returns { status, body }. */
+export async function fileIntake(db, source, body, now = new Date()) {
+  const input = validateIntake(body, source);
+
+  const retry = await rateLimited(db, source, now);
+  if (retry) return { status: 429, body: { error: 'too many requests' }, retryAfter: retry };
+
+  // Claim the key first. Losing the claim means this exact request was filed
+  // already: answer with what it made, never make a second one.
+  const mailKind = input.kind === 'reply' || input.kind === 'outreach_sent';
+  const claim = await db.prepare(
+    `INSERT INTO intake_requests (source, idempotency_key, kind, mission_id, received_at)
+     VALUES (?, ?, ?, NULL, ?)
+     ON CONFLICT(source, idempotency_key) DO NOTHING
+     RETURNING source`,
+  ).bind(source, input.key, input.kind, now.toISOString()).first();
+  if (!claim) {
+    const earlier = await db.prepare(
+      'SELECT mission_id, kind, ref FROM intake_requests WHERE source = ? AND idempotency_key = ?',
+    ).bind(source, input.key).first();
+    if (mailKind) return { status: 200, body: { duplicate: true, kind: input.kind, ref: earlier?.ref ?? null } };
+    const mission = earlier?.mission_id ? await getMission(db, earlier.mission_id) : null;
+    return { status: 200, body: { duplicate: true, mission } };
+  }
+
+  try {
+    if (mailKind) {
+      const made = input.kind === 'reply' ? await fileReply(db, input, now) : await fileOutreach(db, input, now);
+      await db.prepare(
+        'UPDATE intake_requests SET ref = ? WHERE source = ? AND idempotency_key = ?',
+      ).bind(made.ref, source, input.key).run();
+      return { status: made.existed ? 200 : 201, body: { duplicate: Boolean(made.existed), kind: input.kind, ...made.result } };
+    }
+    let id;
+    let existed = false;
+    if (input.kind === 'warm_lead') {
+      ({ id, existed } = await warmLeadMission(db, input, source));
+    } else if (input.kind === 'proposition') {
+      ({ id } = await insertMission(db, {
+        title: propositionTitle(input),
+        detail: propositionDetail(input, source),
+        due: input.due ?? nextWorkingDay(now),
+        source,
+        ref: input.key,
+      }));
+    } else {
+      ({ id } = await insertMission(db, {
+        title: input.title,
+        detail: input.detail,
+        due: input.due,
+        source,
+        ref: input.key,
+      }));
+    }
+    await db.prepare(
+      'UPDATE intake_requests SET mission_id = ? WHERE source = ? AND idempotency_key = ?',
+    ).bind(id, source, input.key).run();
+    return { status: existed ? 200 : 201, body: { duplicate: existed, mission: await getMission(db, id) } };
+  } catch (error) {
+    // Nothing was filed: free the key so a corrected retry can go through.
+    await db.prepare('DELETE FROM intake_requests WHERE source = ? AND idempotency_key = ? AND mission_id IS NULL AND ref IS NULL')
+      .bind(source, input.key).run();
+    throw error;
+  }
+}
+
+const OPEN = ['pending', 'in_progress', 'blocked'];
+
+/** Handles the two token routes; anything else returns null and goes on to
+ *  the normal session check. */
+export async function handleIntake(request, env, url) {
+  const isIntake = url.pathname === '/api/intake';
+  const isAgentList = url.pathname === '/api/missions' && /^Bearer\s/i.test(request.headers.get('Authorization') || '');
+  if (!isIntake && !isAgentList) return null;
+
+  const source = await sourceFor(request, env);
+  if (!source) return unauthorized();
+
+  if (isAgentList) {
+    if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, { Allow: 'GET' });
+    const wanted = url.searchParams.get('status') || 'open';
+    try {
+      const missions = wanted === 'open'
+        ? (await listMissions(env.DB)).filter((m) => OPEN.includes(m.status))
+        : await listMissions(env.DB, { status: wanted });
+      return json({ missions });
+    } catch (error) {
+      if (error instanceof ValidationError) return json({ error: error.message, field: error.field }, 400);
+      throw error;
+    }
+  }
+
+  if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405, { Allow: 'POST' });
+  const raw = await request.text();
+  if (raw.length > LIMITS.body) return json({ error: `the body must be at most ${LIMITS.body} bytes` }, 413);
+  let body;
+  try { body = JSON.parse(raw); } catch { return json({ error: 'the body must be JSON', field: 'body' }, 400); }
+
+  try {
+    const result = await fileIntake(env.DB, source, body);
+    return json(result.body, result.status, result.retryAfter ? { 'Retry-After': String(result.retryAfter) } : {});
+  } catch (error) {
+    if (error instanceof ValidationError) return json({ error: error.message, field: error.field }, 400);
+    throw error;
+  }
+}

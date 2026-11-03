@@ -150,10 +150,10 @@ export async function createProposedMission(db, { title, detail = '', slug = nul
   const at = nowIso();
   return db.prepare(
     `INSERT INTO missions
-       (title, detail, slug, status, blocked_on, due, position, created_at, updated_at, done_at, source_review_id)
-     VALUES (?, ?, ?, 'proposed', NULL, ?, 0, ?, ?, NULL, ?)
+       (title, detail, slug, status, blocked_on, due, position, created_at, updated_at, done_at, source_review_id, source, source_ref)
+     VALUES (?, ?, ?, 'proposed', NULL, ?, 0, ?, ?, NULL, ?, 'reply', ?)
      RETURNING id, title, detail, slug, status, due, source_review_id, created_at`,
-  ).bind(clean.slice(0, TITLE_MAX), String(detail ?? ''), slug, due, at, at, reviewId).first();
+  ).bind(clean.slice(0, TITLE_MAX), String(detail ?? ''), slug, due, at, at, reviewId, reviewId == null ? null : String(reviewId)).first();
 }
 
 /* -------------------------------------------------------- titles for them */

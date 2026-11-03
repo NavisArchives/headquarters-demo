@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { handleBrevoHook, eventTime } from '../src/worker/brevo-hook.js';
+import { freshDatabase } from './helpers/d1.js';
+import * as hqdb from '../src/worker/db.js';
 
 function fakeKv(initial = {}) {
   const store = new Map(Object.entries(initial));
@@ -103,5 +105,54 @@ describe('eventTime', () => {
     expect(eventTime({ ts_epoch: 1791450000123 })).toBe(new Date(1791450000123).toISOString());
     expect(eventTime({ date: '2026-10-08 17:00:00' })).toBe('2026-10-08T17:00:00.000Z');
     expect(eventTime({}, 0)).toBe(new Date(0).toISOString());
+  });
+});
+
+/* ---- A5: a bounce or an unsubscribe stops the lead, on a real D1 ---- */
+
+describe('stop events: never email this lead again (A5)', () => {
+  async function withLeads(fn) {
+    const { database, dispose } = await freshDatabase();
+    try {
+      await database.prepare("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('arch', 'Web design', 'Architects', 70, 50, 'x')").run();
+      for (const [id, email] of [['a', 'office@studio-a.example'], ['b', 'hello@studio-b.example']]) {
+        await database.prepare(
+          `INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, imported_at)
+           VALUES (?, 'arch', ?, 'Web design', ?, '', 'Architects', 'BE', ?, 80, 'Hot', '{}', 'x')`,
+        ).bind(`arch/${id}`, id, `Studio ${id.toUpperCase()}`, email).run();
+      }
+      await hqdb.patchLeadState(database, 'arch/a', { stage: 'sent', follow_up: '2026-11-05' });
+      await hqdb.patchLeadState(database, 'arch/b', { stage: 'won' });
+      await fn(database);
+    } finally { await dispose(); }
+  }
+  const stage = async (database, uid) => hqdb.getLeadStage(database, uid);
+
+  it('a hard bounce passes the lead, clears its follow-up and says why; a retry changes nothing', async () => {
+    await withLeads(async (database) => {
+      const env = { BREVO_HOOK_TOKEN: 'tok', DB: database };
+      const event = { event: 'hard_bounce', email: 'Office@Studio-A.example', ts_event: 1761900000 };
+      const res = await (await call('/hooks/brevo/tok', env, [event])).json();
+      expect(res.stopped).toBe(1);
+      expect(await stage(database, 'arch/a')).toBe('passed');
+      expect((await database.prepare('SELECT follow_up FROM lead_state WHERE uid = ?').bind('arch/a').first()).follow_up).toBeNull();
+      const ev = await database.prepare("SELECT detail FROM lead_events WHERE uid = 'arch/a' AND kind = 'stop'").all();
+      expect(ev.results).toEqual([{ detail: 'Brevo: hard bounce' }]);
+      expect((await (await call('/hooks/brevo/tok', env, [event])).json()).stopped).toBe(0);
+    });
+  });
+
+  it('an unsubscribe on a won client keeps it won, but is recorded; soft bounces and opens stop nothing', async () => {
+    await withLeads(async (database) => {
+      const env = { BREVO_HOOK_TOKEN: 'tok', DB: database };
+      await call('/hooks/brevo/tok', env, [
+        { event: 'unsubscribed', email: 'hello@studio-b.example', ts_event: 1761900000 },
+        { event: 'soft_bounce', email: 'office@studio-a.example', ts_event: 1761900000 },
+        { event: 'opened', email: 'office@studio-a.example', ts_event: 1761900000 },
+      ]);
+      expect(await stage(database, 'arch/b')).toBe('won');
+      expect((await database.prepare("SELECT detail FROM lead_events WHERE uid = 'arch/b' AND kind = 'stop'").first()).detail).toBe('Brevo: unsubscribed');
+      expect(await stage(database, 'arch/a')).toBe('sent');
+    });
   });
 });

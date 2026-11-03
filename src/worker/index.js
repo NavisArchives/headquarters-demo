@@ -8,6 +8,7 @@ import { handleMissions } from './api/missions.js';
 import { handleTodos } from './api/todos.js';
 import { handleProspects } from './api/prospects.js';
 import { handleBriefing } from './briefing.js';
+import { handleIntake } from './intake.js';
 import { handleLeads } from './api/leads.js';
 import { handleGmail } from './api/gmail.js';
 import { handleServices } from './api/services.js';
@@ -78,6 +79,12 @@ export default {
     // follows it with no session. A secret in the path is its only gate (live.js).
     const live = await handleLive(request, env, url);
     if (live) return live;
+
+    // The intake door: NIRMATA, the iOS Shortcut and the email worker file
+    // missions with a bearer token of their own (intake.js). Only
+    // POST /api/intake, and GET /api/missions when a bearer token is sent.
+    const intake = await handleIntake(request, env, url);
+    if (intake) return intake;
 
     // The install manifest and its icons are public by design: Chrome fetches
     // them without cookies when it offers "Install Headquarters". They carry

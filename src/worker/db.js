@@ -56,7 +56,7 @@ function assertBlockedReason(status, blockedOn) {
   return reason;
 }
 
-const COLUMNS = 'id, title, detail, slug, status, blocked_on, due, position, created_at, updated_at, done_at, lead_uid';
+const COLUMNS = 'id, title, detail, slug, status, blocked_on, due, position, created_at, updated_at, done_at, lead_uid, source, source_ref';
 
 export async function listMissions(db, filter = {}) {
   const where = [];
@@ -631,9 +631,23 @@ export async function findLeadUidByEmailDomain(db, domain) {
   return rows.length === 1 ? rows[0].uid : null;
 }
 
-/** Days between a send and the follow-up HQ schedules for it — the same
- *  four days the Leads screen sets when Andy marks a lead as sent. */
-export const FOLLOW_UP_DAYS = 4;
+/** The follow-up rhythm (A5, NIRMATA's review of 29 Oct; SALES works on +7):
+ *  7 days after the first email, 14 after the second, and after the third the
+ *  sequence ends — no more chasing a lead that has not answered three times.
+ *  Emails are counted since their last reply, so a conversation that picks
+ *  up again starts the rhythm over. */
+export const FOLLOW_UP_CADENCE = Object.freeze([7, 14]);
+/** The first step, which the Leads screen's « follow-up due » filter uses too. */
+export const FOLLOW_UP_DAYS = FOLLOW_UP_CADENCE[0];
+
+/** How many emails went to this lead since its last reply: the « sent »
+ *  events (each outreach_sent logs one), at least 1 for the email just seen. */
+async function sendsSinceReply(db, uid, lastReply) {
+  const row = await db.prepare(
+    "SELECT COUNT(*) AS n FROM lead_events WHERE uid = ? AND kind = 'sent' AND (? IS NULL OR at > ?)",
+  ).bind(uid, lastReply, lastReply).first();
+  return Math.max(1, Number(row?.n ?? 0));
+}
 
 /**
  * What the mailbox says about one lead: the newest time Andy wrote to them
@@ -641,7 +655,7 @@ export const FOLLOW_UP_DAYS = 4;
  *
  * Follow-ups keep themselves current ("keep following up", Andy 14 Oct):
  *   - Andy wrote again and they have not answered since: the follow-up moves
- *     to FOLLOW_UP_DAYS after that email.
+ *     to the next step of FOLLOW_UP_CADENCE after that email, or ends.
  *   - They answered after Andy's last email: a follow-up date already in the
  *     past is cleared, because it is now Andy's turn, not a chase.
  * Returns true when anything changed.
@@ -659,9 +673,14 @@ export async function recordMailTimes(db, uid, { sentAt = null, repliedAt = null
 
   let followUp = row.follow_up ?? null;
   if (lastSent !== (row.last_sent_at ?? null) && theirTurn) {
-    const d = new Date(lastSent);
-    d.setUTCDate(d.getUTCDate() + FOLLOW_UP_DAYS);
-    followUp = d.toISOString().slice(0, 10);
+    const days = FOLLOW_UP_CADENCE[(await sendsSinceReply(db, uid, lastReply)) - 1];
+    if (days === undefined) {
+      followUp = null; // the third email ended the sequence
+    } else {
+      const d = new Date(lastSent);
+      d.setUTCDate(d.getUTCDate() + days);
+      followUp = d.toISOString().slice(0, 10);
+    }
   }
   if (lastReply !== (row.last_reply_at ?? null) && !theirTurn && followUp && followUp <= today) followUp = null;
 

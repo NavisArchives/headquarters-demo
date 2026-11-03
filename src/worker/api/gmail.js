@@ -174,7 +174,7 @@ function domainOf(address) {
 
 /** Only forward. A lead in talks never drops back to sent because Gmail
  *  happens to remember the message that started the conversation. */
-function movesForward(current, next) {
+export function movesForward(current, next) {
   const from = STAGE_ORDER.get(current);
   const to = STAGE_ORDER.get(next);
   return from !== undefined && to !== undefined && from < to;
