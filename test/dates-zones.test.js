@@ -48,6 +48,17 @@ describe('the Worker\'s « today » is Andy\'s calendar day', () => {
     expect(hqToday(utcMidnightPlusOne)).toBe('2026-11-04');
   });
 
+  it('intake: a new mission at 19:00 and 23:00 in Lima is due the next working day of Lima\'s calendar', () => {
+    setHqTimeZone('America/Lima');
+    // Tue 3 Nov 19:00 Lima = Wed 00:00 UTC; 23:00 Lima = Wed 04:00 UTC. Due Wednesday 4 Nov, not Thursday.
+    expect(nextWorkingDay(new Date(Date.UTC(2026, 10, 4, 0, 0)))).toBe('2026-11-04');
+    expect(nextWorkingDay(new Date(Date.UTC(2026, 10, 4, 4, 0)))).toBe('2026-11-04');
+    // Fri 6 Nov 19:00 and 23:00 Lima (Saturday in UTC): due Monday 9 Nov, not Tuesday.
+    expect(nextWorkingDay(new Date(Date.UTC(2026, 10, 7, 0, 0)))).toBe('2026-11-09');
+    expect(nextWorkingDay(new Date(Date.UTC(2026, 10, 7, 4, 0)))).toBe('2026-11-09');
+    setHqTimeZone('Europe/Brussels');
+  });
+
   it('a mission made on Thursday 20:00 in Lima is due Friday, not Monday', () => {
     const thursdayEveningLima = new Date(Date.UTC(2026, 10, 6, 1, 0)); // Fri 01:00 UTC = Thu 5 Nov, 20:00 Lima
     setHqTimeZone('America/Lima');

@@ -269,6 +269,30 @@ describe('whose turn it is: the mission follows the mailbox (migration 0014)', (
     });
   }, 30000);
 
+  it('in Lima, an email sent at 23:00 counts from that day: follow-up 7 days later, then 14 (Lima dates F6)', async () => {
+    await withDatabase(async (database) => {
+      db.setHqTimeZone('America/Lima');
+      try {
+        const uid = await addLead(database, { name: 'Atelier Lima' });
+        await db.patchLeadState(database, uid, { stage: 'sent' }, '2026-10-01T09:00:00.000Z');
+        // Wed 14 Oct, 23:00 in Lima = Thu 15 Oct 04:00 UTC: the follow-up is 21 Oct, not 22.
+        await db.recordMailTimes(database, uid, { sentAt: '2026-10-15T04:00:00Z' }, '2026-10-14');
+        let state = await database.prepare('SELECT follow_up FROM lead_state WHERE uid = ?').bind(uid).first();
+        expect(state.follow_up).toBe('2026-10-21');
+        // Fri 23 Oct, 19:00 in Lima = Sat 24 Oct 00:00 UTC: second email, so 14 days from Friday.
+        // The cadence counts « sent » events (outreach_sent logs one per email).
+        for (const at of ['2026-10-15T04:00:00Z', '2026-10-24T00:00:00Z']) {
+          await database.prepare("INSERT INTO lead_events (uid, kind, detail, at) VALUES (?, 'sent', '', ?)").bind(uid, at).run();
+        }
+        await db.recordMailTimes(database, uid, { sentAt: '2026-10-24T00:00:00Z' }, '2026-10-23');
+        state = await database.prepare('SELECT follow_up FROM lead_state WHERE uid = ?').bind(uid).first();
+        expect(state.follow_up).toBe('2026-11-06');
+      } finally {
+        db.setHqTimeZone('Europe/Brussels');
+      }
+    });
+  }, 30000);
+
   it('times only move forward; an older mail changes nothing', async () => {
     await withDatabase(async (database) => {
       const uid = await addLead(database);
