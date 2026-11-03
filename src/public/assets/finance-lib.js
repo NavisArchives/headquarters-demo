@@ -24,9 +24,12 @@ const CENTS_MAX = 10_000_000_000;
  * `1700,00` and spaces; refuses anything else by name, because a silent
  * `Number('1.7o0') === NaN` reaches the database as a corrupt invoice.
  */
-export function centsFromEuros(value, field = 'amount') {
-  const text = String(value ?? '').trim().replace(/\s/g, '').replace(',', '.');
+export function centsFromEuros(value, field = 'amount', { negative = false } = {}) {
+  let text = String(value ?? '').trim().replace(/\s/g, '').replace(',', '.');
   if (!text) throw new FieldError('Enter an amount in euros, like 1700.00', field);
+  // Only an invoice line's price may be negative: a deduction, like a prepayment already paid.
+  const minus = negative && /^[-−]/.test(text);
+  if (minus) text = text.slice(1);
   if (!/^\d+(\.\d{1,2})?$/.test(text)) {
     throw new FieldError('Amounts are euros with up to two decimals, like 1700.00', field);
   }
@@ -34,7 +37,7 @@ export function centsFromEuros(value, field = 'amount') {
   if (!Number.isSafeInteger(cents) || cents > CENTS_MAX) {
     throw new FieldError('That amount is larger than this invoice can hold', field);
   }
-  return cents;
+  return minus ? -cents : cents;
 }
 
 /** Integer cents -> the euros string an input field shows: `1700.00`. */

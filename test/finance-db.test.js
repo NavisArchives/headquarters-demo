@@ -422,7 +422,10 @@ describe('setInvoiceLines — the money rule', () => {
       .rejects.toMatchObject({ field: 'lines[0].quantity' });
     await expect(setInvoiceLines(db(), 5, [{ description: 'x', quantity: 1, unit_cents: 10_000_000_001 }]))
       .rejects.toMatchObject({ field: 'lines[0].unit_cents' });
+    // A negative price is a deduction line now; alone, it would make the total negative.
     await expect(setInvoiceLines(db(), 5, [{ description: 'x', quantity: 1, unit_cents: -1 }]))
+      .rejects.toMatchObject({ field: 'lines' });
+    await expect(setInvoiceLines(db(), 5, [{ description: 'x', quantity: 1, unit_cents: -10_000_000_001 }]))
       .rejects.toMatchObject({ field: 'lines[0].unit_cents' });
     // 1000 x €100M would be €100bn: inside neither bound, refused as an amount.
     await expect(setInvoiceLines(db(), 5, [{ description: 'x', quantity: 1000, unit_cents: 10_000_000_000 }]))

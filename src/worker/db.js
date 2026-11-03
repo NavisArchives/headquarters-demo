@@ -1509,8 +1509,9 @@ function lineAmountCents(qty, unitCents, index) {
   // Exact: qty has `decimals` places, so qty * scale is a whole number and the
   // float is within half an ULP of it well below 2^53.
   const scaledQty = Math.round(qty * scale);
-  const amount = Number(divideHalfUp(BigInt(scaledQty) * BigInt(unitCents), BigInt(scale)));
-  return assertCents(amount, `lines[${index}].amount_cents`);
+  const sign = unitCents < 0 ? -1 : 1;
+  const amount = Number(divideHalfUp(BigInt(scaledQty) * BigInt(Math.abs(unitCents)), BigInt(scale)));
+  return sign * assertCents(amount, `lines[${index}].amount_cents`);
 }
 
 /** The one place subtotal / VAT / total are derived from a set of line
@@ -1520,6 +1521,7 @@ function lineAmountCents(qty, unitCents, index) {
  *  behind by the treatment it was computed from. */
 function invoiceTotals(amountsCents, vatTreatment) {
   const subtotalCents = amountsCents.reduce((sum, cents) => sum + cents, 0);
+  if (subtotalCents < 0) throw new ValidationError('The deductions are larger than the invoice: the total cannot go below zero', 'lines');
   assertCents(subtotalCents, 'subtotal_cents');
   const rate = VAT_TREATMENTS[vatTreatment]?.rate ?? 0;
   // Same half-up-on-the-exact-value policy as a line amount.
@@ -1546,7 +1548,10 @@ function assertInvoiceLine(line, index) {
   if (quantity > QTY_MAX) {
     throw new ValidationError(`${field} must be at most ${QTY_MAX}`, field);
   }
-  assertCents(line.unit_cents, `lines[${index}].unit_cents`);
+  // A negative price is a deduction line (« prepayment already paid: -€1,600 »).
+  // The invoice as a whole still never goes below zero: invoiceTotals refuses it.
+  const unitField = `lines[${index}].unit_cents`;
+  assertCents(Number.isInteger(line.unit_cents) ? Math.abs(line.unit_cents) : line.unit_cents, unitField);
   // Checked even for a no-charge line: the quantity is still stored and still
   // printed, so an unrepresentable one is refused rather than quietly kept.
   quantityDecimals(quantity, index);
@@ -1570,6 +1575,9 @@ export async function setInvoiceLines(db, id, lines = []) {
   if (current.number !== null) throw new ValidationError('only a draft invoice can have its lines set', 'status');
 
   const clean = lines.map((line, index) => assertInvoiceLine(line, index));
+  // Before anything is deleted: deductions that take the total below zero are refused
+  // with the invoice's old lines still in place.
+  const totals = invoiceTotals(clean.map((l) => l.amount_cents), current.vat_treatment);
 
   await db.prepare('DELETE FROM invoice_lines WHERE invoice_id = ?').bind(id).run();
 
@@ -1582,7 +1590,6 @@ export async function setInvoiceLines(db, id, lines = []) {
     ).bind(id, line.description, line.quantity, line.unit_cents, line.amount_cents, line.no_charge, i).run();
   }
 
-  const totals = invoiceTotals(clean.map((l) => l.amount_cents), current.vat_treatment);
   const at = nowIso();
 
   const updated = await db.prepare(

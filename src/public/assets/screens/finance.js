@@ -704,7 +704,7 @@ async function openInvoice(ctx, id, state, refresh) {
     let total = 0;
     for (const row of rows) {
       let unit = 0;
-      try { unit = centsFromEuros(row.price.control.value, 'unit_cents'); } catch { unit = 0; }
+      try { unit = centsFromEuros(row.price.control.value, 'unit_cents', { negative: true }); } catch { unit = 0; }
       total += lineAmount(row.qty.control.value, unit);
     }
     const kind = fields.kind.control.value;
@@ -758,7 +758,7 @@ async function openInvoice(ctx, id, state, refresh) {
     const lines = rows.map((row, index) => ({
       description: joinLine(row.title.control.value, row.detail.control.value),
       quantity: Number(row.qty.control.value),
-      unit_cents: centsFromEuros(row.price.control.value, `lines[${index}].unit_cents`),
+      unit_cents: centsFromEuros(row.price.control.value, `lines[${index}].unit_cents`, { negative: true }),
     }));
     if (!lines.length) throw new FieldError('An invoice needs at least one line.', 'lines');
     for (const [index, line] of lines.entries()) {
