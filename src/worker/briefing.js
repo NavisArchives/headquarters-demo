@@ -3,8 +3,9 @@
 // emails, the changes on Victor-Louis, with quick links to everything »).
 //
 // Two sources, one list of findings:
-// - live, from the database on every read: the leads (new since yesterday, Hot
-//   and Warm per list, the top 5 hot) and the Travel list list;
+// - live, from the database on every read: the pipeline (open deals, and the
+//   ones and the warm leads that need Andy), the leads (new since yesterday,
+//   Hot and Warm per list, the top 5 hot) and the Travel list list;
 // - pushed, once a morning: a JSON briefing (emails, commits, reports…) that a
 //   scheduled session builds and sends with scripts/briefing-push.mjs. It is
 //   kept in settings.morning_briefing, checked here before it is stored.
@@ -16,7 +17,7 @@ import { getSetting, setSetting, nowIso } from './db.js';
 export const BRIEFING_KEY = 'morning_briefing';
 export const TRAVEL_DATASET = 'travel-volunteer-stays';
 const TYPES = ['leads', 'travel', 'emails', 'commits', 'reports', 'note'];
-const ORDER = ['leads', 'travel', 'emails', 'commits', 'reports', 'note'];
+const ORDER = ['pipeline', 'leads', 'travel', 'emails', 'commits', 'reports', 'note'];
 
 const str = (value, max, field) => {
   if (value === undefined || value === null) return '';
@@ -125,10 +126,74 @@ export async function travelFinding(db, now = Date.now()) {
   };
 }
 
+const DAY = 86400000;
+const daysSince = (iso, now) => Math.floor((now - Date.parse(iso)) / DAY);
+
+/**
+ * The pipeline, live (A4, NIRMATA's review of 29 Oct): open deals, and what
+ * needs Andy, most urgent first. A deal gets one reason:
+ *   a proposal out with nothing moving for 5+ days → chase it;
+ *   no next step date → give it one;
+ *   untouched for 7+ days → look at it.
+ * A lead that replied or is in talks, with no deal and quiet for 7+ days, is
+ * listed too: that is a conversation going cold. Client onboardings are not deals.
+ */
+export async function pipelineFinding(db, now = Date.now()) {
+  const { results: deals } = await db.prepare(
+    `SELECT id, name, organisation, stage, next_at, updated_at FROM prospects
+     WHERE client_id IS NULL AND stage NOT IN ('won', 'lost')`,
+  ).all();
+  const { results: quiet } = await db.prepare(
+    `SELECT s.uid, l.name, s.stage, s.updated_at FROM lead_state s JOIN leads l ON l.uid = s.uid
+     WHERE s.stage IN ('replied', 'talks') AND s.updated_at < ? AND l.dataset <> ?
+       -- A lead that already has a deal (linked, or the same address or name) is
+       -- covered by that deal's own line (NIRMATA F2, 30 Oct).
+       AND NOT EXISTS (SELECT 1 FROM prospects p WHERE p.lead_uid = s.uid
+         OR (p.email IS NOT NULL AND p.email <> '' AND LOWER(p.email) = LOWER(l.email))
+         OR LOWER(p.name) = LOWER(l.name) OR (p.organisation <> '' AND LOWER(p.organisation) = LOWER(l.name)))
+     ORDER BY s.updated_at ASC LIMIT 20`,
+  ).bind(new Date(now - 7 * DAY).toISOString(), TRAVEL_DATASET).all();
+  const open = deals ?? [];
+  if (!open.length && !quiet?.length) return null;
+
+  const alerts = [];
+  for (const d of open) {
+    const idle = daysSince(d.updated_at, now);
+    const who = d.organisation ? `${d.name} · ${d.organisation}` : d.name;
+    const href = `/pipeline/${d.id}`;
+    if (d.stage === 'proposal' && idle >= 5) alerts.push({ label: who, detail: `Proposal out, no movement for ${idle} days: chase it`, meta: 'proposal', href, idle, rank: 0 });
+    else if (!d.next_at) alerts.push({ label: who, detail: 'No next step date', meta: d.stage, href, idle, rank: 3 });
+    else if (idle >= 7) alerts.push({ label: who, detail: `Untouched for ${idle} days`, meta: d.stage, href, idle, rank: 2 });
+  }
+  for (const l of quiet ?? []) {
+    const idle = daysSince(l.updated_at, now);
+    alerts.push({ label: l.name, detail: `${l.stage === 'talks' ? 'In talks' : 'Replied'}, quiet for ${idle} days, with no deal`, meta: 'lead', href: `/leads?lead=${encodeURIComponent(l.uid)}`, idle, rank: 1, isLead: true });
+  }
+  // Money first: a proposal waiting, then a conversation going cold, then the rest; oldest first within each.
+  alerts.sort((a, b) => a.rank - b.rank || b.idle - a.idle);
+  const proposals = open.filter((d) => d.stage === 'proposal').length;
+  const leadAlerts = alerts.filter((a) => a.isLead).length;
+  const dealAlerts = alerts.length - leadAlerts;
+  return {
+    id: 'pipeline', type: 'pipeline', title: 'Pipeline', live: true,
+    summary: [
+      `${open.length} open deal${open.length === 1 ? '' : 's'}`,
+      `${proposals} proposal${proposals === 1 ? '' : 's'} out`,
+      alerts.length ? `${[
+        dealAlerts && `${dealAlerts} deal${dealAlerts === 1 ? '' : 's'}`,
+        leadAlerts && `${leadAlerts} conversation${leadAlerts === 1 ? '' : 's'}`,
+      ].filter(Boolean).join(' and ')} need${alerts.length === 1 ? 's' : ''} you` : 'nothing needs you',
+    ].join(' · '),
+    counts: { open: open.length, proposals, 'need you': alerts.length },
+    href: '/pipeline',
+    items: alerts.map(({ idle, rank, isLead, ...item }) => item),
+  };
+}
+
 /** Everything the briefing shows: the live cards, then the pushed ones, in Andy's order. */
 export async function readBriefing(db, now = Date.now()) {
   const pushed = await getSetting(db, BRIEFING_KEY);
-  const live = [await leadsFinding(db, now), await travelFinding(db, now)].filter(Boolean);
+  const live = [await pipelineFinding(db, now), await leadsFinding(db, now), await travelFinding(db, now)].filter(Boolean);
   const rest = (pushed?.findings ?? []).filter((f) => !live.some((l) => l.type === f.type && (f.type === 'leads' || f.type === 'travel')));
   // A pushed leads/travel card adds to the live one rather than replacing it.
   for (const card of live) {

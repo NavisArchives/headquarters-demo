@@ -94,3 +94,58 @@ describe('the morning briefing', () => {
     expect(() => execFileSync('node', ['scripts/briefing-push.mjs', bad, '--check'], { encoding: 'utf8', stdio: 'pipe' })).toThrow(/NOT VALID/);
   });
 });
+
+describe('the pipeline card (A4)', () => {
+  const NOW = Date.parse('2026-10-30T07:00:00Z');
+  const deal = (db, { name, stage, next = null, updated, client = null, lead = null }) => db.prepare(
+    `INSERT INTO prospects (name, organisation, brand, stage, next_at, client_id, lead_uid, template, created_at, updated_at)
+     VALUES (?, '', 'realis', ?, ?, ?, ?, 'light', ?, ?)`,
+  ).bind(name, stage, next, client, lead, updated, updated).run();
+
+  it('lists what needs Andy, one reason per deal, proposals first, and leaves clients and closed deals out', async () => {
+    await withDatabase(async (db) => {
+      await db.prepare("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('surgeons', 'Web design', 'Surgeons', 70, 50, 'x')").run();
+      await lead(db, 'surgeons/quiet', 'surgeons', 'Hot', 80, '2026-10-01T00:00:00Z');
+      await lead(db, 'surgeons/dealt', 'surgeons', 'Hot', 80, '2026-10-01T00:00:00Z');
+      await db.prepare("INSERT INTO lead_state (uid, stage, starred, notes, updated_at) VALUES ('surgeons/quiet', 'replied', 0, '', '2026-10-18T00:00:00Z'), ('surgeons/dealt', 'talks', 0, '', '2026-10-10T00:00:00Z')").run();
+      await deal(db, { name: 'Dr Proposal', stage: 'proposal', next: '2026-11-02T10:00', updated: '2026-10-22T00:00:00Z' });
+      await deal(db, { name: 'Dr Nodate', stage: 'meeting', updated: '2026-10-29T00:00:00Z' });
+      await deal(db, { name: 'Dr Idle', stage: 'lead', next: '2026-11-05T10:00', updated: '2026-10-15T00:00:00Z', lead: 'surgeons/dealt' });
+      await deal(db, { name: 'Dr Fine', stage: 'meeting', next: '2026-11-01T10:00', updated: '2026-10-29T00:00:00Z' });
+      await deal(db, { name: 'Dr Won', stage: 'won', updated: '2026-09-01T00:00:00Z' });
+      await db.prepare("INSERT INTO clients (name, initials, country, created_at) VALUES ('Client', 'CL', 'BE', 'x')").run();
+      await deal(db, { name: 'Onboarding', stage: 'onboarding', updated: '2026-09-01T00:00:00Z', client: 1 });
+
+      const { findings } = await readBriefing(db, NOW);
+      const card = findings.find((f) => f.type === 'pipeline');
+      expect(findings[0].type).toBe('pipeline');
+      expect(card.summary).toBe('4 open deals · 1 proposal out · 3 deals and 1 conversation need you');
+      expect(card.items.map((i) => [i.label, i.detail])).toEqual([
+        ['Dr Proposal', 'Proposal out, no movement for 8 days: chase it'],
+        ['Name surgeons/quiet', 'Replied, quiet for 12 days, with no deal'],
+        ['Dr Idle', 'Untouched for 15 days'],
+        ['Dr Nodate', 'No next step date'],
+      ]);
+      expect(card.items.every((i) => i.href.startsWith('/pipeline/') || i.href.startsWith('/leads?lead='))).toBe(true);
+    });
+  });
+
+  it('a lead with a deal of its own (same name or address) is listed once, as the deal', async () => {
+    await withDatabase(async (db) => {
+      await db.prepare("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('hotels', 'Web design', 'Hotels', 70, 50, 'x')").run();
+      await db.prepare("INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, imported_at) VALUES ('hotels/verhoeven', 'hotels', 'verhoeven', 'B', 'Maison Verhoeven', '', 'Hotel', 'BE', 'events@verhoeven.example', 80, 'Hot', '{}', 'x')").run();
+      await db.prepare("INSERT INTO lead_state (uid, stage, starred, notes, updated_at) VALUES ('hotels/verhoeven', 'talks', 0, '', '2026-10-01T00:00:00Z')").run();
+      await deal(db, { name: 'Maison Verhoeven', stage: 'proposal', next: '2026-11-02T10:00', updated: '2026-10-01T00:00:00Z' });
+      const card = (await readBriefing(db, NOW)).findings.find((f) => f.type === 'pipeline');
+      expect(card.items.map((i) => i.label)).toEqual(['Maison Verhoeven']);
+      expect(card.counts['need you']).toBe(card.items.length);
+    });
+  });
+
+  it('is not shown when there is no deal and no quiet conversation', async () => {
+    await withDatabase(async (db) => {
+      const { findings } = await readBriefing(db, NOW);
+      expect(findings.some((f) => f.type === 'pipeline')).toBe(false);
+    });
+  });
+});
