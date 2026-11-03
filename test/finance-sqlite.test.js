@@ -747,15 +747,15 @@ describe('the bank account on an invoice', () => {
   }
   const line = [{ description: 'Work', quantity: 1, unit_cents: 10000 }];
 
-  it('seeds Wise and Second Bank, both in the studio\'s name, and the closed KBC account', async () => {
+  it('seeds Wise, Second Bank and the closed KBC account, with no real numbers', async () => {
     await withDatabase(async (database) => {
       const accounts = await db.getBankAccounts(database);
       expect(accounts.map((a) => a.id)).toEqual(['wise', 'bog', 'kbc']);
       // KBC is closed: the archive invoices name it, no new invoice can.
       const open = accounts.filter((a) => !a.closed);
       expect(open.map((a) => a.id)).toEqual(['wise', 'bog']);
-      expect(open.every((a) => a.payment_name === 'Realis Studio')).toBe(true);
-      expect(accounts.find((a) => a.id === 'bog').iban).toBe('GE00 BG00 0000 0000 0000 00');
+      // Blank in the code: the real account numbers live in the live settings row.
+      expect(accounts.every((a) => a.iban === '')).toBe(true);
     });
   }, 30000);
 

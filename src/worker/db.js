@@ -878,25 +878,24 @@ export const VAT_TREATMENTS = Object.freeze({
   export: Object.freeze({ rate: 0, mention: 'Tax (0%) - Export outside the EU.' }),
 });
 
-/** Seeded into settings.issuer on first read. Verbatim from invoice
- *  5.R.A.L.01 — see design addendum 4, which replaces addendum 2's issuer.
- *  Editable later from the Admin screen; not here. */
+/** What a database with no settings.issuer starts from: blank, so the invoice
+ *  says its details are incomplete. Andy's real details live in the settings
+ *  row (live database), never in the repository (3 Nov). */
 const ISSUER_DEFAULTS = Object.freeze({
-  name: "ANDY's ARCHIVES",
-  // Three printed lines; the invoice layout renders it with white-space: pre-line.
-  address: 'Demo Street 1,\nBuilding 1\nDemo District, Testville',
+  name: '',
+  address: '', // Three printed lines; the invoice layout renders it with white-space: pre-line.
   tax_id_label: 'Tax ID',
-  vat_number: '0000000000',
-  company_reg: '0000000000',
-  phone: '+32 400 00 00 00',
-  email: 'owner@example.com',
-  payment_name: 'Huizenga Andy',
-  iban: 'BE00 0000 0000 0001',
-  bic: 'TRWIBEB1XXX',
+  vat_number: '',
+  company_reg: '',
+  phone: '',
+  email: '',
+  payment_name: '',
+  iban: '',
+  bic: '',
   payment_terms_days: 30,
 });
 
-/** Reads settings.issuer, seeding it with the values from invoice 5.R.A.L.01 (addendum 4) the first
+/** Reads settings.issuer, seeding it with the blank defaults the first
  *  time anything asks. Every later read returns whatever is stored, so an
  *  edit from the Admin screen (a later task) sticks. */
 export async function getIssuer(db) {
@@ -912,12 +911,12 @@ export async function getIssuer(db) {
  *  one it was sent with (invoices.bank_account), so changing the default
  *  never rewrites an invoice that already went out. */
 export const BANK_ACCOUNT_DEFAULTS = Object.freeze([
-  Object.freeze({ id: 'wise', label: 'Wise (Belgium)', payment_name: 'Realis Studio', iban: 'BE00 0000 0000 0001', bic: 'TRWIBEB1XXX' }),
-  Object.freeze({ id: 'bog', label: 'Second Bank', payment_name: 'Realis Studio', iban: 'GE00 BG00 0000 0000 0000 00', bic: 'DEMOGE22XXX' }),
+  Object.freeze({ id: 'wise', label: 'Wise (Belgium)', payment_name: '', iban: '', bic: '' }),
+  Object.freeze({ id: 'bog', label: 'Second Bank', payment_name: '', iban: '', bic: '' }),
   // The Belgian business account, closed: the 2023–2025 archive invoices ask
   // for it and were paid into it. `closed` keeps it out of the choice for a
   // new invoice; it stays so an archive payment can name it.
-  Object.freeze({ id: 'kbc', label: 'KBC Business PRO (closed)', payment_name: 'Huizenga Andy', iban: 'BE00 0000 0000 0002', bic: 'KREDBEBB', closed: true }),
+  Object.freeze({ id: 'kbc', label: 'KBC Business PRO (closed)', payment_name: '', iban: '', bic: '', closed: true }),
 ]);
 
 export async function getBankAccounts(db) {

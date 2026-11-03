@@ -252,8 +252,8 @@ export function settledOn(inv) {
 function kbcAccount(data) {
   const k = data.bank_accounts?.kbc ?? {};
   return {
-    id: 'kbc', label: k.label ?? 'KBC Business PRO (closed)', payment_name: k.payment_name ?? 'Huizenga Andy',
-    iban: k.iban ?? 'BE00 0000 0000 0002', bic: k.bic ?? 'KREDBEBB', closed: true,
+    id: 'kbc', label: k.label ?? 'KBC Business PRO (closed)', payment_name: k.payment_name ?? '',
+    iban: k.iban ?? '', bic: k.bic ?? '', closed: true,
   };
 }
 

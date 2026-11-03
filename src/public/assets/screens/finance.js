@@ -268,7 +268,7 @@ const bankChoices = (accounts) => accounts.filter((a) => !a.closed).map((a) => [
 /** The account a new draft starts on: the one that matches the default in
  *  Your invoice details, else the first. */
 function defaultBank(accounts, issuer) {
-  // IBANs are compared without spaces: settings has held both "BE00 0000…" and "BE00000000000001".
+  // IBANs are compared without spaces: settings has held both the spaced and the unspaced form.
   const bare = (iban) => String(iban ?? '').replace(/\s+/g, '').toUpperCase();
   return (accounts.find((a) => bare(a.iban) === bare(issuer?.iban)) ?? accounts[0])?.id ?? '';
 }
@@ -479,6 +479,12 @@ export async function renderInvoicePage(ctx, id) {
   const issuer = issuerResult.status === 'fulfilled'
     ? { ...(issuerResult.value.issuer ?? {}), bank_accounts: issuerResult.value.bank_accounts ?? [] }
     : {};
+  if (issuerResult.status === 'fulfilled' && !issuer.name) {
+    // A blank issuer (a new database): nothing of anyone else's is printed instead.
+    const warn = el('section', 'card no-print');
+    warn.append(emptyState('Your invoice details are incomplete', 'Fill in Invoice details on the Money screen before printing or sending this.'));
+    fragment.append(warn);
+  }
   if (issuerResult.status !== 'fulfilled') {
     // The paper renders — but without the issuer block it is missing the name,
     // the address, the tax ID and the IBAN, so it must not be printed as is.

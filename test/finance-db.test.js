@@ -65,14 +65,12 @@ describe('VAT_TREATMENTS', () => {
 });
 
 describe('getIssuer', () => {
-  it('seeds settings.issuer with the real issuer (invoice 5.R.A.L.01) on first read', async () => {
+  it('starts blank on a new database: no real details live in the code', async () => {
     const db = fakeDb({ first: null });
     const issuer = await getIssuer(db);
-    expect(issuer.name).toBe("ANDY's ARCHIVES");
-    expect(issuer.iban).toBe('BE00 0000 0000 0001');
-    expect(issuer.bic).toBe('TRWIBEB1XXX');
-    expect(issuer.vat_number).toBe('0000000000');
-    expect(issuer.address.split('\n')).toHaveLength(3);
+    expect(issuer.name).toBe('');
+    expect(issuer.iban).toBe('');
+    expect(issuer.address).toBe('');
     expect(issuer.payment_terms_days).toBe(30);
     // getSetting (miss) then setSetting (seed).
     expect(db.calls.some((c) => c.sql.includes('INSERT INTO settings'))).toBe(true);

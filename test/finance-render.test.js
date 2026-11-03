@@ -12,11 +12,11 @@ const {
 const ISSUER = Object.freeze({
   name: 'Realis Studio',
   tagline: 'Visual creation studio',
-  address: 'Demo Street 1,\nBuilding 1\nDemo District, Testville',
+  address: '1 Demo Street,\nBuilding A\nDemo District, Testville',
   tax_id_label: 'Tax ID',
   vat_number: '0000000000',
   phone: '+32 400 00 00 00',
-  email: 'owner@example.com',
+  email: 'hello@example.com',
   payment_name: 'Huizenga Andy',
   iban: 'BE00 0000 0000 0001',
   bic: 'TRWIBEB1XXX',
@@ -89,7 +89,7 @@ describe("the printed invoice 5.R.A.L.01, on the owner's template", () => {
     expect(markup).toContain('1000 Bruxelles');
     expect(markup).toContain('VAT BE 0000 000 097');
     expect(markup).toContain('<div class="label">From</div>');
-    expect(markup).toContain('Demo Street 1,');
+    expect(markup).toContain('1 Demo Street,');
     expect(markup).toContain('Demo District, Testville');
     expect(markup).toContain('Tax ID 0000000000');
     expect(markup).toContain('<div class="name">Realis Studio</div>');
@@ -294,7 +294,7 @@ describe('the account an invoice asks to be paid into', () => {
     expect(abroad).not.toContain('BE00 0000 0000 0001');
     const wise = html(paperDoc({ ...REAL_INVOICE, bank_account: 'wise' }, withAccounts));
     expect(wise).toContain('BE00 0000 0000 0001');
-    expect(wise).not.toContain('GE57');
+    expect(wise).not.toContain('GE00');
   });
 
   it('an invoice from before the choice existed prints the default from Your invoice details', () => {
