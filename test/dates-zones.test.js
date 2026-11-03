@@ -4,7 +4,8 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import { parseDay, dayOf, daysBetween, addDays } from '../src/public/assets/dates.js';
 import { daysSince, relTime, dueReason, formatDay, dayPlus } from '../src/public/assets/leads-lib.js';
-import { hqToday, setHqTimeZone } from '../src/worker/db.js';
+import { hqToday, setHqTimeZone, recordMailTimes, patchLeadState } from '../src/worker/db.js';
+import { freshDatabase } from './helpers/d1.js';
 import { nextWorkingDay } from '../src/worker/intake.js';
 
 const ORIGINAL = process.env.TZ;
@@ -65,5 +66,37 @@ describe('the Worker\'s « today » is Andy\'s calendar day', () => {
     expect(nextWorkingDay(thursdayEveningLima)).toBe('2026-11-06');
     setHqTimeZone('Europe/Brussels'); // Fri 02:00 in Brussels: due the next Monday
     expect(nextWorkingDay(thursdayEveningLima)).toBe('2026-11-09');
+  });
+
+  it('A5 cadence: Tue 3 Nov 20:00 in Lima → follow-up 10 Nov; a second email adds 14 from its own Lima day; Brussels counts from 4 Nov', async () => {
+    const tueEveningLima = '2026-11-04T01:00:00Z';   // Tue 3 Nov, 20:00 Lima = Wed 4 Nov, 02:00 Brussels
+    const friEveningLima = '2026-11-07T01:00:00Z';   // Fri 6 Nov, 20:00 Lima
+    const followUp = async (zone, sends) => {
+      const { database, dispose } = await freshDatabase();
+      try {
+        setHqTimeZone(zone);
+        await database.prepare(`INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at)
+          VALUES ('d', 'Web design', 'D', 70, 50, '2026-10-01T00:00:00Z')`).run();
+        await database.prepare(`INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, imported_at)
+          VALUES ('d/a', 'd', 'a', 'Web design', 'A', 'https://example.com', 'Studio', 'BE', 'a@example.com', 80, 'Hot', '{}', '2026-10-01T00:00:00Z')`).run();
+        await patchLeadState(database, 'd/a', { stage: 'sent' }, '2026-10-01T09:00:00.000Z');
+        const out = [];
+        for (const at of sends) {
+          // outreach_sent logs one « sent » event per email; the cadence counts them.
+          await database.prepare("INSERT INTO lead_events (uid, kind, detail, at) VALUES ('d/a', 'sent', '', ?)").bind(at).run();
+          await recordMailTimes(database, 'd/a', { sentAt: at }, hqToday(new Date(at)));
+          out.push((await database.prepare("SELECT follow_up FROM lead_state WHERE uid = 'd/a'").first()).follow_up);
+        }
+        return out;
+      } finally { await dispose(); setHqTimeZone('Europe/Brussels'); }
+    };
+    expect(await followUp('America/Lima', [tueEveningLima, friEveningLima])).toEqual(['2026-11-10', '2026-11-20']);
+    expect(await followUp('Europe/Brussels', [tueEveningLima])).toEqual(['2026-11-11']);
+  }, 30000);
+
+  it('nextWorkingDay: Fri 6 Nov 20:00 in Lima → Monday 9 Nov, not Tuesday 10 Nov', () => {
+    setHqTimeZone('America/Lima');
+    expect(nextWorkingDay(new Date('2026-11-07T01:00:00Z'))).toBe('2026-11-09');
+    setHqTimeZone('Europe/Brussels');
   });
 });
