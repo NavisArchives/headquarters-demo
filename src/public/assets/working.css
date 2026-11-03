@@ -280,6 +280,10 @@
      was missing. */
   .paper {
     width:210mm; height:auto; min-height:297mm; max-width:none; margin:0;
+    /* One page when it almost fits (3 Nov): the Print button sets --fit just
+       below 1, and the paper is widened by as much, so the navy hero still
+       reaches both edges. Without --fit nothing changes. */
+    zoom:var(--fit, 1); width:calc(210mm / var(--fit, 1)); min-height:calc(297mm / var(--fit, 1));
     border-radius:0; box-shadow:none;
   }
   /* Nothing a reader has to join across a page break: a line row, the totals

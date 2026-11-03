@@ -499,6 +499,7 @@ export async function renderInvoicePage(ctx, id) {
   print.addEventListener('click', () => {
     const previous = document.title;
     document.title = fileName;
+    fitOnePage(print.closest('.print-bar')?.parentNode?.querySelector('.paper') ?? document.querySelector('.paper'));
     const restore = () => { document.title = previous; window.removeEventListener('afterprint', restore); };
     window.addEventListener('afterprint', restore);
     window.print();
@@ -522,6 +523,22 @@ export async function renderInvoicePage(ctx, id) {
 
   fragment.append(bar, paperDoc(invoice, issuer));
   return fragment;
+}
+
+/** An A4 page is 1123px tall at 96 dpi. A paper up to a fifth taller is
+ *  zoomed to fit one page (the print CSS reads --fit); a longer one keeps its
+ *  size and runs onto a second page, as before. */
+export function fitFactor(paperHeight, page = 1122) {
+  if (!(paperHeight > page)) return 1;
+  const f = Math.floor((page / paperHeight) * 0.99 * 100) / 100;
+  return f >= 0.8 ? f : 1;
+}
+
+function fitOnePage(paper) {
+  if (!paper) return;
+  paper.style.removeProperty('--fit');
+  const f = fitFactor(paper.scrollHeight);
+  if (f < 1) paper.style.setProperty('--fit', String(f));
 }
 
 /** « Facture Nord Architects.pdf », « Facture acompte Dr Morel (BROUILLON).pdf »: the

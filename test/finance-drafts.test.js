@@ -6,7 +6,7 @@ import { installDom, html } from './dom-shim.js';
 installDom();
 globalThis.window ??= { dispatchEvent() {}, open() {} };
 
-const { invoicesByYear, pdfName } = await import('../src/public/assets/screens/finance.js');
+const { invoicesByYear, pdfName, fitFactor } = await import('../src/public/assets/screens/finance.js');
 
 const paid = { id: 1, client_id: 1, number: '2026.1', status: 'paid', issued_on: '2026-03-02', due_on: '2026-04-01',
   total_cents: 100000, requested_cents: 100000, paid_cents: 100000, computed_status: 'paid' };
@@ -43,5 +43,14 @@ describe('pdfName', () => {
     expect(pdfName({ ...draft, client: { name: 'Nord Architects SRL (Nord Studio Architects)' } })).toBe('Facture Nord Architects (BROUILLON)');
     expect(pdfName({ ...draft, number: '6.R.A.R.01', client: { name: 'Nord Architects SRL (Nord Studio Architects)' } })).toBe('Facture Nord Architects');
     expect(pdfName({ kind: 'prepayment', number: '8.R.A.PL.01', client: { name: 'Dr Morel' } })).toBe('Facture acompte Dr Morel');
+  });
+});
+
+describe('one page when it almost fits', () => {
+  it('zooms a paper a little taller than A4, leaves a short or a much longer one alone', () => {
+    expect(fitFactor(1000)).toBe(1);
+    expect(fitFactor(1170)).toBeLessThan(1);
+    expect(fitFactor(1170) * 1170).toBeLessThanOrEqual(1122);
+    expect(fitFactor(2000)).toBe(1);
   });
 });
