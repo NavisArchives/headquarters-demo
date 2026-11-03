@@ -2174,41 +2174,39 @@ export async function financeOverview(db, today) {
   const day = today ?? todayDate();
   const year = day.slice(0, 4);
 
-  const outstanding = await db.prepare(
-    `SELECT COALESCE(SUM(${dueCentsSql()}), 0) AS cents FROM invoices
-     WHERE number IS NOT NULL AND status != 'void' AND series != 'archive' AND ${dueCentsSql()} > 0`,
-  ).bind().first();
-
-  const overdue = await db.prepare(
-    `SELECT COALESCE(SUM(${dueCentsSql()}), 0) AS cents FROM invoices
-     WHERE number IS NOT NULL AND status != 'void' AND series != 'archive' AND ${dueCentsSql()} > 0
-       AND due_on IS NOT NULL AND due_on < ?`,
-  ).bind(day).first();
-
-  const notYetRequested = await db.prepare(
-    `SELECT COALESCE(SUM(${notYetRequestedCentsSql()}), 0) AS cents FROM invoices
-     WHERE number IS NOT NULL AND status != 'void' AND kind = 'prepayment'`,
-  ).bind().first();
-
-  const paidThisYear = await db.prepare(
-    `SELECT COALESCE(SUM(p.amount_cents), 0) AS cents
-     FROM payments p JOIN invoices i ON i.id = p.invoice_id
-     WHERE i.status != 'void' AND substr(p.paid_on, 1, 4) = ?`,
-  ).bind(year).first();
-
-  const { results: byMonth } = await db.prepare(
-    `SELECT substr(issued_on, 1, 7) AS month, COALESCE(SUM(total_cents), 0) AS cents
-     FROM invoices
-     WHERE issued_on IS NOT NULL AND status != 'void' AND substr(issued_on, 1, 4) = ?
-     GROUP BY month ORDER BY month ASC`,
-  ).bind(year).all();
-
-  const { results: byClient } = await db.prepare(
-    `SELECT c.id AS client_id, c.name AS name, COALESCE(SUM(${dueCentsSql('i')}), 0) AS outstanding_cents
-     FROM clients c JOIN invoices i ON i.client_id = c.id
-     WHERE i.number IS NOT NULL AND i.status != 'void' AND i.series != 'archive' AND ${dueCentsSql('i')} > 0
-     GROUP BY c.id, c.name ORDER BY outstanding_cents DESC`,
-  ).bind().all();
+  // Six independent reads, one round trip's wait (3 Nov: from Lima each one is ~0.5 s).
+  const [outstanding, overdue, notYetRequested, paidThisYear, { results: byMonth }, { results: byClient }] = await Promise.all([
+    db.prepare(
+      `SELECT COALESCE(SUM(${dueCentsSql()}), 0) AS cents FROM invoices
+       WHERE number IS NOT NULL AND status != 'void' AND series != 'archive' AND ${dueCentsSql()} > 0`,
+    ).bind().first(),
+    db.prepare(
+      `SELECT COALESCE(SUM(${dueCentsSql()}), 0) AS cents FROM invoices
+       WHERE number IS NOT NULL AND status != 'void' AND series != 'archive' AND ${dueCentsSql()} > 0
+         AND due_on IS NOT NULL AND due_on < ?`,
+    ).bind(day).first(),
+    db.prepare(
+      `SELECT COALESCE(SUM(${notYetRequestedCentsSql()}), 0) AS cents FROM invoices
+       WHERE number IS NOT NULL AND status != 'void' AND kind = 'prepayment'`,
+    ).bind().first(),
+    db.prepare(
+      `SELECT COALESCE(SUM(p.amount_cents), 0) AS cents
+       FROM payments p JOIN invoices i ON i.id = p.invoice_id
+       WHERE i.status != 'void' AND substr(p.paid_on, 1, 4) = ?`,
+    ).bind(year).first(),
+    db.prepare(
+      `SELECT substr(issued_on, 1, 7) AS month, COALESCE(SUM(total_cents), 0) AS cents
+       FROM invoices
+       WHERE issued_on IS NOT NULL AND status != 'void' AND substr(issued_on, 1, 4) = ?
+       GROUP BY month ORDER BY month ASC`,
+    ).bind(year).all(),
+    db.prepare(
+      `SELECT c.id AS client_id, c.name AS name, COALESCE(SUM(${dueCentsSql('i')}), 0) AS outstanding_cents
+       FROM clients c JOIN invoices i ON i.client_id = c.id
+       WHERE i.number IS NOT NULL AND i.status != 'void' AND i.series != 'archive' AND ${dueCentsSql('i')} > 0
+       GROUP BY c.id, c.name ORDER BY outstanding_cents DESC`,
+    ).bind().all(),
+  ]);
 
   return {
     outstanding_cents: outstanding?.cents ?? 0,
@@ -2233,24 +2231,25 @@ export async function financeProject(db, slug) {
   const projectSlug = requireString(slug, 'slug');
   const day = todayDate();
 
-  const client = await db.prepare(
-    `SELECT ${CLIENT_COLUMNS} FROM clients WHERE slug = ? ORDER BY id ASC LIMIT 1`,
-  ).bind(projectSlug).first();
-
-  const { results } = await db.prepare(
-    `SELECT ${INVOICE_READ_COLUMNS} FROM invoices WHERE slug = ? ORDER BY id DESC`,
-  ).bind(projectSlug).all();
+  // Three independent reads, one round trip's wait (3 Nov).
+  const [client, { results }, totals] = await Promise.all([
+    db.prepare(
+      `SELECT ${CLIENT_COLUMNS} FROM clients WHERE slug = ? ORDER BY id ASC LIMIT 1`,
+    ).bind(projectSlug).first(),
+    db.prepare(
+      `SELECT ${INVOICE_READ_COLUMNS} FROM invoices WHERE slug = ? ORDER BY id DESC`,
+    ).bind(projectSlug).all(),
+    db.prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN parent_id IS NULL THEN total_cents ELSE 0 END), 0) AS invoiced_cents,
+         COALESCE(SUM(${paidCentsSql()}), 0) AS paid_cents,
+         COALESCE(SUM(CASE WHEN number IS NOT NULL AND series != 'archive' AND ${dueCentsSql()} > 0 THEN ${dueCentsSql()} ELSE 0 END), 0) AS owed_now_cents,
+         COALESCE(SUM(CASE WHEN number IS NOT NULL AND kind = 'prepayment' THEN ${notYetRequestedCentsSql()} ELSE 0 END), 0) AS not_yet_requested_cents
+       FROM invoices
+       WHERE slug = ? AND status != 'void'`,
+    ).bind(projectSlug).first(),
+  ]);
   const invoices = (results ?? []).map((row) => withComputedStatus(row, day));
-
-  const totals = await db.prepare(
-    `SELECT
-       COALESCE(SUM(CASE WHEN parent_id IS NULL THEN total_cents ELSE 0 END), 0) AS invoiced_cents,
-       COALESCE(SUM(${paidCentsSql()}), 0) AS paid_cents,
-       COALESCE(SUM(CASE WHEN number IS NOT NULL AND series != 'archive' AND ${dueCentsSql()} > 0 THEN ${dueCentsSql()} ELSE 0 END), 0) AS owed_now_cents,
-       COALESCE(SUM(CASE WHEN number IS NOT NULL AND kind = 'prepayment' THEN ${notYetRequestedCentsSql()} ELSE 0 END), 0) AS not_yet_requested_cents
-     FROM invoices
-     WHERE slug = ? AND status != 'void'`,
-  ).bind(projectSlug).first();
 
   return {
     slug: projectSlug,

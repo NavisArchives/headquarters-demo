@@ -60,7 +60,17 @@ export async function handleFinance(request, env, url, projects) {
   const item = path.match(INVOICE_PATH);
   const project = path.match(PROJECT_PATH);
   const order = path.match(ORDER_PATH);
-  const { known, decorate, check } = projectHelpers(projects);
+  // `projects` may be a function that reads the registry (index.js): the
+  // screens' read-only routes that never use it skip that D1 query, and the
+  // two list reads run it alongside their own query instead of before it.
+  const loadProjects = () => (typeof projects === 'function' ? projects() : projects);
+  const noRegistry = method === 'GET' && (path === '/api/finance/overview' || path === '/api/finance/expenses'
+    || path === '/api/finance/issuer' || path === '/api/finance/clients' || path === '/api/finance/packages');
+  const parallelRead = method === 'GET' && (path === '/api/finance/invoices' || !!project);
+  let helpers = noRegistry || parallelRead ? projectHelpers(null) : projectHelpers(await loadProjects());
+  const { check } = helpers;
+  const known = (slug) => helpers.known(slug);
+  const decorate = (x) => helpers.decorate(x);
   const invoiceResult = (value, status) => result('invoice', value && decorate(value), status);
   // A path this router knows, asked with a method it does not support, is 405;
   // anything else under /api/finance/ is 404. They are different answers and
@@ -187,13 +197,15 @@ export async function handleFinance(request, env, url, projects) {
       try { slug = decodeURIComponent(project[1]); } catch { return json({ error: 'No such project' }, 404); }
       // An unknown slug is not a project, so there is nothing to answer with
       // — the same 404 /api/projects/<slug>/meta gives.
+      const [list, money] = await Promise.all([loadProjects(), db.financeProject(env.DB, slug)]);
+      helpers = projectHelpers(list);
       if (!known(slug)) return json({ error: 'No such project' }, 404);
-      const money = await db.financeProject(env.DB, slug);
       return json({ ...money, invoices: money.invoices.map(decorate) });
     }
     if (path === '/api/finance/invoices') {
       if (method === 'GET') {
-        const invoices = await db.listInvoices(env.DB, Object.fromEntries(url.searchParams));
+        const [list, invoices] = await Promise.all([loadProjects(), db.listInvoices(env.DB, Object.fromEntries(url.searchParams))]);
+        helpers = projectHelpers(list);
         return json({ invoices: invoices.map(decorate) });
       }
       if (method === 'POST') return invoiceResult(await db.createInvoice(env.DB, check(await body(request))), 201);

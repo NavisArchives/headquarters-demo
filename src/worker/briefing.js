@@ -82,19 +82,19 @@ const since = (now) => new Date(now - 86400000).toISOString();
 
 /** The leads, live: new since yesterday, Hot / Warm per list, the top 5 hot. Travel is its own card. */
 export async function leadsFinding(db, now = Date.now()) {
-  const { results: lists } = await db.prepare(
+  // Both reads at once: one round trip's wait (3 Nov).
+  const [{ results: lists }, { results: top }] = await Promise.all([db.prepare(
     `SELECT d.key, d.title, COUNT(l.uid) AS total,
             SUM(CASE WHEN l.tier = 'Hot' THEN 1 ELSE 0 END) AS hot,
             SUM(CASE WHEN l.tier = 'Warm' THEN 1 ELSE 0 END) AS warm,
             SUM(CASE WHEN l.imported_at >= ? THEN 1 ELSE 0 END) AS fresh
      FROM datasets d JOIN leads l ON l.dataset = d.key
      WHERE d.key <> ? GROUP BY d.key ORDER BY hot DESC, total DESC`,
-  ).bind(since(now), TRAVEL_DATASET).all();
-  if (!lists?.length) return null;
-  const { results: top } = await db.prepare(
+  ).bind(since(now), TRAVEL_DATASET).all(), db.prepare(
     `SELECT l.uid, l.name, l.city, l.score, d.title AS list FROM leads l JOIN datasets d ON d.key = l.dataset
      WHERE l.tier = 'Hot' AND l.dataset <> ? ORDER BY l.imported_at >= ? DESC, l.score DESC LIMIT 5`,
-  ).bind(TRAVEL_DATASET, since(now)).all();
+  ).bind(TRAVEL_DATASET, since(now)).all()]);
+  if (!lists?.length) return null;
   const sum = (k) => lists.reduce((n, x) => n + (x[k] ?? 0), 0);
   return {
     id: 'leads', type: 'leads', title: 'Leads', live: true,
@@ -107,16 +107,15 @@ export async function leadsFinding(db, now = Date.now()) {
 
 /** The Travel list list, live: what is new or changed since yesterday, and the best picks. */
 export async function travelFinding(db, now = Date.now()) {
-  const counts = await db.prepare(
+  const [counts, { results: picks }] = await Promise.all([db.prepare(
     `SELECT COUNT(*) AS total, SUM(CASE WHEN imported_at >= ? THEN 1 ELSE 0 END) AS fresh,
             SUM(CASE WHEN tier = 'Hot' THEN 1 ELSE 0 END) AS hot
      FROM leads WHERE dataset = ?`,
-  ).bind(since(now), TRAVEL_DATASET).first();
-  if (!counts?.total) return null;
-  const { results: picks } = await db.prepare(
+  ).bind(since(now), TRAVEL_DATASET).first(), db.prepare(
     `SELECT uid, name, city, region, score FROM leads WHERE dataset = ?
      ORDER BY imported_at >= ? DESC, score DESC LIMIT 5`,
-  ).bind(TRAVEL_DATASET, since(now)).all();
+  ).bind(TRAVEL_DATASET, since(now)).all()]);
+  if (!counts?.total) return null;
   return {
     id: 'travel', type: 'travel', title: 'Travel list', live: true,
     summary: `${counts.fresh ?? 0} new or updated since yesterday · ${counts.total} stays on the list`,
@@ -139,11 +138,10 @@ const daysSince = (iso, now) => Math.floor((now - Date.parse(iso)) / DAY);
  * listed too: that is a conversation going cold. Client onboardings are not deals.
  */
 export async function pipelineFinding(db, now = Date.now()) {
-  const { results: deals } = await db.prepare(
+  const [{ results: deals }, { results: quiet }] = await Promise.all([db.prepare(
     `SELECT id, name, organisation, stage, next_at, updated_at FROM prospects
      WHERE client_id IS NULL AND stage NOT IN ('won', 'lost')`,
-  ).all();
-  const { results: quiet } = await db.prepare(
+  ).all(), db.prepare(
     `SELECT s.uid, l.name, s.stage, s.updated_at FROM lead_state s JOIN leads l ON l.uid = s.uid
      WHERE s.stage IN ('replied', 'talks') AND s.updated_at < ? AND l.dataset <> ?
        -- A lead that already has a deal (linked, or the same address or name) is
@@ -152,7 +150,7 @@ export async function pipelineFinding(db, now = Date.now()) {
          OR (p.email IS NOT NULL AND p.email <> '' AND LOWER(p.email) = LOWER(l.email))
          OR LOWER(p.name) = LOWER(l.name) OR (p.organisation <> '' AND LOWER(p.organisation) = LOWER(l.name)))
      ORDER BY s.updated_at ASC LIMIT 20`,
-  ).bind(new Date(now - 7 * DAY).toISOString(), TRAVEL_DATASET).all();
+  ).bind(new Date(now - 7 * DAY).toISOString(), TRAVEL_DATASET).all()]);
   const open = deals ?? [];
   if (!open.length && !quiet?.length) return null;
 
@@ -192,8 +190,11 @@ export async function pipelineFinding(db, now = Date.now()) {
 
 /** Everything the briefing shows: the live cards, then the pushed ones, in Andy's order. */
 export async function readBriefing(db, now = Date.now()) {
-  const pushed = await getSetting(db, BRIEFING_KEY);
-  const live = [await pipelineFinding(db, now), await leadsFinding(db, now), await travelFinding(db, now)].filter(Boolean);
+  // Four independent reads at once: one round trip's wait instead of four (3 Nov).
+  const [pushed, ...cards] = await Promise.all([
+    getSetting(db, BRIEFING_KEY), pipelineFinding(db, now), leadsFinding(db, now), travelFinding(db, now),
+  ]);
+  const live = cards.filter(Boolean);
   const rest = (pushed?.findings ?? []).filter((f) => !live.some((l) => l.type === f.type && (f.type === 'leads' || f.type === 'travel')));
   // A pushed leads/travel card adds to the live one rather than replacing it.
   for (const card of live) {

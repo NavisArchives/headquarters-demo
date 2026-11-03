@@ -143,7 +143,7 @@ export default {
       // Finance gets the FULL list, archived included. A finished client's
       // money page must keep opening, and every edit of its old invoices must
       // keep passing the slug check; only the boards hide an archived project.
-      const finance = await handleFinance(request, env, url, (await getReg()).registry);
+      const finance = await handleFinance(request, env, url, () => getReg().then((r) => r.registry));
       if (finance) return finance;
     }
 
@@ -201,8 +201,13 @@ export default {
     // bridge. The registry goes in because an unknown slug/service pair is
     // refused here, before anything is forwarded.
     // `local` is file-only, so this sees exactly the services it always did.
-    const services = await handleServices(request, env, url, (await getReg()).registry, { ctx });
-    if (services) return services;
+    // Only /api/services pays for the registry here. Before (found 3 Nov), every
+    // asset and every unknown path waited for its D1 query first: ~0.5 s each
+    // from Lima, for each of the app's script files.
+    if (url.pathname === '/api/services' || url.pathname.startsWith('/api/services/')) {
+      const services = await handleServices(request, env, url, (await getReg()).registry, { ctx });
+      if (services) return services;
+    }
 
     if (url.pathname === '/api/status') {
       const { registry } = await getReg();
