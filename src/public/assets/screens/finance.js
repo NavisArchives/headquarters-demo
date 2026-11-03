@@ -205,11 +205,10 @@ export function moneyBlock(finance, navigate, onOpen) {
     const end = el('div', 'mr-end');
     const status = statusLabel(invoice);
     end.append(tag([status.cls, status.label]));
-    if (invoice.number) {
-      end.append(onOpen
-        ? button('Open', () => onOpen(invoice), 'btn small')
-        : inLink(`/finance/${invoice.id}`, 'Open', navigate, 'btn small money-open'));
-    }
+    // Every row opens, a draft too: its paper says DRAFT and carries « Issue invoice ».
+    end.append(onOpen
+      ? button('Open', () => onOpen(invoice), 'btn small')
+      : inLink(`/finance/${invoice.id}`, 'Open', navigate, 'btn small money-open'));
 
     row.append(head, figs, end);
     rows.append(row);
@@ -496,7 +495,7 @@ export async function renderInvoicePage(ctx, id) {
   print.type = 'button';
   // The browser names a saved PDF after the page title, so while printing the
   // title is the invoice number (5.R.A.L.01.pdf), then it goes back.
-  const fileName = invoice.number || `draft-${invoice.id}`;
+  const fileName = pdfName(invoice);
   print.addEventListener('click', () => {
     const previous = document.title;
     document.title = fileName;
@@ -505,11 +504,35 @@ export async function renderInvoicePage(ctx, id) {
     window.print();
     setTimeout(restore, 60_000);
   });
-  bar.append(print, el('p', null, 'Prints as A4 — one page, or as many as the lines need. The dashboard around it is not printed.'));
+  bar.append(print);
+  // A draft opens here too (3 Nov, #159): its paper says DRAFT, and it is issued from here.
+  if (!invoice.number && invoice.status !== 'void') {
+    bar.append(button('Issue invoice', () => {
+      const dialog = modal('Issue this invoice?');
+      dialog.append(el('p', null, `${invoice.subject || 'This invoice'} · ${shortMoney(invoice.total_cents)}. It gets its number and today's date; after that it can only be voided, not edited.`));
+      dialog.append(action('Issue invoice', async () => {
+        await send(`${base}/invoices/${invoice.id}/issue`, 'POST', {});
+        dialog.close();
+        window.location.reload();
+      }, { cls: 'btn primary', parent: dialog }));
+    }, 'btn'));
+  }
+  bar.append(el('p', null, 'Prints as A4 — one page, or as many as the lines need. The dashboard around it is not printed.'));
   invoiceFonts(true);
 
   fragment.append(bar, paperDoc(invoice, issuer));
   return fragment;
+}
+
+/** « Facture Nord Architects.pdf », « Facture acompte Dr Morel (BROUILLON).pdf »: the
+ *  client's short name, never a code or a date (Andy's rule for client PDFs). */
+export function pdfName(invoice) {
+  const short = String(invoice?.client?.name ?? invoice?.client_name ?? '')
+    .replace(/\s*\(.*?\)\s*/g, ' ')
+    .replace(/\b(SRL|SPRL|SA|NV|BV|BVBA|SAS|SARL|GmbH|Ltd|LLC)\b\.?/gi, '')
+    .replace(/\s+/g, ' ').trim() || 'client';
+  const type = invoice?.kind === 'prepayment' ? 'Facture acompte' : 'Facture';
+  return `${type} ${short}${invoice?.number ? '' : ' (BROUILLON)'}`;
 }
 
 /* ------------------------------------------------------------- clients --- */
@@ -1126,6 +1149,15 @@ export function invoicesByYear(state, view, { navigate, onOpen, onChange, onExpe
   for (const c of picked.clients) {
     clientList.append(clientLine(c, view.clientId === c.client_id, () => onChange?.({ ...view, clientId: c.client_id })));
   }
+  // A client whose only invoice this year is a draft still belongs in the list:
+  // drafts count in no total, but Andy has to be able to find them (3 Nov, #159).
+  const draftsAll = state.invoices.filter((i) => !i.number && i.status !== 'void');
+  const listed = new Set(picked.clients.map((c) => c.client_id));
+  for (const id of [...new Set(draftsAll.map((i) => i.client_id))]) {
+    if (listed.has(id)) continue;
+    const c = { client_id: id, name: clientName(id), count: 0, invoiced_cents: 0, paid_cents: 0, unpaid_cents: 0, unproven_cents: 0 };
+    clientList.append(clientLine(c, view.clientId === id, () => onChange?.({ ...view, clientId: id })));
+  }
   left.append(clientList);
 
   const right = el('div', 'by-invoice');
@@ -1145,11 +1177,11 @@ export function invoicesByYear(state, view, { navigate, onOpen, onChange, onExpe
 
   const rows = el('div', 'invoice-rows split-scroll');
   let lastYear;
-  const drafts = view.year == null && view.clientId == null
-    ? state.invoices.filter((i) => !i.number && i.status !== 'void') : [];
+  // Drafts sit on top in every view (any year; the picked client's only), in no total.
+  const drafts = draftsAll.filter((i) => view.clientId == null || i.client_id === view.clientId);
   for (const invoice of [...drafts, ...picked.invoices]) {
     const y = invoice.number ? invoiceYear(invoice) : 'Drafts';
-    if (view.year == null && y !== lastYear) {
+    if ((view.year == null || y === 'Drafts' || (drafts.length && lastYear === 'Drafts')) && y !== lastYear) {
       const figs = y === 'Drafts' ? null : all.years.find((x) => x.year === y);
       const yh = el('div', 'year-head');
       yh.append(el('b', null, String(y ?? 'No year')));
