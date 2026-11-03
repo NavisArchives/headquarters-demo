@@ -390,13 +390,15 @@ function adminValue(project, navigate) {
     // How and Sign in fold behind a small « ? »: there when needed, not on screen.
     const help = el('details', 'rx-help');
     help.appendChild(el('summary', null, '?'));
+    const box = el('div', 'rx-helpbox');
     for (const [k, v] of [['How: ', admin.how], ['Sign in: ', admin.auth], ['', admin.note]]) {
       if (!v) continue;
       const p = el('p', 'rx-sub');
       if (k) p.appendChild(el('b', null, k));
       p.appendChild(document.createTextNode(v));
-      help.appendChild(p);
+      box.appendChild(p);
     }
+    if (box.children.length) help.appendChild(box);
     value.appendChild(lineWith(
       titled(anyLink(admin.url, `${admin.label || 'Admin'}${isExternal(admin.url) ? ' ↗' : ''}`, navigate), admin.url),
       admin.local_only ? el('span', 'rx-out', 'Local only') : null,

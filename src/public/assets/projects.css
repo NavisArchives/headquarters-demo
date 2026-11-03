@@ -147,7 +147,15 @@
 }
 .rx-help > summary::-webkit-details-marker { display: none; }
 .rx-help[open] > summary { color: var(--ink); border-color: var(--muted); }
-.rx-help > .rx-sub { margin-top: 6px; max-width: 46ch; }
+/* Closed: nothing but the « ? ». Open: a small panel over the page, not in the flow. */
+.rx-help:not([open]) > .rx-helpbox { display: none; }
+.rx-help[open] { z-index: 5; }
+.rx-helpbox {
+  position: absolute; top: 28px; left: 0; width: min(46ch, 70vw); padding: 8px 12px;
+  display: grid; gap: 4px; background: var(--panel, var(--soft-2));
+  border: 1px solid var(--line-soft); border-radius: var(--r-sm); box-shadow: var(--shadow, none);
+}
+.rx-helpbox > .rx-sub { margin: 0; }
 .rx-tool { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .rx-tool > .rx-t-name {
   font-size: 13.5px;
