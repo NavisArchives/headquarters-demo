@@ -23,11 +23,12 @@
 // reach the detail, labelled unverified.
 import { constantTimeEqual } from './auth.js';
 import {
-  ValidationError, nowIso, getMission, listMissions, getLeadStage, patchLeadState, recordMailTimes,
+  ValidationError, nowIso, hqToday, getMission, listMissions, getLeadStage, patchLeadState, recordMailTimes,
 } from './db.js';
 import { insertReview, getReviewByMessageId, createProposedMission, proposalsFor } from './db-replies.js';
 import { validateClassification, ClassifierError } from './replies-classify.js';
 import { uidForAddress, movesForward } from './api/gmail.js';
+import { addDays } from '../public/assets/dates.js';
 
 /** Who may call, and the secret that proves it. */
 export const INTAKE_SOURCES = Object.freeze({
@@ -121,11 +122,12 @@ function dateOrNull(value, field) {
   return value;
 }
 
-/** The next working day after `now`, in UTC — what a new mission is due. */
+/** The next working day after today in Andy's zone (hqToday) — what a new mission is due. */
 export function nextWorkingDay(now = new Date()) {
-  const day = now.getUTCDay();
+  const today = hqToday(now);
+  const day = new Date(`${today}T12:00:00Z`).getUTCDay();
   const add = day === 5 ? 3 : day === 6 ? 2 : 1;
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + add)).toISOString().slice(0, 10);
+  return addDays(today, add);
 }
 
 /** The request, checked field by field. Throws ValidationError naming the field. */

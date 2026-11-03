@@ -5,6 +5,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import { parseDay, dayOf, daysBetween, addDays } from '../src/public/assets/dates.js';
 import { daysSince, relTime, dueReason, formatDay, dayPlus } from '../src/public/assets/leads-lib.js';
 import { hqToday, setHqTimeZone } from '../src/worker/db.js';
+import { nextWorkingDay } from '../src/worker/intake.js';
 
 const ORIGINAL = process.env.TZ;
 afterAll(() => { process.env.TZ = ORIGINAL; setHqTimeZone('Europe/Brussels'); });
@@ -45,5 +46,13 @@ describe('the Worker\'s « today » is Andy\'s calendar day', () => {
     expect(hqToday(utcMidnightPlusOne)).toBe('2026-11-04');
     setHqTimeZone('Not/AZone'); // ignored: the last good zone stays
     expect(hqToday(utcMidnightPlusOne)).toBe('2026-11-04');
+  });
+
+  it('a mission made on Thursday 20:00 in Lima is due Friday, not Monday', () => {
+    const thursdayEveningLima = new Date(Date.UTC(2026, 10, 6, 1, 0)); // Fri 01:00 UTC = Thu 5 Nov, 20:00 Lima
+    setHqTimeZone('America/Lima');
+    expect(nextWorkingDay(thursdayEveningLima)).toBe('2026-11-06');
+    setHqTimeZone('Europe/Brussels'); // Fri 02:00 in Brussels: due the next Monday
+    expect(nextWorkingDay(thursdayEveningLima)).toBe('2026-11-09');
   });
 });
