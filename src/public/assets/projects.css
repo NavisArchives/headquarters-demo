@@ -131,7 +131,23 @@
    sizing itself to the command chip's unwrapped max-content width (the chip
    now scrolls its command instead of wrapping it — see .rx-cmd below — and
    without this the whole page would widen to fit that scroller). */
-.rx-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.rx-tools { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+/* Compact links (3 Nov): a word per destination, the address on hover. */
+.rx-tchip {
+  display: inline-flex; align-items: center; min-height: 32px; padding: 4px 12px;
+  border: 1px solid var(--line-soft); border-radius: 999px; background: var(--soft-2);
+  color: var(--ink-2); text-decoration: none; font-size: 13px;
+}
+.rx-tchip:hover, .rx-tchip:focus-visible { border-color: var(--muted); color: var(--ink); }
+.rx-help { display: inline-block; position: relative; }
+.rx-help > summary {
+  list-style: none; cursor: pointer; display: inline-grid; place-items: center;
+  width: 22px; height: 22px; border-radius: 999px; border: 1px solid var(--line-soft);
+  color: var(--muted); font-size: 12px;
+}
+.rx-help > summary::-webkit-details-marker { display: none; }
+.rx-help[open] > summary { color: var(--ink); border-color: var(--muted); }
+.rx-help > .rx-sub { margin-top: 6px; max-width: 46ch; }
 .rx-tool { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .rx-tool > .rx-t-name {
   font-size: 13.5px;

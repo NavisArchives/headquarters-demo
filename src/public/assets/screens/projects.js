@@ -117,6 +117,12 @@ function inLink(href, text, navigate, className = 'rx-a') {
   return a;
 }
 
+/** Compact links (Andy, 3 Nov): a word on screen, the full address on hover. */
+function titled(node, ...lines) {
+  node.setAttribute('title', lines.filter(Boolean).join('\n'));
+  return node;
+}
+
 function anyLink(href, text, navigate, className) {
   return isExternal(href) || !navigate
     ? extLink(href, text, className)
@@ -368,11 +374,7 @@ function liveValue(project) {
     value.appendChild(missing('Not deployed — there is no public address yet.'));
     return value;
   }
-  value.appendChild(lineWith(
-    extLink(live.url, live.url),
-    el('span', 'rx-out', 'New tab'),
-  ));
-  if (live.label) value.appendChild(el('p', 'rx-sub', live.label));
+  value.appendChild(lineWith(titled(extLink(live.url, 'Live ↗'), live.url, live.label)));
   return value;
 }
 
@@ -385,21 +387,22 @@ function adminValue(project, navigate) {
   }
   for (const admin of admins) {
     const pill = extraFor(project, admin.url);
+    // How and Sign in fold behind a small « ? »: there when needed, not on screen.
+    const help = el('details', 'rx-help');
+    help.appendChild(el('summary', null, '?'));
+    for (const [k, v] of [['How: ', admin.how], ['Sign in: ', admin.auth], ['', admin.note]]) {
+      if (!v) continue;
+      const p = el('p', 'rx-sub');
+      if (k) p.appendChild(el('b', null, k));
+      p.appendChild(document.createTextNode(v));
+      help.appendChild(p);
+    }
     value.appendChild(lineWith(
-      anyLink(admin.url, admin.label ? `${admin.label} — ${admin.url}` : admin.url, navigate),
-      isExternal(admin.url) ? el('span', 'rx-out', 'New tab') : null,
+      titled(anyLink(admin.url, `${admin.label || 'Admin'}${isExternal(admin.url) ? ' ↗' : ''}`, navigate), admin.url),
       admin.local_only ? el('span', 'rx-out', 'Local only') : null,
       pill ? tag(tagFor(pill)) : null,
+      help.children.length > 1 ? help : null,
     ));
-    const how = el('p', 'rx-sub');
-    how.appendChild(el('b', null, 'How: '));
-    how.appendChild(document.createTextNode(admin.how));
-    value.appendChild(how);
-    const auth = el('p', 'rx-sub');
-    auth.appendChild(el('b', null, 'Sign in: '));
-    auth.appendChild(document.createTextNode(admin.auth));
-    value.appendChild(auth);
-    if (admin.note) value.appendChild(el('p', 'rx-sub', admin.note));
     // The one thing worth having at the moment the door is shut.
     if (admin.restart && pill && (pill.kind === 'down' || pill.kind === 'unknown')) {
       const back = el('p', 'rx-sub');
@@ -423,13 +426,14 @@ function localValue(project, live = null) {
   const dot = el('i', `dot ${HINT_DOT[hint.state] ?? 'd-idle'}`);
   dot.title = hint.title;
   dot.setAttribute('aria-label', hint.title);
-  value.appendChild(lineWith(localLink(project, local.url, local.url), dot));
+  const localA = localLink(project, local.url, 'Local');
+  titled(localA, local.url, localA.title);
+  value.appendChild(lineWith(localA, dot));
   // On the phone, over the same Wi-Fi: the Mac's own address for this port.
   const phone = lanUrl(project, local.url, live);
   if (phone) {
     const row = el('div', 'rx-lab');
-    row.appendChild(el('span', 'rx-k', 'Phone · Wi-Fi'));
-    row.appendChild(extLink(phone, phone));
+    row.appendChild(titled(extLink(phone, 'Phone ↗'), phone, 'Same Wi-Fi'));
     value.appendChild(row);
   }
   // The lab versions live on the same server, one path each.
@@ -438,8 +442,8 @@ function localValue(project, live = null) {
     const list = el('div', 'rx-labs');
     for (const lab of labs) {
       const row = el('div', 'rx-lab');
-      row.appendChild(el('span', 'rx-k', `Lab · ${lab.label}`));
-      row.appendChild(localLink(project, lab.url, lab.url));
+      const labA = localLink(project, lab.url, `Lab ${lab.label}`);
+      row.appendChild(titled(labA, lab.url, labA.title));
       const labPhone = lanUrl(project, lab.url, live);
       if (labPhone) {
         const p = extLink(labPhone, 'phone', 'rx-a rx-phone');
@@ -467,19 +471,15 @@ function toolsValue(project, navigate) {
   }
   const list = el('div', 'rx-tools');
   for (const tool of tools) {
-    const item = el('div', 'rx-tool');
-    const name = el('div', 'rx-t-name');
-    name.appendChild(document.createTextNode(tool.name));
-    name.appendChild(el('span', null, ` — ${tool.purpose}`));
-    item.appendChild(name);
+    // One chip per tool: its name, its purpose and address on hover.
     if (tool.url) {
-      item.appendChild(lineWith(
-        anyLink(tool.url, tool.url, navigate),
-        isExternal(tool.url) ? el('span', 'rx-out', 'New tab') : null,
-      ));
+      list.appendChild(titled(anyLink(tool.url, `${tool.name}${isExternal(tool.url) ? ' ↗' : ''}`, navigate, 'rx-a rx-tchip'), tool.purpose, tool.url));
+    } else {
+      const item = el('div', 'rx-tool');
+      item.appendChild(titled(el('span', 'rx-t-name', tool.name), tool.purpose));
+      if (tool.command) item.appendChild(commandChip(tool.command));
+      list.appendChild(item);
     }
-    if (tool.command) item.appendChild(commandChip(tool.command));
-    list.appendChild(item);
   }
   value.appendChild(list);
   return value;
@@ -707,6 +707,13 @@ function fieldBlock(labelText, node) {
 
 /** The project's invoices, or null. Finance is a separate screen's data: if
  *  it cannot be read, the project page still renders everything else. */
+/** The onboardings worth a card: a link was sent, or he answered or approved
+ *  something. A deal row with none of that (Louis, 3 Nov) is not an onboarding. */
+export function realOnboardings(rows = []) {
+  return rows.filter((o) => o.live_token || Number(o.onboarding_answers) > 0
+    || Number(o.onboarding_approved) > 0 || o.onboarding_updated_at);
+}
+
 async function financeFor(slug) {
   try {
     return await apiFetch(`/api/finance/projects/${encodeURIComponent(slug)}`);
@@ -750,15 +757,15 @@ export async function renderProjectDetail(ctx, slug) {
   if (kind) head.appendChild(el('p', 'rx-kind', kind));
   page.appendChild(head);
 
-  // The answer to "where can I reach it" comes before anything else.
-  const reach = reachBlock(project, navigate, store.merged);
-  page.appendChild(reach);
-
-  // Then the money, for a project that has any. A project with no invoices
-  // gets no block at all rather than an empty one — most of them never will.
+  // The money first, right under the title (Andy, 3 Nov), for a project that
+  // has any: a project with no invoices gets no block rather than an empty one.
   const finance = await financeFor(slug);
   const money = finance && moneyBlock(finance, navigate);
   if (money) page.appendChild(money);
+
+  // Then where to reach it: one compact line per destination.
+  const reach = reachBlock(project, navigate, store.merged);
+  page.appendChild(reach);
 
   // What this client is charged for here — one-off, monthly, per day — and the
   // charges that have accrued since the last invoice.
@@ -766,7 +773,8 @@ export async function renderProjectDetail(ctx, slug) {
   page.appendChild(await orderCard(slug, { navigate, clients }));
 
   // The client's onboarding: his questionnaire or approvals, sent with his link (0021).
-  const { prospects: onboardings = [] } = await apiFetch(`/api/prospects?slug=${encodeURIComponent(slug)}`).catch(() => ({}));
+  const { prospects: rows = [] } = await apiFetch(`/api/prospects?slug=${encodeURIComponent(slug)}`).catch(() => ({}));
+  const onboardings = realOnboardings(rows);
   if (onboardings.length) {
     const card = el('section', 'card rx-onboarding');
     card.appendChild(el('p', 'eyebrow', 'Onboarding'));
