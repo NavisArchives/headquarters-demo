@@ -5,6 +5,8 @@
 // euros, and `centsFromEuros`/`eurosFromCents` are the only place the two
 // meet. test/finance-lib.test.js runs the whole file under plain Node.
 
+import { dayOf } from './dates.js';
+
 /** A validation failure the screen can put next to the field that caused it,
  *  the same shape the API's 400 has (`message` + `field`). */
 export class FieldError extends Error {
@@ -200,7 +202,7 @@ export function joinLine(title, detail) {
  *
  * `today` is injectable so the day count is deterministic under test.
  */
-export function statusLabel(invoice = {}, today = new Date().toISOString().slice(0, 10)) {
+export function statusLabel(invoice = {}, today = dayOf()) {
   const status = invoice.computed_status ?? (invoice.number ? 'issued' : 'draft');
   if (invoice.status === 'void' || status === 'void') return { label: 'Void', cls: 't-none' };
   if (status === 'draft' || !invoice.number) return { label: 'Draft', cls: 't-idle' };

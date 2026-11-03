@@ -3,6 +3,8 @@
  * out of a reply starts there and stays there until the owner accepts it.
  * Accepting is `proposed -> pending` and nothing else (see updateMission).
  */
+
+import { dayOf, addDays as addCalendarDays } from '../public/assets/dates.js';
 export const MISSION_STATUSES = Object.freeze(['proposed', 'pending', 'in_progress', 'blocked', 'done']);
 
 /** The one status a proposal may be moved to. Accepting is a deliberate act. */
@@ -25,6 +27,20 @@ export class ValidationError extends Error {
  *  and mixing the two makes ordering silently wrong. */
 export function nowIso() {
   return new Date().toISOString();
+}
+
+/** Andy's own zone (wrangler var HQ_TIME_ZONE, e.g. America/Lima). « Today »
+ *  for due dates, follow-ups and invoice dates is his calendar day, not UTC's:
+ *  in Lima, UTC's day turns at 19:00. Set once per request by the Worker. */
+let hqTimeZone = 'Europe/Brussels';
+export function setHqTimeZone(zone) {
+  if (!zone) return;
+  try { new Intl.DateTimeFormat('en', { timeZone: zone }); hqTimeZone = zone; } catch { /* unknown zone: keep the last good one */ }
+}
+
+/** Today's calendar day in Andy's zone, `YYYY-MM-DD`. */
+export function hqToday(now = new Date()) {
+  return dayOf(now, hqTimeZone);
 }
 
 function assertId(id) {
@@ -232,7 +248,7 @@ async function todoLead(db, value) {
  * ones ticked off in the last month. `open` leaves the done ones out;
  * `mission_id` keeps one mission's.
  */
-export async function listTodos(db, filter = {}, today = nowIso().slice(0, 10)) {
+export async function listTodos(db, filter = {}, today = hqToday()) {
   const where = [];
   const args = [];
   if (filter.open) {
@@ -660,7 +676,7 @@ async function sendsSinceReply(db, uid, lastReply) {
  *     past is cleared, because it is now Andy's turn, not a chase.
  * Returns true when anything changed.
  */
-export async function recordMailTimes(db, uid, { sentAt = null, repliedAt = null } = {}, today = nowIso().slice(0, 10)) {
+export async function recordMailTimes(db, uid, { sentAt = null, repliedAt = null } = {}, today = hqToday()) {
   const row = await db.prepare(
     'SELECT last_sent_at, last_reply_at, follow_up FROM lead_state WHERE uid = ?',
   ).bind(uid).first();
@@ -677,9 +693,7 @@ export async function recordMailTimes(db, uid, { sentAt = null, repliedAt = null
     if (days === undefined) {
       followUp = null; // the third email ended the sequence
     } else {
-      const d = new Date(lastSent);
-      d.setUTCDate(d.getUTCDate() + days);
-      followUp = d.toISOString().slice(0, 10);
+      followUp = addCalendarDays(dayOf(lastSent, hqTimeZone), days);
     }
   }
   if (lastReply !== (row.last_reply_at ?? null) && !theirTurn && followUp && followUp <= today) followUp = null;
@@ -1031,7 +1045,7 @@ function requireDate(value, field) {
 /** One source of "today", matching nowIso()'s clock so financeOverview and
  *  issueInvoice never disagree about what day it is. */
 function todayDate() {
-  return nowIso().slice(0, 10);
+  return hqToday();
 }
 
 function addDays(dateStr, days) {
@@ -2276,7 +2290,7 @@ export async function saveProjectMeta(db, slug, input) {
     RETURNING *`).bind(slug, input.notes, input.pinned ? 1 : 0, nowIso()).first();
 }
 export async function getOverview(db) {
-  const today = nowIso().slice(0, 10);
+  const today = hqToday();
   const [summary, due, dueCount, events] = await Promise.all([
     db.prepare(`SELECT COUNT(*) AS total, SUM(CASE WHEN s.stage = 'won' THEN 1 ELSE 0 END) AS won,
       SUM(CASE WHEN s.stage IN ('replied', 'talks') THEN 1 ELSE 0 END) AS conversations

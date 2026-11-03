@@ -18,7 +18,7 @@
  * into invoice lines, and stamps the invoice on them. That stamp is what stops
  * a month or a day being billed a second time.
  */
-import { ValidationError, nowIso, createInvoice, setInvoiceLines } from './db.js';
+import { ValidationError, nowIso, hqToday, createInvoice, setInvoiceLines } from './db.js';
 
 const KINDS = ['once', 'monthly', 'daily', 'hourly'];
 // The kinds whose charges are logged by hand, as the work happens.
@@ -119,7 +119,7 @@ async function entriesOf(db, id) {
 
 /** Every month that has begun and has no entry yet gets one, at the line's
  *  rate as it stands today. Returns how many were written. */
-export async function accrueMonths(db, id, today = nowIso().slice(0, 10)) {
+export async function accrueMonths(db, id, today = hqToday()) {
   const order = await db.prepare(`SELECT ${ORDER_COLUMNS} FROM orders WHERE id = ?`).bind(id).first();
   if (!order) return 0;
   const lines = (await linesOf(db, id)).filter((l) => l.kind === 'monthly');
@@ -324,7 +324,7 @@ export async function logOrderWork(db, id, input = {}) {
     throw new ValidationError('work is logged against a daily or an hourly line', 'line_id');
   }
 
-  const happenedOn = input.happened_on ? assertDate(input.happened_on, 'happened_on') : nowIso().slice(0, 10);
+  const happenedOn = input.happened_on ? assertDate(input.happened_on, 'happened_on') : hqToday();
   const quantity = assertQuantity(input.quantity ?? 1, 'quantity');
   const at = nowIso();
   return db.prepare(

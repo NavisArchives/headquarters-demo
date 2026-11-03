@@ -24,6 +24,7 @@ import { handlePixel } from './px.js';
 import { handleBrevoHook } from './brevo-hook.js';
 import { handleCalendarFeed } from './calendar.js';
 import { handleLive, handleLiveHost } from './live.js';
+import { setHqTimeZone } from './db.js';
 
 const keyCache = createKeyCache();
 
@@ -52,6 +53,7 @@ function text(body, status) {
 
 export default {
   async fetch(request, env, ctx) {
+    setHqTimeZone(env.HQ_TIME_ZONE);
     const url = new URL(request.url);
 
     // onboarding.example.com serves a Realis client's page and nothing

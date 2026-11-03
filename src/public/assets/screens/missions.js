@@ -14,6 +14,7 @@
 // words attached.
 
 import { el, fillViewport } from '../dom.js';
+import { parseDay } from '../dates.js';
 import { missionToProject } from './orders.js';
 import { openMyInfo } from './myinfo.js';
 import { apiFetch, ApiError } from '../api.js';
@@ -86,7 +87,7 @@ function errorMessage(error) {
 const DAY = { day: 'numeric', month: 'long' };
 function prettyDate(value) {
   if (!value) return '';
-  const date = new Date(value);
+  const date = parseDay(value);
   if (Number.isNaN(date.getTime())) return String(value).slice(0, 10);
   return new Intl.DateTimeFormat('en-GB', DAY).format(date);
 }

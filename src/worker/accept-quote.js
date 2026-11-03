@@ -63,7 +63,7 @@ function followUps(name, invoice, today) {
  *
  * @param input  { slug, name, parent } chosen on the sheet; each has a default
  */
-export async function planAcceptQuote(database, invoiceId, registry, input = {}, today = db.nowIso().slice(0, 10)) {
+export async function planAcceptQuote(database, invoiceId, registry, input = {}, today = db.hqToday()) {
   const invoice = await db.getInvoice(database, invoiceId);
   if (!invoice) return null;
   if (invoice.kind !== 'prepayment') throw new db.ValidationError('Accept quote works from a prepayment invoice (deposit + balance)', 'kind');

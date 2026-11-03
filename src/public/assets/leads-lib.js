@@ -7,6 +7,8 @@
 // Node with no DOM. screens/leads.js and screens/leads-popup.js hold the
 // rendering and the fetching; this file holds the thinking.
 
+import { addDays, dayOf, daysBetween, isBareDay, parseDay } from './dates.js';
+
 /* ---------------------------------------------------------------- *
  * The stage vocabulary, verbatim from the old app's STATUSES.
  * `won` is labelled "Accepted", as it was there and in db.js.
@@ -43,9 +45,7 @@ export const NEXT_TOUCH_DAYS = 4;
 /** `YYYY-MM-DD`, n days from the given day. Dates are handled as plain days
  *  everywhere in the leads screen, never as instants. */
 export function dayPlus(days, from = new Date()) {
-  const date = new Date(from);
-  date.setDate(date.getDate() + days);
-  return date.toISOString().slice(0, 10);
+  return addDays(dayOf(from), days);
 }
 
 /** The dropdown dimensions of the toolbar, broad to narrow. Country came in
@@ -101,12 +101,14 @@ function millis(now) {
   return now instanceof Date ? now.getTime() : now;
 }
 
-/** A bare `YYYY-MM-DD` is read at 09:00 local, as the old app did, so a
- *  follow-up dated today never reads as "yesterday" in a western timezone. */
+/** A bare `YYYY-MM-DD` counts in calendar days against today's local date,
+ *  so a follow-up dated today reads « today » at any hour, in any zone. A full
+ *  timestamp counts whole days elapsed since that instant. */
 export function daysSince(iso, now = Date.now()) {
   if (!iso) return null;
   const text = String(iso);
-  const then = new Date(text.length === 10 ? `${text}T09:00:00` : text).getTime();
+  if (isBareDay(text)) return daysBetween(text, dayOf(millis(now)));
+  const then = new Date(text).getTime();
   if (Number.isNaN(then)) return null;
   return Math.floor((millis(now) - then) / 864e5);
 }
@@ -124,7 +126,7 @@ export function relTime(iso, now = Date.now()) {
 export function formatDay(iso) {
   if (!iso) return '';
   const text = String(iso);
-  const date = new Date(text.length === 10 ? `${text}T09:00:00` : text);
+  const date = parseDay(text);
   if (Number.isNaN(date.getTime())) return text;
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
