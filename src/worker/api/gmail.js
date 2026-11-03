@@ -295,7 +295,9 @@ export async function handleGmail(request, env, url, { fetchImpl = fetch, timeou
     return json({ error: 'not found' }, 404);
   }
 
-  const base = bridgeBase(env);
+  // The demo shares .dev.vars with the local HQ, so it would reach the real
+  // mailbox: fictional data only, and no 15 s wait on a bridge that is down.
+  const base = env?.DEMO === 'on' ? null : bridgeBase(env);
   if (!base) return needsTheMac();
 
   try {

@@ -118,6 +118,20 @@ describe('without a bridge (the deployed Worker)', () => {
     expect(res.status).toBe(503);
     expect(fetchImpl.calls).toHaveLength(0);
   });
+
+  it('never reaches the real mailbox from the demo, even with a bridge configured', async () => {
+    for (const route of ROUTES) {
+      const fetchImpl = fakeFetch();
+      // eslint-disable-next-line no-await-in-loop -- one route at a time, each with its own recorder
+      const res = await call(METHOD_FOR[route], `/api/gmail/${route}`, {
+        env: { DB: fakeDb(), DEMO: 'on', GMAIL_BRIDGE: BRIDGE },
+        body: METHOD_FOR[route] === 'POST' ? {} : undefined,
+        fetchImpl,
+      });
+      expect(res.status).toBe(503);
+      expect(fetchImpl.calls).toHaveLength(0);
+    }
+  });
 });
 
 describe('proxying to the bridge', () => {
