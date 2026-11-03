@@ -129,6 +129,43 @@ function anyLink(href, text, navigate, className) {
     : inLink(href, text, navigate, className);
 }
 
+/** What is there when needed, not on screen: a small « ? » that opens a panel. */
+function fold(...nodes) {
+  const kept = nodes.flat().filter(Boolean);
+  if (!kept.length) return null;
+  const help = el('details', 'rx-help');
+  help.appendChild(el('summary', null, '?'));
+  const box = el('div', 'rx-helpbox');
+  box.append(...kept);
+  help.appendChild(box);
+  return help;
+}
+
+const sub = (label, text) => {
+  if (!text) return null;
+  const p = el('p', 'rx-sub');
+  if (label) p.appendChild(el('b', null, label));
+  p.appendChild(document.createTextNode(text));
+  return p;
+};
+
+/** A tool that is a command: its name on screen, one click copies the command. */
+function copyChip(name, command, purpose) {
+  const chip = el('button', 'rx-a rx-tchip', `${name} ⧉`);
+  chip.type = 'button';
+  titled(chip, purpose, command);
+  chip.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(command);
+      toast('Command copied');
+    } catch {
+      toast(command);
+    }
+  });
+  return chip;
+}
+
 /** A button that copies a command. The command is visible either way. */
 function commandChip(command) {
   const chip = el('button', 'rx-chip');
@@ -358,8 +395,6 @@ function reachRow(label, value) {
   return row;
 }
 
-const missing = (text) => el('p', 'rx-none', text);
-
 function lineWith(node, ...extras) {
   const line = el('div', 'rx-line');
   line.appendChild(node);
@@ -370,10 +405,7 @@ function lineWith(node, ...extras) {
 function liveValue(project) {
   const live = project.links?.live;
   const value = el('div', 'rx-v');
-  if (!live?.url) {
-    value.appendChild(missing('Not deployed — there is no public address yet.'));
-    return value;
-  }
+  if (!live?.url) return value;
   value.appendChild(lineWith(titled(extLink(live.url, 'Live ↗'), live.url, live.label)));
   return value;
 }
@@ -381,38 +413,20 @@ function liveValue(project) {
 function adminValue(project, navigate) {
   const admins = adminEntries(project);
   const value = el('div', 'rx-v');
-  if (!admins.length) {
-    value.appendChild(missing('No admin — this project has nothing to sign in to.'));
-    return value;
-  }
   for (const admin of admins) {
     const pill = extraFor(project, admin.url);
-    // How and Sign in fold behind a small « ? »: there when needed, not on screen.
-    const help = el('details', 'rx-help');
-    help.appendChild(el('summary', null, '?'));
-    const box = el('div', 'rx-helpbox');
-    for (const [k, v] of [['How: ', admin.how], ['Sign in: ', admin.auth], ['', admin.note]]) {
-      if (!v) continue;
-      const p = el('p', 'rx-sub');
-      if (k) p.appendChild(el('b', null, k));
-      p.appendChild(document.createTextNode(v));
-      box.appendChild(p);
-    }
-    if (box.children.length) help.appendChild(box);
+    // The one thing worth having at the moment the door is shut.
+    const down = admin.restart && pill && (pill.kind === 'down' || pill.kind === 'unknown');
     value.appendChild(lineWith(
       titled(anyLink(admin.url, `${admin.label || 'Admin'}${isExternal(admin.url) ? ' ↗' : ''}`, navigate), admin.url),
       admin.local_only ? el('span', 'rx-out', 'Local only') : null,
       pill ? tag(tagFor(pill)) : null,
-      help.children.length > 1 ? help : null,
+      fold(
+        sub('How: ', admin.how), sub('Sign in: ', admin.auth), sub('', admin.note),
+        down ? sub('Bring it back: ', ' ') : null, down ? commandChip(admin.restart.command) : null,
+        down ? sub('', admin.restart.note) : null,
+      ),
     ));
-    // The one thing worth having at the moment the door is shut.
-    if (admin.restart && pill && (pill.kind === 'down' || pill.kind === 'unknown')) {
-      const back = el('p', 'rx-sub');
-      back.appendChild(el('b', null, 'Bring it back: '));
-      value.appendChild(back);
-      value.appendChild(commandChip(admin.restart.command));
-      if (admin.restart.note) value.appendChild(el('p', 'rx-sub', admin.restart.note));
-    }
   }
   return value;
 }
@@ -420,17 +434,20 @@ function adminValue(project, navigate) {
 function localValue(project, live = null) {
   const local = project.links?.local;
   const value = el('div', 'rx-v');
-  if (!local?.url) {
-    value.appendChild(missing('No local server — nothing to run on this Mac.'));
-    return value;
-  }
+  if (!local?.url) return value;
   const hint = localHint(project, live);
   const dot = el('i', `dot ${HINT_DOT[hint.state] ?? 'd-idle'}`);
   dot.title = hint.title;
   dot.setAttribute('aria-label', hint.title);
   const localA = localLink(project, local.url, 'Local');
   titled(localA, local.url, localA.title);
-  value.appendChild(lineWith(localA, dot));
+  // The command stays where HQ cannot start it itself: no service for this
+  // port, or no Mac to ask. It folds behind « ? » with the note.
+  const command = localCommand(project);
+  value.appendChild(lineWith(localA, dot, fold(
+    command && (hint.state === 'none' || hint.state === 'unknown') ? commandChip(command) : null,
+    sub('', local.note),
+  )));
   // On the phone, over the same Wi-Fi: the Mac's own address for this port.
   const phone = lanUrl(project, local.url, live);
   if (phone) {
@@ -456,46 +473,32 @@ function localValue(project, live = null) {
     }
     value.appendChild(list);
   }
-  // The command stays where HQ cannot start it itself: no service for this
-  // port, or no Mac to ask.
-  const command = localCommand(project);
-  if (command && (hint.state === 'none' || hint.state === 'unknown')) value.appendChild(commandChip(command));
-  if (local.note) value.appendChild(el('p', 'rx-sub', local.note));
   return value;
 }
 
 function toolsValue(project, navigate) {
   const tools = project.links?.tools ?? [];
   const value = el('div', 'rx-v');
-  if (!tools.length) {
-    value.appendChild(missing('No separate tools — everything is in the commands above.'));
-    return value;
-  }
+  if (!tools.length) return value;
   const list = el('div', 'rx-tools');
   for (const tool of tools) {
     // One chip per tool: its name, its purpose and address on hover.
     if (tool.url) {
       list.appendChild(titled(anyLink(tool.url, `${tool.name}${isExternal(tool.url) ? ' ↗' : ''}`, navigate, 'rx-a rx-tchip'), tool.purpose, tool.url));
+    } else if (tool.command) {
+      list.appendChild(copyChip(tool.name, tool.command, tool.purpose));
     } else {
-      const item = el('div', 'rx-tool');
-      item.appendChild(titled(el('span', 'rx-t-name', tool.name), tool.purpose));
-      if (tool.command) item.appendChild(commandChip(tool.command));
-      list.appendChild(item);
+      list.appendChild(titled(el('span', 'rx-tchip', tool.name), tool.purpose));
     }
   }
   value.appendChild(list);
   return value;
 }
 
-/**
- * The block the project page opens with. Four rows, always in this order,
- * always all four — a project with no admin says so in words.
- */
+/** The row the project page opens with: where to reach this project. */
 export function reachBlock(project, navigate, projects = []) {
-  const card = el('section', 'card');
-  card.appendChild(el('p', 'eyebrow', 'Where to reach it'));
-
   if (project.stage === 'not_started') {
+    const card = el('section', 'card');
     const block = el('div', 'rx-notstarted');
     block.appendChild(el('h4', null, 'Not started'));
     block.appendChild(el('p', null, project.note || 'Nothing exists for this project yet.'));
@@ -512,20 +515,19 @@ export function reachBlock(project, navigate, projects = []) {
     return card;
   }
 
-  const reach = el('div', 'rx-reach rx-strip');
-  reach.appendChild(reachRow('Live', liveValue(project)));
-  reach.appendChild(reachRow('Admin', adminValue(project, navigate)));
+  // One compact row under the title (Andy, 3 Nov: « too much happening »): only
+  // the destinations this project has, each one word.
+  const bar = el('section', 'rx-bar');
   const local = localValue(project);
-  reach.appendChild(reachRow('Local', local));
-  card.appendChild(reach);
-  const tools = el('div', 'rx-reach rx-toolsrow');
-  tools.appendChild(reachRow('Tools', toolsValue(project, navigate)));
-  card.appendChild(tools);
+  for (const part of [liveValue(project), adminValue(project, navigate), local, toolsValue(project, navigate)]) {
+    if (part.children.length) bar.appendChild(part);
+  }
+  if (!bar.children.length) bar.appendChild(el('span', 'rx-none', 'Nothing to open yet'));
   // The Mac's reading of the services arrives after the page, and a start
-  // or a stop below changes it, so the card hands back the one way to
-  // repaint this row without rebuilding the page.
-  card.refreshLocal = (fresh, live = null) => local.replaceChildren(...[...localValue(fresh, live).children]);
-  return card;
+  // or a stop below changes it, so the row hands back the one way to
+  // repaint Local without rebuilding the page.
+  bar.refreshLocal = (fresh, live = null) => local.replaceChildren(...[...localValue(fresh, live).children]);
+  return bar;
 }
 
 /* ------------------------------------------------------ local services --- */
@@ -759,20 +761,23 @@ export async function renderProjectDetail(ctx, slug) {
   if (kind) head.appendChild(el('p', 'rx-kind', kind));
   page.appendChild(head);
 
-  // The money first, right under the title (Andy, 3 Nov), for a project that
-  // has any: a project with no invoices gets no block rather than an empty one.
+  // Where to reach it: one compact row right under the title.
+  const reach = reachBlock(project, navigate, store.merged);
+  page.appendChild(reach);
+
+  // Then the money (Andy, 3 Nov), for a project that has any: a project with
+  // no invoices gets no block rather than an empty one.
   const finance = await financeFor(slug);
   const money = finance && moneyBlock(finance, navigate);
   if (money) page.appendChild(money);
 
-  // Then where to reach it: one compact line per destination.
-  const reach = reachBlock(project, navigate, store.merged);
-  page.appendChild(reach);
-
   // What this client is charged for here — one-off, monthly, per day — and the
   // charges that have accrued since the last invoice.
   const clients = await apiFetch('/api/finance/clients').then((b) => b?.clients ?? []).catch(() => []);
-  page.appendChild(await orderCard(slug, { navigate, clients }));
+  // No order yet: one small button in the Money card, not a card of its own.
+  const orderPart = await orderCard(slug, { navigate, clients, compactEmpty: true });
+  if (money && orderPart.classList?.contains('ord-start')) money.appendChild(orderPart);
+  else page.appendChild(orderPart);
 
   // The client's onboarding: his questionnaire or approvals, sent with his link (0021).
   const { prospects: rows = [] } = await apiFetch(`/api/prospects?slug=${encodeURIComponent(slug)}`).catch(() => ({}));
@@ -833,7 +838,10 @@ export async function renderProjectDetail(ctx, slug) {
     line.appendChild(extLink(entry.url, entry.label ? `${entry.label} — ${entry.url}` : entry.url));
     statusCard.appendChild(line);
   }
-  left.appendChild(statusCard);
+  // Status and Your notes share a row, at one height (Andy's rule).
+  const pair = el('div', 'grid g-2 rx-pair');
+  pair.appendChild(statusCard);
+  page.appendChild(pair);
 
   if (project.local) {
     const { services, bridge } = await loadServices();
@@ -861,7 +869,7 @@ export async function renderProjectDetail(ctx, slug) {
     await send(`/api/projects/${slug}/meta`, 'PUT', { notes: notes.control.value, pinned: meta.pinned });
     toast('Notes saved');
   }, 'btn primary small'));
-  right.append(notesCard);
+  pair.appendChild(notesCard);
 
   const missionCard = el('section', 'card');
   const eyebrow = el('p', 'eyebrow');
@@ -903,6 +911,8 @@ export async function renderProjectDetail(ctx, slug) {
     right.appendChild(repoCard);
   }
 
+  // No services on this Mac: Missions takes the left column, so it is never empty.
+  if (!left.children.length) left.appendChild(missionCard);
   grid.appendChild(right);
   page.appendChild(grid);
 

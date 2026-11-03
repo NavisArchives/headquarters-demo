@@ -143,7 +143,7 @@ export function packageSummary(pack) {
  * when there is no order yet. Re-renders itself in place after every change,
  * so the figures on screen are always the ones in the database.
  */
-export async function orderCard(slug, { navigate, clients = [], orderId = null, onChange } = {}) {
+export async function orderCard(slug, { navigate, clients = [], orderId = null, onChange, compactEmpty = false } = {}) {
   ensureOrderStyles();
   const card = el('section', 'card ord-card');
 
@@ -167,17 +167,25 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
 
   function paint(order) {
     card.replaceChildren();
-    const eyebrow = el('p', 'eyebrow');
-    eyebrow.append(document.createTextNode('Order'));
-    card.append(eyebrow);
+    // The project page: no order is one small button, no card (the page places it).
+    const small = compactEmpty && !order;
+    card.className = small ? 'ord-start' : 'card ord-card';
+    if (order) card.closest?.('.money-card')?.after(card);
+    if (!small) {
+      const eyebrow = el('p', 'eyebrow');
+      eyebrow.append(document.createTextNode('Order'));
+      card.append(eyebrow);
+    }
 
     if (!order) {
-      card.append(emptyState(
-        'No order yet',
-        'An order says what this client is charged for on this project: a one-off build, a monthly fee, a day rate — or all three.',
-      ));
+      if (!small) {
+        card.append(emptyState(
+          'No order yet',
+          'An order says what this client is charged for on this project: a one-off build, a monthly fee, a day rate — or all three.',
+        ));
+      }
       if (clients.length) {
-        const add = el('button', 'btn primary small', 'Start an order');
+        const add = el('button', small ? 'btn small' : 'btn primary small', 'Start an order');
         add.type = 'button';
         add.addEventListener('click', () => ask('Start an order', [
           { name: 'client_id', label: 'Client', type: 'select', options: clients.map((c) => [String(c.id), c.name]) },
