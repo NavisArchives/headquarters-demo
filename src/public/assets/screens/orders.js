@@ -7,6 +7,7 @@
 // shift). The card never invents money — every figure comes from the order's
 // own entries.
 import { el, emptyState } from '../dom.js';
+import { dayOf } from '../dates.js';
 import { apiFetch } from '../api.js';
 import { toast, openModal } from '../leads-ui.js';
 import { money, shortMoney, centsFromEuros } from '../finance-lib.js';
@@ -181,7 +182,7 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
         add.addEventListener('click', () => ask('Start an order', [
           { name: 'client_id', label: 'Client', type: 'select', options: clients.map((c) => [String(c.id), c.name]) },
           { name: 'title', label: 'What is it for', placeholder: 'Website and care' },
-          { name: 'started_on', label: 'Starts on', type: 'date', value: new Date().toISOString().slice(0, 10) },
+          { name: 'started_on', label: 'Starts on', type: 'date', value: dayOf() },
         ], async (values) => {
           await apiFetch('/api/finance/orders', {
             method: 'POST',
@@ -366,7 +367,7 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
       end.type = 'button';
       end.title = 'Stop the monthly charges from the date you give';
       end.addEventListener('click', () => ask('End this order', [
-        { name: 'ended_on', label: 'Last day it runs', type: 'date', value: new Date().toISOString().slice(0, 10) },
+        { name: 'ended_on', label: 'Last day it runs', type: 'date', value: dayOf() },
       ], async (values) => {
         await apiFetch(`/api/finance/orders/${order.id}`, {
           method: 'PATCH',
@@ -406,7 +407,7 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
       log.title = `Log ${unit.many} against the ${unit.one} rate`;
       log.addEventListener('click', () => ask(unit.title, [
         { name: 'line_id', label: 'Rate', type: 'select', options: logged.map((l) => [String(l.id), `${l.description} · ${money(l.unit_cents)}`]) },
-        { name: 'happened_on', label: 'Date', type: 'date', value: new Date().toISOString().slice(0, 10) },
+        { name: 'happened_on', label: 'Date', type: 'date', value: dayOf() },
         { name: 'quantity', label: `How many ${unit.many}`, type: 'number', step: unit.step, value: String(unit.preset) },
         { name: 'description', label: 'Note (optional)', placeholder: '' },
       ], async (values) => {
@@ -517,7 +518,7 @@ export async function leadToProject(lead, { navigate, onChange } = {}) {
       ...clients.filter((c) => c.id !== existing?.id).map((c) => [String(c.id), c.name]),
     ] },
     { name: 'title', label: 'What the project is', value: lead.name || '' },
-    { name: 'started_on', label: 'Starts on', type: 'date', value: new Date().toISOString().slice(0, 10) },
+    { name: 'started_on', label: 'Starts on', type: 'date', value: dayOf() },
   ], async (values) => {
     let clientId = Number(values.client);
     if (values.client === 'new') {
@@ -564,7 +565,7 @@ export async function missionToProject(mission, { navigate, onChange } = {}) {
   ask('Turn this mission into a project', [
     { name: 'client_id', label: 'Client', type: 'select', options: clients.map((c) => [String(c.id), c.name]) },
     { name: 'title', label: 'What the project is', value: mission.title || '' },
-    { name: 'started_on', label: 'Starts on', type: 'date', value: new Date().toISOString().slice(0, 10) },
+    { name: 'started_on', label: 'Starts on', type: 'date', value: dayOf() },
   ], async (values) => {
     const order = await apiFetch('/api/finance/orders', {
       method: 'POST',
@@ -604,7 +605,7 @@ export async function newOrder({ navigate, onChange } = {}) {
     ] },
     { name: 'client_name', label: 'New client\u2019s name (only if new)', placeholder: 'Frost Studio' },
     { name: 'title', label: 'What this order is', placeholder: 'Ice bath treatments' },
-    { name: 'started_on', label: 'Starts on', type: 'date', value: new Date().toISOString().slice(0, 10) },
+    { name: 'started_on', label: 'Starts on', type: 'date', value: dayOf() },
     { name: 'slug', label: 'Project (optional)', type: 'select', options: [
       ['', 'No project'],
       ...projects.map((project) => [project.slug, project.name]),

@@ -10,6 +10,7 @@
 //     alone would tell the owner something failed without saying where.
 
 import { el, hero, emptyState, tag, fillViewport } from '../dom.js';
+import { dayOf } from '../dates.js';
 import { apiFetch } from '../api.js';
 import { ordersSection } from './orders.js';
 import {
@@ -894,7 +895,7 @@ function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
     pay.append(el('p', 'label', 'Record a payment'));
     fields.amount_cents = input('Amount (€)', eurosFromCents(invoice.due_cents), 'number');
     fields.amount_cents.control.step = '0.01';
-    fields.paid_on = input('Date', new Date().toISOString().slice(0, 10), 'date');
+    fields.paid_on = input('Date', dayOf(), 'date');
     fields.label = input('Label (what this payment covers)', '');
     pay.append(fields.amount_cents.wrap, fields.paid_on.wrap, fields.label.wrap);
     pay.append(el('p', 'hint', 'The label is printed as the request line — "Prepayment website (50%) €1,300 + Digital marketing €400" becomes two lines on the invoice.'));
@@ -1051,7 +1052,7 @@ function archivedInvoice(invoice, dialog, reopen) {
     pay.append(el('p', 'label', 'Found the payment?'));
     fields.amount_cents = input('Amount (€)', eurosFromCents(invoice.due_cents), 'number');
     fields.amount_cents.control.step = '0.01';
-    fields.paid_on = input('Date it arrived', new Date().toISOString().slice(0, 10), 'date');
+    fields.paid_on = input('Date it arrived', dayOf(), 'date');
     fields.label = input('Account and reference (e.g. KBC · 9.R.S.L.25)', '');
     pay.append(fields.amount_cents.wrap, fields.paid_on.wrap, fields.label.wrap, action('Record payment', async () => {
       await send(`${base}/invoices/${invoice.id}/payments`, 'POST', {
