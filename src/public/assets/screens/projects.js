@@ -761,26 +761,36 @@ export async function renderProjectDetail(ctx, slug) {
   if (kind) head.appendChild(el('p', 'rx-kind', kind));
   page.appendChild(head);
 
+  // Every read starts now and they run together: from Lima, one after another
+  // would cost a transatlantic round trip each (3 Nov).
+  const financeRead = financeFor(slug);
+  const clientsRead = apiFetch('/api/finance/clients').then((b) => b?.clients ?? []).catch(() => []);
+  const orderRead = clientsRead.then((clients) => orderCard(slug, { navigate, clients, compactEmpty: true }));
+  const prospectsRead = apiFetch(`/api/prospects?slug=${encodeURIComponent(slug)}`).catch(() => ({}));
+  const pageRead = Promise.all([
+    apiFetch(`/api/projects/${slug}/meta`), apiFetch(`/api/missions?slug=${encodeURIComponent(slug)}`),
+  ]);
+  pageRead.catch(() => {});
+
   // Where to reach it: one compact row right under the title.
   const reach = reachBlock(project, navigate, store.merged);
   page.appendChild(reach);
 
   // Then the money (Andy, 3 Nov), for a project that has any: a project with
   // no invoices gets no block rather than an empty one.
-  const finance = await financeFor(slug);
+  const finance = await financeRead;
   const money = finance && moneyBlock(finance, navigate);
   if (money) page.appendChild(money);
 
   // What this client is charged for here — one-off, monthly, per day — and the
   // charges that have accrued since the last invoice.
-  const clients = await apiFetch('/api/finance/clients').then((b) => b?.clients ?? []).catch(() => []);
   // No order yet: one small button in the Money card, not a card of its own.
-  const orderPart = await orderCard(slug, { navigate, clients, compactEmpty: true });
+  const orderPart = await orderRead;
   if (money && orderPart.classList?.contains('ord-start')) money.appendChild(orderPart);
   else page.appendChild(orderPart);
 
   // The client's onboarding: his questionnaire or approvals, sent with his link (0021).
-  const { prospects: rows = [] } = await apiFetch(`/api/prospects?slug=${encodeURIComponent(slug)}`).catch(() => ({}));
+  const { prospects: rows = [] } = await prospectsRead;
   const onboardings = realOnboardings(rows);
   if (onboardings.length) {
     const card = el('section', 'card rx-onboarding');
@@ -812,9 +822,7 @@ export async function renderProjectDetail(ctx, slug) {
     page.appendChild(card);
   }
 
-  const [{ meta }, { missions }] = await Promise.all([
-    apiFetch(`/api/projects/${slug}/meta`), apiFetch(`/api/missions?slug=${encodeURIComponent(slug)}`),
-  ]);
+  const [{ meta }, { missions }] = await pageRead;
 
   const grid = el('div', 'grid g-2 rx-columns');
   const left = el('div', 'grid');
