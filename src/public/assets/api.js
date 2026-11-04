@@ -19,7 +19,9 @@ export class ApiError extends Error {
  * it for the next visit; any write forgets everything, so a screen never shows
  * its own change late. In memory only: gone on reload, nothing stored on disk.
  * Off until app.js turns it on, so a test always talks to its own stub. */
-const CACHEABLE = /^\/api\/(missions|todos|overview|finance\/|prospects|leads|projects|briefing)/;
+// Lists and totals only. A single record that gets edited (an invoice, a project's
+// notes, a questionnaire) is always read fresh: a stale copy could be saved over newer data.
+const CACHEABLE = /^\/api\/(missions|todos|overview|projects|prospects|leads|briefing|finance\/(overview|clients|invoices|expenses|orders|projects\/[^/?]+))(\?|$)/;
 const MAX_AGE_MS = 5 * 60_000;
 let cache = null;
 let generation = 0;

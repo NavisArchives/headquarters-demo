@@ -41,8 +41,13 @@ describe('the read cache', () => {
     expect(await apiFetch('/api/missions')).toEqual({ n: 4 });
   });
 
-  it('never caches what is not on the list', async () => {
-    await apiFetch('/api/status'); answer = 5;
-    expect(await apiFetch('/api/status')).toEqual({ n: 5 });
+  it.each(['/api/status', '/api/finance/invoices/159', '/api/projects/x/meta', '/api/prospects/1/onboarding', '/api/leads/a/compose?lang=FR', '/api/finance/orders/3'])('always reads %s fresh', async (url) => {
+    await apiFetch(url); answer = 5;
+    expect(await apiFetch(url)).toEqual({ n: 5 });
+  });
+
+  it.each(['/api/missions?slug=x', '/api/finance/invoices?status=overdue', '/api/finance/projects/louis', '/api/leads'])('keeps the list %s', async (url) => {
+    await apiFetch(url); answer = 5;
+    expect(await apiFetch(url)).toEqual({ n: 1 });
   });
 });
