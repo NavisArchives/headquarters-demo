@@ -14,7 +14,48 @@ export class ApiError extends Error {
   }
 }
 
+/* A revisit shows at once (Andy in Lima, 3 Nov: every query crosses the Atlantic).
+ * The last answer of a screen's read is returned immediately and refreshed behind
+ * it for the next visit; any write forgets everything, so a screen never shows
+ * its own change late. In memory only: gone on reload, nothing stored on disk.
+ * Off until app.js turns it on, so a test always talks to its own stub. */
+const CACHEABLE = /^\/api\/(missions|todos|overview|finance\/|prospects|leads|projects|briefing)/;
+const MAX_AGE_MS = 5 * 60_000;
+let cache = null;
+let generation = 0;
+const inFlight = new Map();
+
+export function enableApiCache() { cache = new Map(); }
+export function clearApiCache() { generation += 1; cache?.clear(); inFlight.clear(); }
+
+/** One read at a time per address: two cards asking the same thing share it. */
+function readThrough(url, options) {
+  const running = inFlight.get(url);
+  if (running) return running;
+  const started = generation;
+  const read = request(url, options, (raw) => {
+    if (cache && started === generation) cache.set(url, { raw, at: Date.now() });
+  }).finally(() => { if (inFlight.get(url) === read) inFlight.delete(url); });
+  inFlight.set(url, read);
+  return read;
+}
+
 export async function apiFetch(url, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
+  if (cache && method === 'GET' && CACHEABLE.test(url)) {
+    const hit = cache.get(url);
+    if (hit && Date.now() - hit.at < MAX_AGE_MS) {
+      readThrough(url, options).catch(() => {});
+      return JSON.parse(hit.raw);
+    }
+    return readThrough(url, options);
+  }
+  const body = await request(url, options);
+  if (method !== 'GET') clearApiCache();
+  return body;
+}
+
+async function request(url, options, onRaw) {
   let response;
   try {
     response = await fetch(url, {
@@ -43,5 +84,6 @@ export async function apiFetch(url, options = {}) {
     throw new ApiError(message, { status: response.status, field: body?.field ?? null });
   }
 
+  if (raw && body !== null) onRaw?.(raw);
   return body;
 }

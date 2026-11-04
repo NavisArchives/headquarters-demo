@@ -3,7 +3,7 @@
 
 import { merge, macOnline } from './lib.js';
 import { el, clear, emptyState } from './dom.js';
-import { apiFetch } from './api.js';
+import { apiFetch, enableApiCache } from './api.js';
 import { closeAllModals } from './leads-ui.js';
 import { setIdentity, identity } from './identity.js';
 import { renderHQ } from './screens/hq.js';
@@ -390,6 +390,7 @@ async function renderRoute() {
 }
 
 (async function boot() {
+  enableApiCache();
   await loadShellData();
   await renderRoute();
 })();
