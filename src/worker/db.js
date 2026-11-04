@@ -457,6 +457,15 @@ const LEAD_JOIN_SELECT = [
 
 const LEAD_JOIN_FROM = 'FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid';
 
+/** The list carries only the payload keys the screen reads (normalizeLead): the
+ *  import's copies of the columns (name, email, website…) made up half of it.
+ *  One lead (getLead) still gets the whole payload; search still reads all of it. */
+const LEAD_LIST_PAYLOAD = `CASE WHEN json_valid(l.payload) THEN json_object(${
+  ['scoreLabel', 'pitch', 'evidence', 'evidenceUrl', 'research', 'openingLine', 'contactAlt']
+    .map((k) => `'${k}', l.payload->>'$.${k}'`).join(', ')
+}, 'extra', json(COALESCE(l.payload->'$.extra', '{}'))) ELSE l.payload END AS payload`;
+const LEAD_LIST_SELECT = LEAD_JOIN_SELECT.replace(/\bl\.payload\b/, LEAD_LIST_PAYLOAD);
+
 /** Belt-and-braces JS-side coalesce, in case a caller (or a test double) hands
  *  back a raw, un-joined row. The SQL above already guarantees this shape. */
 function normalizeLeadRow(row) {
@@ -594,7 +603,7 @@ export async function listLeads(db, filter = {}) {
     orderBy = LEAD_SORTS[filter.sort];
   }
 
-  const sql = `SELECT ${LEAD_JOIN_SELECT} ${LEAD_JOIN_FROM}`
+  const sql = `SELECT ${LEAD_LIST_SELECT} ${LEAD_JOIN_FROM}`
     + (where.length ? ` WHERE ${where.join(' AND ')}` : '')
     + ` ORDER BY ${orderBy}`;
 
