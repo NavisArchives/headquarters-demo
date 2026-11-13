@@ -2,7 +2,7 @@
 // their order, and the three marks mapped onto the lead's own state.
 import { describe, it, expect } from 'vitest';
 import {
-  codeOf, codedLeads, marksOf, togglePatch, cullView, cullCounts, offerOf, applyHow, travelMessage, seenOf, sendBadge,
+  codeOf, codedLeads, tierOf, marksOf, togglePatch, cullView, cullCounts, offerOf, applyHow, travelMessage, seenOf, sendBadge,
   listingOf, conditionsOf, FIELDS, fieldOf, fieldCounts,
 } from '../src/public/assets/leads-cull-lib.js';
 
@@ -185,5 +185,25 @@ describe('field of work (Andy via NIRMATA, 30 Oct)', () => {
     expect(cullView(leads, { market: 'all', mark: 'all', field: 'architects' }).map((l) => l.extra.code)).toEqual(['B1', 'B3', 'F1']);
     expect(cullCounts(leads, 'B', 'architects')).toMatchObject({ total: 2, noted: 1 });
     expect(cullView(leads, { market: 'P', mark: 'all', field: 'architects' })).toHaveLength(1);
+  });
+});
+
+describe('web wave (13 Nov): tier first, and a field of its own', () => {
+  const ww = (code, tier, category = 'Driving schools') => ({ ...lead(code, 'new', false, { tier }), dataset: 'web-wave-r4-fr-be', category });
+
+  it('puts T1 before T2 before T3, then the code; rows with no tier come last', () => {
+    const rows = [ww('B1', 'T3'), ww('B2', 'T1'), lead('B3'), ww('F1', 'T2'), ww('B4', 'T1')];
+    expect(codedLeads(rows).map((l) => l.extra.code)).toEqual(['B2', 'B4', 'F1', 'B1', 'B3']);
+    expect(tierOf({ scoreLabel: 'T2' })).toBe(2);
+    expect(tierOf({ scoreLabel: '82' })).toBe(9);
+  });
+
+  it('maps the web-wave trades to « Local businesses », hand-written ones included', () => {
+    for (const c of ['Driving schools', 'Guest houses', 'Kitchens & bathrooms', 'Osteopaths & physios', 'Events & catering', 'Wellness & spa', 'Restaurants & event venues']) {
+      expect(fieldOf({ category: c })).toBe('local');
+    }
+    expect(fieldOf({ category: 'gîte (Gîtes de France 3 épis)', dataset: 'web-wave-age2-fr-be' })).toBe('local');
+    expect(fieldOf({ category: 'gîte', dataset: 'architects-be-lu' })).toBe('other');
+    expect(FIELDS.at(-1).v).toBe('other');
   });
 });

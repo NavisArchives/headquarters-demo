@@ -65,13 +65,19 @@ export const FIELDS = [
   { v: 'hospitality', label: 'Hospitality', short: 'Hotels', cats: ['hospitality'] },
   { v: 'construction', label: 'Construction', short: 'Build', cats: ['construction & industry'] },
   { v: 'realestate', label: 'Real estate', short: 'Estate', cats: ['real estate'] },
+  // The web-wave lists (13 Nov): local trades, each list naming its own categories.
+  { v: 'local', label: 'Local businesses', short: 'Local', cats: ['driving schools', 'guest houses', 'kitchens & bathrooms', 'osteopaths & physios', 'events & catering', 'wellness & spa', 'restaurants & event venues', 'opticians', 'garages', 'landscapers', 'beauty', 'restaurants'] },
   { v: 'other', label: 'Other', short: 'Other', cats: [] },
 ];
 
 /** The field a lead belongs to: one of FIELDS' `v`, « other » when unmapped. */
 export function fieldOf(lead) {
   const category = String(lead?.category ?? '').trim().toLowerCase();
-  return FIELDS.find((f) => f.cats.includes(category))?.v ?? 'other';
+  const mapped = FIELDS.find((f) => f.cats.includes(category))?.v;
+  if (mapped) return mapped;
+  // A web-wave row with a hand-written category (« gîte (Gîtes de France 3 épis) »)
+  // is still a local business, not « Other ».
+  return String(lead?.dataset ?? '').startsWith('web-wave') ? 'local' : 'other';
 }
 
 /** How many rows of one market fall in each field, plus `all`. */
@@ -92,11 +98,21 @@ export function codeOf(lead) {
 const LETTER_ORDER = { S: 0, B: 1, F: 2, G: 3, I: 4, N: 5, D: 6, P: 7 };
 
 /** Coded leads only, in market order (S, B, F) then by number: S2 before S10. */
+/** The web-wave tier, 1–3 (T1 best), from scoreLabel or extra.tier; 9 when the row has none. */
+export function tierOf(lead) {
+  for (const value of [lead?.scoreLabel, lead?.extra?.tier]) {
+    const m = /^T([1-3])$/i.exec(String(value ?? '').trim());
+    if (m) return Number(m[1]);
+  }
+  return 9;
+}
+
+/** Coded leads, best tier first (Andy works T1 before T3), then by code. */
 export function codedLeads(leads = []) {
   return leads
-    .map((lead) => ({ lead, c: codeOf(lead) }))
+    .map((lead) => ({ lead, c: codeOf(lead), t: tierOf(lead) }))
     .filter((x) => x.c)
-    .sort((a, b) => LETTER_ORDER[a.c.letter] - LETTER_ORDER[b.c.letter] || a.c.n - b.c.n)
+    .sort((a, b) => a.t - b.t || LETTER_ORDER[a.c.letter] - LETTER_ORDER[b.c.letter] || a.c.n - b.c.n)
     .map((x) => x.lead);
 }
 
