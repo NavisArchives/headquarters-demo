@@ -2,6 +2,7 @@ import {
   findLeadUidByEmail, findLeadUidByEmailDomain, getLeadStage, patchLeadState, recordMailTimes,
   STATE_STAGES, nowIso, ValidationError,
 } from '../db.js';
+import { isPersonalUid, PERSONAL_REFUSAL } from '../../public/assets/personal-lists.js';
 
 /* ------------------------------------------------------------------------
  * Gmail, through the Mac.
@@ -307,6 +308,12 @@ export async function handleGmail(request, env, url, { fetchImpl = fetch, timeou
     }
     if (!PROXY_ROUTES[route].accept.includes(request.method)) {
       return json({ error: 'method not allowed' }, 405);
+    }
+    // A Gmail draft never goes to someone on a personal list (the Travel list).
+    if (route === 'drafts') {
+      const to = await request.clone().json().then((b) => b?.to).catch(() => null);
+      const uid = env?.DB && typeof to === 'string' && to ? await findLeadUidByEmail(env.DB, to.trim().toLowerCase()) : null;
+      if (isPersonalUid(uid)) return json({ error: PERSONAL_REFUSAL }, 403);
     }
     return await proxyRoute(base, route, request, { fetchImpl, timeoutMs });
   } catch (error) {

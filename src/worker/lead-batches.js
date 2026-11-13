@@ -12,6 +12,7 @@
 // deleted, and lead_state, lead_events and lead_drafts are never touched.
 import { ValidationError, nowIso, upsertDatasetStatement, upsertLeadStatement } from './db.js';
 import { prepareImport, ImportError } from './import-leads.js';
+import { isPersonalDataset } from '../public/assets/personal-lists.js';
 
 /** A batch is one dataset file; D1 holds a row of up to about 2 MB. */
 export const BATCH_MAX_BYTES = 1_500_000;
@@ -25,6 +26,8 @@ export async function sha256Hex(text) {
 
 function parseBatch(key, raw) {
   if (!KEY.test(key ?? '')) throw new ValidationError('key must be the dataset folder name, like web-wave-r4-fr-be', 'key');
+  // The Travel list list is Andy's own: kept by hand, never through the batch door.
+  if (isPersonalDataset(key)) throw new ValidationError(`${key} is a personal list and is not imported as a batch`, 'key');
   let data;
   try { data = JSON.parse(raw); } catch { throw new ValidationError('the batch must be the dataset JSON (data.json)', 'body'); }
   if (!data || typeof data !== 'object' || !Array.isArray(data.rows)) throw new ValidationError('the batch needs meta and rows', 'body');

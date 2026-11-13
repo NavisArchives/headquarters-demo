@@ -16,6 +16,7 @@ import {
   openModal, toast, copyText, copyRichHtml, openTab, openHtmlTab,
 } from '../leads-ui.js';
 import { createGmailDraft, authorizeUrl } from '../leads-gmail.js';
+import { isPersonalDataset } from '../personal-lists.js';
 import { reviewCard, ensureRepliesCss } from '../replies-ui.js';
 import {
   STAGES, STAGE_BY, MODES, SEGMENT_LABEL, VERIFIED, CONTACT_LABEL,
@@ -208,6 +209,12 @@ export function openLeadPopup(leads, startIndex, host) {
   function renderComposer() {
     const wrap = el('div', 'sec');
     const segment = segmentFor(lead);
+
+    if (isPersonalDataset(lead.dataset)) {
+      wrap.appendChild(el('h6', null, 'Outreach draft'));
+      wrap.appendChild(el('p', 'sendhelp', 'This is your personal Travel list list: no outreach is written for it.'));
+      return wrap;
+    }
 
     if (segment === 'source') {
       wrap.appendChild(el('h6', null, 'Outreach draft'));
