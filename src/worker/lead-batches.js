@@ -12,7 +12,7 @@
 // deleted, and lead_state, lead_events and lead_drafts are never touched.
 import { ValidationError, nowIso, upsertDatasetStatement, upsertLeadStatement } from './db.js';
 import { prepareImport, ImportError } from './import-leads.js';
-import { isPersonalDataset } from '../public/assets/personal-lists.js';
+import { isPersonalDataset, isPersonalUid } from '../public/assets/personal-lists.js';
 
 /** A batch is one dataset file; D1 holds a row of up to about 2 MB. */
 export const BATCH_MAX_BYTES = 1_500_000;
@@ -24,12 +24,35 @@ export async function sha256Hex(text) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** A reclassification batch moves leads to another tab (0027 lead_business),
+ *  never touching the leads themselves: { reclass: { business, rows: [{ uid, reason }] } }. */
+export const RECLASS_BUSINESSES = Object.freeze(['Agencies']);
+
+function parseReclass(key, data) {
+  const { business, rows } = data.reclass ?? {};
+  if (!RECLASS_BUSINESSES.includes(business)) {
+    throw new ValidationError(`reclass.business must be one of ${RECLASS_BUSINESSES.join(', ')}`, 'business');
+  }
+  if (!Array.isArray(rows) || !rows.length) throw new ValidationError('reclass.rows must list the leads to move', 'rows');
+  const seen = new Set();
+  const clean = rows.map((r, i) => {
+    const uid = String(r?.uid ?? '');
+    if (!/^[a-z0-9-]+\/[^/\s]+$/i.test(uid)) throw new ValidationError(`reclass.rows[${i}].uid is not a lead uid`, 'rows');
+    if (isPersonalUid(uid)) throw new ValidationError(`${uid} is on a personal list`, 'rows');
+    if (seen.has(uid)) throw new ValidationError(`${uid} is listed twice`, 'rows');
+    seen.add(uid);
+    return { uid, reason: String(r?.reason ?? '').slice(0, 300) };
+  });
+  return { key, reclass: true, business, rows: clean, count: clean.length };
+}
+
 function parseBatch(key, raw) {
   if (!KEY.test(key ?? '')) throw new ValidationError('key must be the dataset folder name, like web-wave-r4-fr-be', 'key');
   // The Travel list list is Andy's own: kept by hand, never through the batch door.
   if (isPersonalDataset(key)) throw new ValidationError(`${key} is a personal list and is not imported as a batch`, 'key');
   let data;
   try { data = JSON.parse(raw); } catch { throw new ValidationError('the batch must be the dataset JSON (data.json)', 'body'); }
+  if (data && typeof data === 'object' && data.reclass) return parseReclass(key, data);
   if (!data || typeof data !== 'object' || !Array.isArray(data.rows)) throw new ValidationError('the batch needs meta and rows', 'body');
   // Every check the importer makes, before anything is stored (required fields,
   // score range, duplicate ids, meta.key = key, tiers).
@@ -82,6 +105,7 @@ async function importOne(db, batch, approval) {
     if (dataset.count !== approval.rows || dataset.count !== batch.rows) {
       throw new ValidationError(`${batch.key}: ${dataset.count} rows in the file, ${approval.rows} approved`, 'rows');
     }
+    if (dataset.reclass) return await importReclass(db, batch, dataset, at);
     const statements = [upsertDatasetStatement(db, {
       key: dataset.key, ...dataset.meta, count: dataset.count,
     })];
@@ -104,6 +128,29 @@ async function importOne(db, batch, approval) {
       .bind(at, message, batch.id).run();
     return { key: batch.key, sha256: batch.sha256, rows: batch.rows, result: 'failed', error: message, at };
   }
+}
+
+/** Every uid must be a lead already; then each gets its tab, all in one transaction. */
+async function importReclass(db, batch, dataset, at) {
+  const uids = dataset.rows.map((r) => r.uid);
+  const known = new Set();
+  for (let i = 0; i < uids.length; i += 90) {
+    const chunk = uids.slice(i, i + 90);
+    // eslint-disable-next-line no-await-in-loop -- D1 caps bound parameters per statement
+    const { results } = await db.prepare(`SELECT uid FROM leads WHERE uid IN (${chunk.map(() => '?').join(', ')})`).bind(...chunk).all();
+    for (const r of results ?? []) known.add(r.uid);
+  }
+  const missing = uids.filter((u) => !known.has(u));
+  if (missing.length) throw new ValidationError(`${batch.key}: ${missing.length} uid(s) are not leads, e.g. ${missing[0]}`, 'rows');
+  const statements = dataset.rows.map((r) => db.prepare(
+    `INSERT INTO lead_business (uid, business, reason, source, set_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(uid) DO UPDATE SET business = excluded.business, reason = excluded.reason, source = excluded.source, set_at = excluded.set_at`,
+  ).bind(r.uid, dataset.business, r.reason, `batch:${batch.key}`, at));
+  statements.push(db.prepare(
+    "UPDATE lead_batches SET imported_at = ?, result = 'imported', error = NULL, body = '' WHERE id = ?",
+  ).bind(at, batch.id));
+  await db.batch(statements);
+  return { key: batch.key, sha256: batch.sha256, rows: dataset.count, result: 'imported', at, business: dataset.business };
 }
 
 /** Imports every filed batch that has a matching approval and was not tried yet. */
