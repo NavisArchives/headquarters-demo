@@ -9,12 +9,14 @@
   "compatibility_date": "2025-07-18",
   "workers_dev": false,
   "assets": { "directory": "./src/public", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none" },
+  // Ids that exist nowhere (audit, 13 Nov): with production's ids, one command
+  // run without --local would have seeded (DELETE FROM leads …) the live database.
   "kv_namespaces": [
-    { "binding": "STATUS", "id": "REPLACE_ME" },
-    { "binding": "OPENS", "id": "REPLACE_ME" }
+    { "binding": "STATUS", "id": "00000000000000000000000000000001" },
+    { "binding": "OPENS", "id": "00000000000000000000000000000002" }
   ],
   "d1_databases": [
-    { "binding": "DB", "database_name": "hq", "database_id": "REPLACE_ME" }
+    { "binding": "DB", "database_name": "hq-demo", "database_id": "00000000-0000-0000-0000-000000000000" }
   ],
   "vars": {
     "ACCESS_TEAM": "", "ACCESS_AUD": "", "CF_ACCOUNT_ID": "", "LEADS_SUMMARY_URL": "",

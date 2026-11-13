@@ -17,7 +17,7 @@
     "test:pdf": "node scripts/invoice-pdf.mjs",
     "check:visual": "node scripts/visual-sweep.mjs",
     "shots": "node scripts/site-shots.mjs",
-    "demo": "wrangler d1 migrations apply hq --local --config wrangler.demo.jsonc --persist-to .wrangler/demo && wrangler d1 execute hq --local --config wrangler.demo.jsonc --persist-to .wrangler/demo --file scripts/seed-demo.sql && X_LOCAL_OBSERVABILITY=false wrangler dev --local --config wrangler.demo.jsonc --persist-to .wrangler/demo --port 8790"
+    "demo": "wrangler d1 migrations apply hq-demo --local --config wrangler.demo.jsonc --persist-to .wrangler/demo && wrangler d1 execute hq-demo --local --config wrangler.demo.jsonc --persist-to .wrangler/demo --file scripts/seed-demo.sql && X_LOCAL_OBSERVABILITY=false wrangler dev --local --config wrangler.demo.jsonc --persist-to .wrangler/demo --port 8790"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
