@@ -1,7 +1,8 @@
 /* HQ's fonts, served by HQ itself (13 Nov): no Google request on any page, so the
    gates measure what Andy sees and nothing waits on fonts.googleapis.com from Travel.
    Instrument Sans, IBM Plex Mono and JetBrains Mono, SIL Open Font License 1.1,
-   latin and latin-ext only. */
+   latin and latin-ext only, unmodified as Google Fonts serves them. The licences
+   sit beside them: OFL-instrumentsans.txt, OFL-ibmplexmono.txt, OFL-jetbrainsmono.txt. */
 /* IBM Plex Mono 400, latin-ext */
 @font-face {
   font-family: 'IBM Plex Mono';
