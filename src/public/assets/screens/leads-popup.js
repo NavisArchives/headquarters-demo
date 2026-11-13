@@ -107,16 +107,21 @@ export function openLeadPopup(leads, startIndex, host) {
 
   /* ---------------- the wire ---------------- */
 
-  async function patchState(patch) {
-    const body = await apiFetch(`/api/leads/${lead.uid}/state`, {
+  /** `uid` is taken when a save is scheduled, never when it fires: by then j/k
+   *  may have moved the pop-up to the next lead (audit, 13 Nov). */
+  async function patchState(patch, uid = lead.uid) {
+    const body = await apiFetch(`/api/leads/${uid}/state`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     });
     if (body?.lead) {
-      lead = normalizeLead(body.lead);
-      leads[index] = lead;
-      host.onLeadChanged(lead);
+      const fresh = normalizeLead(body.lead);
+      const at = leads.findIndex((l) => l.uid === uid);
+      if (at >= 0) leads[at] = fresh;
+      if (lead.uid === uid) lead = fresh;
+      host.onLeadChanged(fresh);
+      return fresh;
     }
     return lead;
   }
@@ -318,17 +323,18 @@ export function openLeadPopup(leads, startIndex, host) {
     const designed = lead.business === 'UGC' && ui.mode === 'email';
     let htmlFresh = true;
 
-    const saveDraft = debounce(async () => {
+    // The lead, language and text are taken when the save is scheduled (audit, 13 Nov).
+    const saveDraft = debounce(async (uid, lang, draft) => {
       savedNote.textContent = 'Saving…';
       try {
-        await apiFetch(`/api/leads/${lead.uid}/draft/${ui.lang}`, {
+        await apiFetch(`/api/leads/${uid}/draft/${lang}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            subject: subject.value, body: body.value, to_name: nameInput.value.trim(),
-          }),
+          body: JSON.stringify(draft),
         });
-        drafts[ui.lang] = { subject: subject.value, body: body.value, to_name: nameInput.value.trim() };
+        // The pop-up has moved on to another lead: the save landed where it belongs, nothing to repaint.
+        if (uid !== lead.uid) return;
+        drafts[lang] = draft;
         savedNote.textContent = 'Draft saved';
         // The designed email is built on the worker from the saved draft, so
         // it is only trustworthy once the save has landed. Refreshing it here
@@ -346,7 +352,7 @@ export function openLeadPopup(leads, startIndex, host) {
       htmlFresh = false;
       savedNote.textContent = 'Saving…';
       paintActions();
-      saveDraft();
+      saveDraft(lead.uid, ui.lang, { subject: subject.value, body: body.value, to_name: nameInput.value.trim() });
     }
 
     subject.addEventListener('input', markEdited);
@@ -749,16 +755,16 @@ export function openLeadPopup(leads, startIndex, host) {
     area.placeholder = 'Anything you want to remember…';
     area.setAttribute('aria-label', 'Your notes about this lead');
 
-    const save = debounce(async () => {
+    const save = debounce(async (uid, text) => {
       try {
-        await patchState({ notes: area.value });
+        await patchState({ notes: text }, uid);
         saved.textContent = `Saved ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
       } catch (error) {
         saved.textContent = errorText(error);
       }
     }, NOTES_DEBOUNCE_MS);
 
-    area.addEventListener('input', () => { saved.textContent = 'Saving…'; save(); });
+    area.addEventListener('input', () => { saved.textContent = 'Saving…'; save(lead.uid, area.value); });
     wrap.appendChild(area);
     return wrap;
   }
