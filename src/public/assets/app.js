@@ -4,6 +4,7 @@
 import { merge, macOnline } from './lib.js';
 import { el, clear, emptyState } from './dom.js';
 import { apiFetch, enableApiCache } from './api.js';
+import { watchLeadBatches } from './lead-batches-ui.js';
 import { closeAllModals } from './leads-ui.js';
 import { setIdentity, identity } from './identity.js';
 import { renderHQ } from './screens/hq.js';
@@ -393,4 +394,5 @@ async function renderRoute() {
   enableApiCache();
   await loadShellData();
   await renderRoute();
+  watchLeadBatches();
 })();

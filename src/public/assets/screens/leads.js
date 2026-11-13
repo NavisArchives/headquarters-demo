@@ -29,6 +29,7 @@ import { openLeadPopup } from './leads-popup.js';
 import { fetchReviews, scanReplies } from '../replies-ui.js';
 import { loadProfile, openProfileEditor } from './leads-profile.js';
 import { openAddLead } from './add-lead.js';
+import { checkLeadBatches } from '../lead-batches-ui.js';
 import { openCulling, closeCulling } from './leads-cull.js';
 
 const TAB_KEY = 'hq.leads.business';
@@ -267,6 +268,24 @@ export async function renderLeads(ctx) {
     ctx.navigate('/leads');
   }));
   actions.appendChild(addBtn);
+
+  // Batches NIRMATA approved import by themselves; this is the « now » button.
+  const importBtn = el('button', 'chip-btn', 'Import now');
+  importBtn.type = 'button';
+  importBtn.title = 'Import the lead batches NIRMATA has approved';
+  importBtn.addEventListener('click', async () => {
+    importBtn.disabled = true;
+    try {
+      const fresh = await checkLeadBatches({ run: true });
+      if (!fresh.length) toast('Nothing approved is waiting');
+      else if (fresh.some((b) => b.result === 'imported')) ctx.navigate('/leads');
+    } catch (error) {
+      toast(error?.message || 'Could not import');
+    } finally {
+      importBtn.disabled = false;
+    }
+  });
+  actions.appendChild(importBtn);
 
   const exportBtn = el('button', 'chip-btn', 'Export CSV');
   exportBtn.type = 'button';
