@@ -210,3 +210,23 @@ describe('orderTotals', () => {
     });
   });
 });
+
+describe('a double click never bills twice (audit, 13 Nov)', () => {
+  it('two invoicing calls at once: one draft with the charges, the other refused', async () => {
+    await withOrder(async (database, order) => {
+      const day = await orders.addOrderLine(database, order.id, { kind: 'daily', description: 'Shoot day', unit_cents: 45000 });
+      await orders.logOrderWork(database, order.id, { line_id: day.id, happened_on: '2026-09-10', quantity: 1 });
+      const results = await Promise.allSettled([
+        orders.invoiceOrder(database, order.id, { today: '2026-09-22' }),
+        orders.invoiceOrder(database, order.id, { today: '2026-09-22' }),
+      ]);
+      const ok = results.filter((r) => r.status === 'fulfilled' && r.value);
+      expect(ok).toHaveLength(1);
+      const drafts = await database.prepare("SELECT id, total_cents FROM invoices WHERE number IS NULL").all();
+      expect(drafts.results.filter((d) => d.total_cents > 0)).toHaveLength(1);
+      expect(drafts.results.filter((d) => d.total_cents === 0)).toHaveLength(0);
+      const unclaimed = await database.prepare('SELECT COUNT(*) AS n FROM order_entries WHERE invoice_id IS NULL').first();
+      expect(unclaimed.n).toBe(0);
+    });
+  }, 30000);
+});

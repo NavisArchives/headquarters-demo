@@ -392,6 +392,23 @@ export async function invoiceOrder(db, id, { subject, upto, today } = {}) {
     currency: order.currency,
   });
 
+  // Claim the charges before writing anything else (audit, 13 Nov): a second
+  // click arriving now finds them taken and stops, instead of billing twice.
+  const ids = pending.map((e) => e.id);
+  const claims = await db.batch(ids.map((entryId) => db.prepare(
+    'UPDATE order_entries SET invoice_id = ? WHERE id = ? AND invoice_id IS NULL',
+  ).bind(invoice.id, entryId)));
+  const claimed = claims.reduce((n, r) => n + Number(r?.meta?.changes ?? 0), 0);
+  if (claimed !== ids.length) {
+    // Someone else is invoicing these: hand back what was claimed and drop the
+    // empty draft made a moment ago (no number, no lines).
+    await db.batch([
+      db.prepare('UPDATE order_entries SET invoice_id = NULL WHERE invoice_id = ?').bind(invoice.id),
+      db.prepare('DELETE FROM invoices WHERE id = ? AND number IS NULL AND total_cents = 0').bind(invoice.id),
+    ]);
+    throw new ValidationError('these charges are already being invoiced', 'order');
+  }
+
   const lines = [...byLine.values()].map((group) => ({
     description: group.kind === 'monthly' && period
       ? `${group.description} · ${period}`
@@ -400,9 +417,6 @@ export async function invoiceOrder(db, id, { subject, upto, today } = {}) {
     unit_cents: group.unit_cents,
   }));
   const withLines = await setInvoiceLines(db, invoice.id, lines);
-
-  const ids = pending.map((e) => e.id);
-  await db.batch(ids.map((entryId) => db.prepare('UPDATE order_entries SET invoice_id = ? WHERE id = ?').bind(invoice.id, entryId)));
 
   return { invoice: withLines ?? invoice, entries: ids.length };
 }
