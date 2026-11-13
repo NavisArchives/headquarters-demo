@@ -6,14 +6,15 @@
 //
 // Writes « … notes.md » and « … notes.json »: each card's code, name and what was
 // said while its site was open. Then the session file and both notes move to
-// their Drive home (rclone moveto checks each upload before removing the local
-// copy), so recordings never pile up on the Mac. --keep leaves them where they are.
+// their Drive home, *OFFICE/REALIS-STUDIO/03_SALES/review-sessions/<date>/ in the
+// Drive app's folder (copied, compared byte for byte, then the local copy goes to
+// the Trash), so recordings never pile up on the Mac. --keep leaves them where they are.
 //
 // Model: whisper « small » multilingual (French, Dutch, English), from ~/models/whisper
 // or ~/.cache/whisper, else « base » with a warning.
-import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, existsSync, mkdirSync, copyFileSync, renameSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, basename, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { assignSegments } from '../src/public/assets/cull-session.js';
 
@@ -21,7 +22,14 @@ const [file, ...rest] = process.argv.slice(2);
 if (!file) { console.error('usage: node scripts/transcribe-review.mjs <session file> [--lang auto]'); process.exit(1); }
 const lang = rest.includes('--lang') ? rest[rest.indexOf('--lang') + 1] : 'auto';
 const keep = rest.includes('--keep');
-const DRIVE = process.env.REVIEW_DRIVE || 'gdrive:*OFFICE/REALIS-STUDIO/03_SALES/reviews';
+const DRIVE = process.env.REVIEW_DRIVE
+  || join(homedir(), 'Library/CloudStorage/GoogleDrive-owner@example.com/My Drive/*OFFICE/REALIS-STUDIO/03_SALES/review-sessions');
+const uniqueTrashPath = (name) => {
+  const trash = join(homedir(), '.Trash');
+  let p = join(trash, name);
+  for (let n = 2; existsSync(p); n += 1) p = join(trash, name.replace(/(\.[^.]+)?$/, ` ${n}$1`));
+  return p;
+};
 const session = JSON.parse(readFileSync(file, 'utf8'));
 if (session.kind !== 'hq-review') { console.error('not a review session file'); process.exit(1); }
 
@@ -61,15 +69,26 @@ console.log(`${cards.length} cards, ${cards.filter((c) => c.text).length} with n
 console.log(md);
 
 // Home on Drive, never left in Downloads (Andy, 12 Nov: « Should be in the drive »).
+// Through the Drive app's folder, not rclone: rclone's gdrive: can't see the real
+// *OFFICE and would make a second one (12 Nov). Copy, compare byte for byte, then
+// the local copy goes to the Trash.
 if (!keep) {
-  for (const local of [file, `${base} notes.md`, `${base} notes.json`]) {
-    const name = local.split('/').pop();
-    const r = spawnSync('rclone', ['moveto', local, `${DRIVE}/${name}`], { encoding: 'utf8' });
-    const there = spawnSync('rclone', ['lsf', `${DRIVE}/${name}`], { encoding: 'utf8' });
-    if (r.status !== 0 || !there.stdout.trim()) {
-      console.error(`not moved, kept here: ${local}\n${r.stderr.slice(-400)}`);
-    } else {
-      console.log(`moved to Drive: ${DRIVE}/${name}`);
+  const day = new Date(session.startedAt || Date.now());
+  const two = (n) => String(n).padStart(2, '0');
+  const home = join(DRIVE, `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`);
+  if (!existsSync(dirname(DRIVE))) {
+    console.error(`the Drive app folder is not there (${DRIVE}); files kept here`);
+  } else {
+    mkdirSync(home, { recursive: true });
+    for (const local of [file, `${base} notes.md`, `${base} notes.json`]) {
+      const target = join(home, basename(local));
+      copyFileSync(local, target);
+      if (Buffer.compare(readFileSync(local), readFileSync(target)) !== 0) {
+        console.error(`copy differs, kept here: ${local}`);
+        continue;
+      }
+      renameSync(local, uniqueTrashPath(basename(local)));
+      console.log(`on Drive: ${target}`);
     }
   }
 }
