@@ -422,7 +422,8 @@ export function totalsBlock(invoice, className = 'totals') {
  *  needs them, so only the printed invoice pays for them: the dashboard shell
  *  loads its own fonts and never this stylesheet. */
 const PRINT_FONTS_ID = 'invoice-fonts';
-const PRINT_FONTS_HREF = 'https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap';
+// Served by HQ itself (13 Nov), like the app's own fonts.
+const PRINT_FONTS_HREF = '/assets/fonts/fonts.css';
 
 /**
  * Adds the invoice's font stylesheet to <head> on the way in and takes it off

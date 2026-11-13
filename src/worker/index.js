@@ -91,7 +91,10 @@ export default {
     // The install manifest and its icons are public by design: Chrome fetches
     // them without cookies when it offers "Install Headquarters". They carry
     // a name and two pictures, nothing else. GET/HEAD only.
-    if (INSTALL_PATHS.has(url.pathname) && (request.method === 'GET' || request.method === 'HEAD')) {
+    // The fonts too: the sign-in page needs them before anyone is signed in.
+    // They are public typefaces (SIL OFL), nothing about Andy or his clients.
+    const isFont = url.pathname.startsWith('/assets/fonts/') && !url.pathname.includes('..');
+    if ((INSTALL_PATHS.has(url.pathname) || isFont) && (request.method === 'GET' || request.method === 'HEAD')) {
       return env.ASSETS.fetch(request);
     }
 

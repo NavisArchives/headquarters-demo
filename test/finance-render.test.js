@@ -194,13 +194,13 @@ describe('the invoice fonts', () => {
   it('are added for the print page and taken off again when it is left', () => {
     expect(invoiceFonts(false)).toBe(null);
     const link = invoiceFonts(true);
-    expect(link.href).toContain('JetBrains+Mono');
-    expect(html(document.head)).toContain('fonts.googleapis.com');
+    expect(link.href).toContain('/assets/fonts/fonts.css'); // HQ's own copy (13 Nov), JetBrains Mono inside
+    expect(html(document.head)).toContain('/assets/fonts/fonts.css');
     // Rendering the same route twice does not add a second stylesheet.
     expect(invoiceFonts(true)).toBe(link);
     expect(html(document.head).match(/<link/g)).toHaveLength(1);
     invoiceFonts(false);
-    expect(html(document.head)).not.toContain('fonts.googleapis.com');
+    expect(html(document.head)).not.toContain('/assets/fonts/fonts.css');
   });
 });
 

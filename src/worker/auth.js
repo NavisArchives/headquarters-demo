@@ -173,9 +173,7 @@ function loginPage(error, status = error ? 401 : 200) {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HQ</title>
 <meta name="robots" content="noindex">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/fonts/fonts.css">
 <style>
 /* The same one palette the app uses — HQ is dark, always, with no
    prefers-color-scheme branch and no toggle. */
@@ -221,14 +219,11 @@ button:hover{background:var(--green-deep)}
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
       // The page has no script and one same-origin form; this is a hard
-      // deny on being framed or on any other origin acting for it, and the
-      // one allowance either fonts host needs (the stylesheet is served
-      // from fonts.googleapis.com, the font files themselves from
-      // fonts.gstatic.com — both stay allowed so the page still renders
-      // its type).
+      // deny on being framed or on any other origin acting for it. Its fonts
+      // are HQ's own (/assets/fonts, public like the install icons, 13 Nov).
       'Content-Security-Policy':
-        "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-        "font-src https://fonts.gstatic.com; form-action 'self'; frame-ancestors 'none'",
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; " +
+        "font-src 'self'; form-action 'self'; frame-ancestors 'none'",
       'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'no-referrer',
     },
