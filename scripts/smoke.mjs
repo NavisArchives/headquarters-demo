@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const origin = process.env.HQ_TEST_URL || 'http://127.0.0.1:8787';
+import { DEMO_BASE } from './gate-target.mjs';
+// The demo (8790, fictional data) by default: 8787 is the live database, and these
+// scripts click and write (audit, 13 Nov). Another target only on purpose, via HQ_TEST_URL.
+const origin = process.env.HQ_TEST_URL || DEMO_BASE;
 const vars = readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8');
 const password = process.env.HQ_TEST_PASSWORD || vars.match(/^HQ_PASSWORD=(.*)$/m)?.[1];
 const login = await fetch(`${origin}/login`, { method: 'POST', body: new URLSearchParams({ password }), redirect: 'manual' });

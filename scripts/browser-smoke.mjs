@@ -1,11 +1,14 @@
 import { chromium } from '@playwright/test';
 import { readFileSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { DEMO_BASE } from './gate-target.mjs';
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const errors = []; page.on('pageerror', e => errors.push(e.message));
 const vars = readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8');
-const origin = process.env.HQ_TEST_URL || 'http://127.0.0.1:8787';
+// The demo (8790, fictional data) by default: 8787 is the live database, and these
+// scripts click and write (audit, 13 Nov). Another target only on purpose, via HQ_TEST_URL.
+const origin = process.env.HQ_TEST_URL || DEMO_BASE;
 try {
   await page.goto(`${origin}/login`);
   await page.getByLabel('Password').fill(process.env.HQ_TEST_PASSWORD || vars.match(/^HQ_PASSWORD=(.*)$/m)[1]);

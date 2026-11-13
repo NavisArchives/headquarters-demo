@@ -6,9 +6,12 @@ import { chromium } from 'playwright';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEMO_BASE } from './gate-target.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const BASE = process.env.HQ_BASE || 'http://localhost:8787';
+// The demo (8790, fictional data) by default: 8787 is the live database, and these
+// scripts click and write (audit, 13 Nov). Another target only on purpose, via HQ_BASE.
+const BASE = process.env.HQ_BASE || DEMO_BASE;
 const OUT = process.argv[2] || resolve(root, '.superpowers/sdd/2026-09-20-hq-dashboard/screens/states');
 mkdirSync(OUT, { recursive: true });
 

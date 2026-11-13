@@ -22,9 +22,12 @@ import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { DEMO_BASE } from './gate-target.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const BASE = process.env.HQ_BASE || 'http://127.0.0.1:8787';
+// The demo (8790, fictional data) by default: 8787 is the live database, and these
+// scripts click and write (audit, 13 Nov). Another target only on purpose, via HQ_BASE.
+const BASE = process.env.HQ_BASE || DEMO_BASE;
 
 /** A4 at 96dpi, the unit the browser lays print media out in. */
 const A4_PX = (297 / 25.4) * 96; // 1122.52
