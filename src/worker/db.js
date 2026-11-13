@@ -442,8 +442,7 @@ function escapeLikeTerm(term) {
 /** Facts + state, LEFT JOINed and coalesced so a lead with no lead_state row
  *  reads as stage: 'new', starred: 0, notes: ''. */
 const LEAD_JOIN_SELECT = [
-  // The tab a lead shows under: its own row in lead_business wins over its list's (0027).
-  ...LEAD_COLUMNS.map((c) => (c === 'business' ? 'COALESCE(lb.business, l.business) AS business' : `l.${c}`)),
+  ...LEAD_COLUMNS.map((c) => `l.${c}`),
   "COALESCE(s.stage, 'new') AS stage",
   'COALESCE(s.starred, 0) AS starred',
   "COALESCE(s.notes, '') AS notes",
@@ -456,7 +455,7 @@ const LEAD_JOIN_SELECT = [
   's.updated_at AS updated_at',
 ].join(', ');
 
-const LEAD_JOIN_FROM = 'FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid LEFT JOIN lead_business lb ON lb.uid = l.uid';
+const LEAD_JOIN_FROM = 'FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid';
 
 /** The list carries only the payload keys the screen reads (normalizeLead): the
  *  import's copies of the columns (name, email, website…) made up half of it.
@@ -578,7 +577,7 @@ export async function listLeads(db, filter = {}) {
   const where = [];
   const args = [];
 
-  if (filter.business !== undefined) { where.push('COALESCE(lb.business, l.business) = ?'); args.push(filter.business); }
+  if (filter.business !== undefined) { where.push('l.business = ?'); args.push(filter.business); }
   if (filter.category !== undefined) { where.push('l.category = ?'); args.push(filter.category); }
   if (filter.area !== undefined) { where.push('l.area = ?'); args.push(filter.area); }
   if (filter.tier !== undefined) { where.push('l.tier = ?'); args.push(assertTier(filter.tier)); }
