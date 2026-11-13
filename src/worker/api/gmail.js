@@ -314,7 +314,7 @@ export async function handleGmail(request, env, url, { fetchImpl = fetch, timeou
       const to = await request.clone().json().then((b) => b?.to).catch(() => null);
       const uid = env?.DB && typeof to === 'string' && to ? await findLeadUidByEmail(env.DB, to.trim().toLowerCase()) : null;
       const lead = uid ? await env.DB.prepare(
-        'SELECT l.uid, l.dataset, COALESCE(lb.business, l.business) AS business FROM leads l LEFT JOIN lead_business lb ON lb.uid = l.uid WHERE l.uid = ?',
+        'SELECT uid, dataset, business FROM leads WHERE uid = ?',
       ).bind(uid).first() : null;
       const refusal = lead && outreachRefusal(lead);
       if (refusal) return json({ error: refusal }, 403);
