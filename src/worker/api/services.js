@@ -27,6 +27,9 @@ const LOGS_MAX = 400;
  * renaming GMAIL_BRIDGE to MAC_BRIDGE later is this one line.
  */
 export function macBridge(env) {
+  // The demo shares .dev.vars with the local HQ: it must never reach the real
+  // Mac (fictional data only), and must not wait 30 s on it (the gates' timeouts, 13 Nov).
+  if (env?.DEMO === 'on') return null;
   const raw = typeof env?.GMAIL_BRIDGE === 'string' ? env.GMAIL_BRIDGE.trim() : '';
   if (!raw) return null;
   let base;

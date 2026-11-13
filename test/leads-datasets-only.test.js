@@ -18,3 +18,11 @@ describe('/api/leads/workspace?only=datasets', () => {
     } finally { await dispose(); }
   }, 30000);
 });
+
+describe('the demo never reaches the Mac', () => {
+  it('has no services bridge when DEMO is on', async () => {
+    const { macBridge } = await import('../src/worker/api/services.js');
+    expect(macBridge({ DEMO: 'on', GMAIL_BRIDGE: 'http://127.0.0.1:4180' })).toBeNull();
+    expect(macBridge({ GMAIL_BRIDGE: 'http://127.0.0.1:4180' })).not.toBeNull();
+  });
+});
