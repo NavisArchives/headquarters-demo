@@ -114,6 +114,8 @@ describe('the intake routes', () => {
       const approve = { method: 'POST', body: JSON.stringify({ key: KEY, sha256, rows: 1 }) };
       expect((await call(e, '/api/intake/lead-approval', 'l'.repeat(40), approve)).status).toBe(403);
       expect((await call(e, '/api/intake/lead-approval', 'x'.repeat(40), approve)).status).toBe(401);
+      // NIRMATA cannot file a batch: one token never both files and approves.
+      expect((await call(e, `/api/intake/lead-batch?key=${KEY}`, 'n'.repeat(40), { method: 'POST', body: raw })).status).toBe(403);
       const ok = await call(e, '/api/intake/lead-approval', 'n'.repeat(40), approve);
       expect((await ok.json()).imported[0].result).toBe('imported');
       const log = await call(e, '/api/intake/lead-batches', 'l'.repeat(40));

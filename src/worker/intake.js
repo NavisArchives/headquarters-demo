@@ -449,11 +449,12 @@ const OPEN = ['pending', 'in_progress', 'blocked'];
  *  the normal session check. */
 /* ----------------------------------------------------------- lead batches --- */
 
-// POST /api/intake/lead-batch?key=<dataset>   body: the data.json bytes  (leads, nirmata)
+// POST /api/intake/lead-batch?key=<dataset>   body: the data.json bytes  (leads only)
 // POST /api/intake/lead-approval              { key, sha256, rows }      (nirmata only)
 // GET  /api/intake/lead-batches                the import log             (leads, nirmata)
 const BATCH_ROUTES = Object.freeze({
-  '/api/intake/lead-batch': { method: 'POST', sources: ['leads', 'nirmata'] },
+  // Two keys: only LEADS files, only NIRMATA approves (one token can never do both).
+  '/api/intake/lead-batch': { method: 'POST', sources: ['leads'] },
   '/api/intake/lead-approval': { method: 'POST', sources: ['nirmata'] },
   '/api/intake/lead-batches': { method: 'GET', sources: ['leads', 'nirmata'] },
 });
