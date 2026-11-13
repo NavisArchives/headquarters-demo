@@ -63,6 +63,8 @@
 }
 .cull-badge.is-pending { color: var(--amber); background: var(--amber-soft); }
 .cull-badge.is-research { color: var(--muted); background: var(--soft-2); }
+.cull-badge.is-tier { cursor: default; color: var(--muted); background: var(--soft-2); }
+.cull-badge.is-t1 { color: var(--green-deep, var(--ink)); background: var(--soft-2); border: 1px solid currentColor; }
 .cull-seen { color: var(--ink-2) !important; font-style: italic; }
 
 /* P · Travel stays: three lines per place (name; town + how to apply; what they offer). */

@@ -21,7 +21,7 @@ import { toast } from '../leads-ui.js';
 import { normalizeLead } from '../leads-lib.js';
 import {
   MARKETS, MARK_FILTERS, TRAVEL_FILTERS, FIELDS, codeOf, marksOf, togglePatch, cullView, cullCounts, fieldCounts,
-  isPersonal, offerOf, applyHow, travelMessage, seenOf, sendBadge, listingOf, conditionsOf,
+  isPersonal, offerOf, applyHow, travelMessage, seenOf, sendBadge, listingOf, conditionsOf, tierOf,
 } from '../leads-cull-lib.js';
 
 /** Andy's application kit, in Drive « TRAVEL KIT » (also on his Desktop). */
@@ -214,11 +214,21 @@ export function openCulling(leads, { onChanged } = {}) {
     // A row that may not be emailed says so (LEADS's extra.sendable); there is
     // no send path from here either way.
     const badge = travel ? null : sendBadge(lead);
-    if (badge) {
+    // The web-wave tier on every row that has one, so the T1-first order is visible (13 Nov).
+    const tier = travel ? 9 : tierOf(lead);
+    if (badge || tier < 9) {
       const nameLine = el('span', 'cull-name');
-      const pill = el('span', `cull-badge is-${badge.kind}`, badge.label);
-      if (badge.why) pill.title = badge.why;
-      nameLine.append(name, pill);
+      nameLine.append(name);
+      if (tier < 9) {
+        const t = el('span', `cull-badge is-tier is-t${tier}`, `T${tier}`);
+        t.title = `Tier ${tier} (T1 is the best fit)`;
+        nameLine.append(t);
+      }
+      if (badge) {
+        const pill = el('span', `cull-badge is-${badge.kind}`, badge.label);
+        if (badge.why) pill.title = badge.why;
+        nameLine.append(pill);
+      }
       who.append(nameLine);
     } else {
       who.append(name);
