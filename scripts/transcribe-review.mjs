@@ -9,8 +9,8 @@
 // their Drive home (rclone moveto checks each upload before removing the local
 // copy), so recordings never pile up on the Mac. --keep leaves them where they are.
 //
-// Model: whisper « small » multilingual (French, Dutch, English) when it is in
-// ~/.cache/whisper, else « base » with a warning.
+// Model: whisper « small » multilingual (French, Dutch, English), from ~/models/whisper
+// or ~/.cache/whisper, else « base » with a warning.
 import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
@@ -34,7 +34,8 @@ const run = (cmd, args) => {
 };
 run('ffmpeg', ['-v', 'error', '-y', '-i', join(dir, `audio.${ext}`), '-ar', '16000', '-ac', '1', join(dir, 'audio.wav')]);
 const models = join(homedir(), '.cache', 'whisper');
-const model = ['ggml-small.bin', 'ggml-base.bin'].map((m) => join(models, m)).find((m) => existsSync(m));
+const model = [join(homedir(), 'models', 'whisper', 'ggml-small.bin'), join(models, 'ggml-small.bin'), join(models, 'ggml-base.bin')]
+  .find((m) => existsSync(m));
 if (!model) { console.error('no whisper model in ~/.cache/whisper'); process.exit(1); }
 if (!model.endsWith('ggml-small.bin')) console.warn('note: using whisper « base »; « small » is better for French and Dutch');
 const t0 = Date.now();
