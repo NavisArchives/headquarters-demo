@@ -73,6 +73,15 @@ async function recordOpen(kv, uid, iso) {
 
 /** One stop event for one lead: passed (unless won), follow-up cleared, the
  *  reason on its history. Brevo retries, so the same event is recorded once. */
+/** Never email this address again (0027). Lower-cased; a second stop keeps the first. */
+export async function suppressEmail(db, email, reason, source, iso) {
+  const address = String(email ?? '').trim().toLowerCase();
+  if (!address.includes('@')) return false;
+  const r = await db.prepare('INSERT OR IGNORE INTO email_suppression (email, reason, source, at) VALUES (?, ?, ?, ?)')
+    .bind(address, reason, source, iso).run();
+  return Number(r?.meta?.changes ?? 0) > 0;
+}
+
 export async function recordStop(db, uid, reason, iso) {
   const detail = `Brevo: ${reason}`;
   const seen = await db.prepare("SELECT 1 FROM lead_events WHERE uid = ? AND kind = 'stop' AND detail = ? AND at = ?").bind(uid, detail, iso).first();
@@ -107,6 +116,8 @@ export async function handleBrevoHook(request, env, url) {
       if (!reason) continue;
       try {
         const iso = eventTime(event);
+        // The address itself is suppressed, even if no lead carries it today (0027).
+        await suppressEmail(env.DB, event.email, reason, 'brevo', iso);
         for (const uid of await uidsFor(env, event.email)) {
           if (await recordStop(env.DB, uid, reason, iso)) stopped += 1;
         }

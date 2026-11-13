@@ -216,6 +216,8 @@ export function normalizeLead(row) {
     contactAlt: payload.contactAlt || '',
     extra: payload.extra && typeof payload.extra === 'object' ? payload.extra : {},
     stage: row.stage || 'new',
+    // Unsubscribed, bounced or complained, on any list (0027).
+    suppressed: Boolean(Number(row.suppressed ?? 0)),
     starred: Boolean(Number(row.starred ?? 0)),
     notes: row.notes || '',
     followUp: row.follow_up || '',

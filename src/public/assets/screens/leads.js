@@ -309,7 +309,9 @@ export async function renderLeads(ctx) {
   // beside the outreach lists (13 Nov).
   cullBtn.addEventListener('click', () => openCulling(
     leads.filter((l) => (state.business === AGENCIES) === (l.business === AGENCIES)
-      && (state.business === TRAVEL_TAB) === isPersonalDataset(l.dataset)),
+      && (state.business === TRAVEL_TAB) === isPersonalDataset(l.dataset)
+      // An address that unsubscribed or bounced is never culled for outreach (0027).
+      && !l.suppressed),
     { onChanged: () => refresh() },
   ));
   actions.appendChild(cullBtn);

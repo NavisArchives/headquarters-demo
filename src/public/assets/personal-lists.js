@@ -12,8 +12,11 @@ export const AGENCIES = 'Agencies';
 export const AGENCY_REFUSAL = 'Agencies get a white-label pitch, not the client email: it is not written here yet.';
 
 /** Why no client outreach may be written for this lead, or null when it may. */
+export const SUPPRESSED_REFUSAL = 'This address unsubscribed, bounced or complained: it is never written to again.';
+
 export function outreachRefusal(lead) {
   if (isPersonalDataset(lead?.dataset) || isPersonalUid(lead?.uid)) return PERSONAL_REFUSAL;
+  if (lead?.suppressed === true || Number(lead?.suppressed) === 1) return SUPPRESSED_REFUSAL;
   if (lead?.business === AGENCIES) return AGENCY_REFUSAL;
   return null;
 }

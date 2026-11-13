@@ -2,7 +2,7 @@ import {
   findLeadUidByEmail, findLeadUidByEmailDomain, getLeadStage, patchLeadState, recordMailTimes,
   STATE_STAGES, nowIso, ValidationError,
 } from '../db.js';
-import { outreachRefusal } from '../../public/assets/personal-lists.js';
+import { outreachRefusal, SUPPRESSED_REFUSAL } from '../../public/assets/personal-lists.js';
 
 /* ------------------------------------------------------------------------
  * Gmail, through the Mac.
@@ -312,7 +312,12 @@ export async function handleGmail(request, env, url, { fetchImpl = fetch, timeou
     // A Gmail draft never goes to someone on a personal list (the Travel list).
     if (route === 'drafts') {
       const to = await request.clone().json().then((b) => b?.to).catch(() => null);
-      const uid = env?.DB && typeof to === 'string' && to ? await findLeadUidByEmail(env.DB, to.trim().toLowerCase()) : null;
+      const address = typeof to === 'string' ? to.trim().toLowerCase() : '';
+      // An address that unsubscribed or bounced, whether or not a lead carries it (0027).
+      if (env?.DB && address && await env.DB.prepare('SELECT 1 FROM email_suppression WHERE email = ?').bind(address).first()) {
+        return json({ error: SUPPRESSED_REFUSAL }, 403);
+      }
+      const uid = env?.DB && address ? await findLeadUidByEmail(env.DB, address) : null;
       const lead = uid ? await env.DB.prepare(
         'SELECT uid, dataset, business FROM leads WHERE uid = ?',
       ).bind(uid).first() : null;
