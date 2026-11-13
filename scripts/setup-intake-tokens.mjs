@@ -11,6 +11,11 @@
 //   OFFICE/NIRMATA/.secrets/intake-token
 //   OFFICE/HEADQUARTERS/.secrets/leads-intake-token
 // HEADQUARTERS/.dev.vars gets INTAKE_TOKEN_NIRMATA_SHA256 and INTAKE_TOKEN_LEADS_SHA256.
+//
+// It also makes BREVO_HOOK_TOKEN, the secret in the path of Brevo's « opened »
+// webhook (src/worker/brevo-hook.js). Only the deployed Worker uses it (Brevo
+// can't reach localhost), so it goes online with --online, and the full webhook
+// address Andy pastes into Brevo is written to HEADQUARTERS/.secrets/brevo-webhook-url.
 import { randomBytes, createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -27,6 +32,9 @@ const args = new Set(process.argv.slice(2));
 const rotate = args.has('--rotate');
 const online = args.has('--online');
 const sha = (t) => createHash('sha256').update(t).digest('hex');
+const BREVO_FILE = `${HQ}/.secrets/brevo-hook-token`;
+const BREVO_URL_FILE = `${HQ}/.secrets/brevo-webhook-url`;
+const ONLINE_HOST = 'https://hq.example.com';
 
 const made = [];
 for (const t of TOKENS) {
@@ -51,6 +59,21 @@ writeFileSync(vars, `${[...kept, ...made.map((t) => `${t.name}_SHA256=${t.hash}`
 
 for (const t of made) console.log(`${t.kept ? 'kept' : 'made'}  ${t.name} → ${t.file.replace('/home/demo/Movies/', '')} (hash in .dev.vars)`);
 
+// Brevo's webhook secret: kept like the others, never printed.
+let brevo;
+const brevoKept = existsSync(BREVO_FILE) && !rotate;
+if (brevoKept) {
+  brevo = readFileSync(BREVO_FILE, 'utf8').trim();
+} else {
+  mkdirSync(dirname(BREVO_FILE), { recursive: true, mode: 0o700 });
+  brevo = randomBytes(24).toString('hex');
+  writeFileSync(BREVO_FILE, `${brevo}\n`, { mode: 0o600 });
+  chmodSync(BREVO_FILE, 0o600);
+}
+writeFileSync(BREVO_URL_FILE, `${ONLINE_HOST}/hooks/brevo/${brevo}\n`, { mode: 0o600 });
+chmodSync(BREVO_URL_FILE, 0o600);
+console.log(`${brevoKept ? 'kept' : 'made'}  BREVO_HOOK_TOKEN → the webhook address is in ${BREVO_URL_FILE.replace('/home/demo/Movies/', '')}`);
+
 if (online) {
   for (const t of made) {
     const run = spawnSync('npx', ['wrangler', 'secret', 'put', `${t.name}_SHA256`], {
@@ -58,5 +81,7 @@ if (online) {
     });
     console.log(run.status === 0 ? `online ${t.name}_SHA256 set` : `online ${t.name}_SHA256 FAILED:\n${run.stderr}`);
   }
+  const hook = spawnSync('npx', ['wrangler', 'secret', 'put', 'BREVO_HOOK_TOKEN'], { cwd: repo, input: `${brevo}\n`, encoding: 'utf8' });
+  console.log(hook.status === 0 ? 'online BREVO_HOOK_TOKEN set' : `online BREVO_HOOK_TOKEN FAILED:\n${hook.stderr}`);
 }
 console.log('Restart HQ (quit and reopen it from the Dock) so it reads the new hashes.');
