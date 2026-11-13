@@ -30,7 +30,8 @@ import { fetchReviews, scanReplies } from '../replies-ui.js';
 import { loadProfile, openProfileEditor } from './leads-profile.js';
 import { openAddLead } from './add-lead.js';
 import { checkLeadBatches } from '../lead-batches-ui.js';
-import { AGENCIES } from '../personal-lists.js';
+import { AGENCIES, isPersonalDataset } from '../personal-lists.js';
+const TRAVEL_TAB = 'Travel list';
 import { openCulling, closeCulling } from './leads-cull.js';
 
 const TAB_KEY = 'hq.leads.business';
@@ -303,8 +304,11 @@ export async function renderLeads(ctx) {
   cullBtn.type = 'button';
   cullBtn.title = 'Open each coded lead\'s site, mark it, dictate your notes by its code';
   // Agencies are culled only from their own tab, client lists never with them (13 Nov).
+  // The Travel stays only from the Travel list tab: Andy's own list never sits
+  // beside the outreach lists (13 Nov).
   cullBtn.addEventListener('click', () => openCulling(
-    leads.filter((l) => (state.business === AGENCIES) === (l.business === AGENCIES)),
+    leads.filter((l) => (state.business === AGENCIES) === (l.business === AGENCIES)
+      && (state.business === TRAVEL_TAB) === isPersonalDataset(l.dataset)),
     { onChanged: () => refresh() },
   ));
   actions.appendChild(cullBtn);
