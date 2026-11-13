@@ -37,17 +37,16 @@ function json(body, status = 200) {
   });
 }
 
-const needsAKey = () => json({ error: 'reply reading needs an API key' }, 503);
+const needsAKey = () => json({ error: 'reply reading needs the Mac' }, 503);
 const cannotRead = (note) => json({ error: `reply reading ${note}` }, 503);
 
 /**
- * How a reply gets read. An API key wins when there is one; otherwise the Mac
- * does it, with the Claude Code CLI on the owner's own subscription. Neither
- * is a crash: the scan answers 503 with the state the button should wear.
+ * How a reply gets read: on the Mac, with the Claude Code CLI on the owner's own
+ * subscription, never by an API from the Worker (Andy, 14 Oct: no API key, no
+ * server-side AI; apiKeyOf always answers null). No Mac is not a crash: the
+ * scan answers 503 with the state the button should wear.
  */
 function readerFor(env) {
-  const apiKey = apiKeyOf(env);
-  if (apiKey) return { via: 'api', read: (item, deps) => classifyReply(apiKey, item, deps) };
 
   const base = bridgeBaseOf(env);
   if (base) return { via: 'bridge', read: (item, deps) => classifyReplyViaBridge(base, item, deps) };

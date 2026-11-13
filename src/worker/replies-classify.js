@@ -46,6 +46,8 @@ const BRIDGE_TIMEOUT_MS = 70_000;
 
 /** The bridge address comes from the environment and nowhere else. */
 export function bridgeBaseOf(env) {
+  // The demo never reaches the real Mac (audit, 13 Nov).
+  if (env?.DEMO === 'on') return null;
   const raw = typeof env?.GMAIL_BRIDGE === 'string' ? env.GMAIL_BRIDGE.trim() : '';
   if (!raw) return null;
   let base;
@@ -64,9 +66,11 @@ export class ClassifierError extends Error {
   }
 }
 
-export function apiKeyOf(env) {
-  const key = typeof env?.ANTHROPIC_API_KEY === 'string' ? env.ANTHROPIC_API_KEY.trim() : '';
-  return key || null;
+/** Never a key: Andy's rule of 14 Oct is no API key and no server-side AI in HQ.
+ *  Even if ANTHROPIC_API_KEY is set by mistake, the Worker does not send client
+ *  email to an API; replies are read in a Claude chat and filed through intake. */
+export function apiKeyOf() {
+  return null;
 }
 
 /* ------------------------------------------------------------- validation */

@@ -61,7 +61,15 @@ const BRIDGE = 'http://127.0.0.1:8765';
  */
 function fakeFetch({
   replies = {}, claude = () => claudeSays(GOOD),
-  mac = () => jsonResponse(GOOD), macAvailable = true,
+  // The Mac answers with the reading itself; a test that says what Claude should
+  // answer gets the same reading from the Mac (the Worker never calls the API now).
+  mac = async (init) => {
+    const res = await claude(init);
+    if (!res.ok) return res;
+    const body = await res.json();
+    return jsonResponse(JSON.parse(body.content[0].text));
+  },
+  macAvailable = true,
 } = {}) {
   const calls = [];
   const impl = async (target, init = {}) => {
@@ -210,9 +218,10 @@ describe('an email that tries to give orders', () => {
     for (const c of db.calls) {
       expect(c.sql).not.toMatch(/UPDATE lead_state|INSERT INTO lead_state|lead_drafts/);
     }
-    // Nothing went to the bridge but the read, and nothing else was fetched.
+    // Only the Mac was asked: the replies, and the reading. No API, nothing else.
     for (const c of fetchImpl.calls) {
-      expect(c.url === CLASSIFIER_ENDPOINT || c.url.endsWith('/api/gmail/replies')).toBe(true);
+      expect(c.url.startsWith(BRIDGE)).toBe(true);
+      expect(c.url).not.toBe(CLASSIFIER_ENDPOINT);
     }
   });
 });
@@ -290,7 +299,7 @@ describe('POST /api/replies/scan', () => {
   it('fails closed with 503 and no crash when there is no key and no Mac', async () => {
     const response = await call(env({ ANTHROPIC_API_KEY: '', GMAIL_BRIDGE: '' }), '/api/replies/scan', 'POST');
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: 'reply reading needs an API key' });
+    expect(await response.json()).toEqual({ error: 'reply reading needs the Mac' });
     expect(response.headers.get('Cache-Control')).toBe('no-store');
   });
 
@@ -349,7 +358,9 @@ describe('POST /api/replies/scan', () => {
       claude: () => { if (first) { first = false; return jsonResponse({ error: 'overloaded' }, 529); } return claudeSays(GOOD); },
     });
     const body = await (await call(env({ DB: db }), '/api/replies/scan', 'POST', { fetchImpl })).json();
-    expect(body.read).toBe(1);
+    // On the Mac path an unreadable reply is still filed, as « look at it yourself »,
+    // and named as failed; the next one is read normally. Nothing is lost.
+    expect(body.read).toBe(2);
     expect(body.failed).toHaveLength(1);
   });
 
@@ -509,19 +520,19 @@ describe('reading a reply through Claude on the Mac', () => {
     expect(JSON.parse(sent.body).text.length).toBeLessThanOrEqual(BRIDGE_TEXT_MAX);
   });
 
-  it('prefers the API when a key is there, and never asks the Mac to read', async () => {
+  it('never calls the API, even with a key set by mistake: the Mac reads', async () => {
     const { db } = scanDb();
     const fetchImpl = fakeFetch({ replies: { 'hi@lumen.example': reply() } });
     await call(env({ DB: db }), '/api/replies/scan', 'POST', { fetchImpl });
 
-    expect(fetchImpl.calls.filter((c) => c.url === CLASSIFIER_ENDPOINT)).toHaveLength(1);
-    expect(fetchImpl.calls.filter((c) => c.url === CLASSIFY)).toHaveLength(0);
+    expect(fetchImpl.calls.filter((c) => c.url === CLASSIFIER_ENDPOINT)).toHaveLength(0);
+    expect(fetchImpl.calls.filter((c) => c.url === CLASSIFY)).toHaveLength(1);
   });
 
   it('answers 503 when there is neither a key nor a Mac', async () => {
     const response = await call(env({ ANTHROPIC_API_KEY: '', GMAIL_BRIDGE: '' }), '/api/replies/scan', 'POST');
     expect(response.status).toBe(503);
-    expect((await response.json()).error).toMatch(/needs an API key/);
+    expect((await response.json()).error).toMatch(/needs the Mac/);
   });
 
   it('validates what the Mac sends back, and never trusts it', async () => {
