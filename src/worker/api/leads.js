@@ -5,6 +5,7 @@ import {
 import { DEFAULT_PROFILE, compose, profileFor } from '../../shared/outreach.js';
 import { buildDesignedEmail } from '../../shared/email-template.js';
 import { runImport } from '../import-leads.js';
+import { importApproved, listBatches } from '../lead-batches.js';
 
 const COLLECTION = '/api/leads';
 const PROFILE_PATH = '/api/settings/profile';
@@ -375,6 +376,16 @@ export async function handleLeads(request, env, url) {
       if (request.method === 'GET') return await handleList(env, url);
       if (request.method === 'POST') return await handleLeadCreate(env, request);
       return json({ error: 'method not allowed' }, 405);
+    }
+
+    // The approved batches (lead-batches.js): the log, and « Import now ».
+    if (pathname === `${COLLECTION}/batches`) {
+      if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405);
+      return json({ batches: await listBatches(env.DB) });
+    }
+    if (pathname === `${COLLECTION}/batches/run`) {
+      if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
+      return json({ imported: await importApproved(env.DB) });
     }
 
     if (pathname === `${COLLECTION}/import`) {

@@ -29,12 +29,15 @@ import { insertReview, getReviewByMessageId, createProposedMission, proposalsFor
 import { validateClassification, ClassifierError } from './replies-classify.js';
 import { uidForAddress, movesForward } from './api/gmail.js';
 import { addDays } from '../public/assets/dates.js';
+import { receiveBatch, approveBatch, listBatches } from './lead-batches.js';
 
 /** Who may call, and the secret that proves it. */
 export const INTAKE_SOURCES = Object.freeze({
   nirmata: 'INTAKE_TOKEN_NIRMATA',
   shortcut: 'INTAKE_TOKEN_SHORTCUT',
   email: 'INTAKE_TOKEN_EMAIL',
+  // The LEADS session files lead batches and nothing else; only NIRMATA approves them.
+  leads: 'INTAKE_TOKEN_LEADS',
 });
 
 /** What each source may file. A Shortcut is Andy dictating a task; the email
@@ -45,6 +48,7 @@ const KINDS_FOR = Object.freeze({
   nirmata: ['mission', 'proposition', 'warm_lead', 'reply', 'outreach_sent'],
   shortcut: ['mission'],
   email: ['mission', 'proposition', 'warm_lead', 'reply'],
+  leads: [],
 });
 export const INTAKE_KINDS = Object.freeze(['mission', 'proposition', 'warm_lead', 'reply', 'outreach_sent']);
 
@@ -435,13 +439,44 @@ const OPEN = ['pending', 'in_progress', 'blocked'];
 
 /** Handles the two token routes; anything else returns null and goes on to
  *  the normal session check. */
+/* ----------------------------------------------------------- lead batches --- */
+
+// POST /api/intake/lead-batch?key=<dataset>   body: the data.json bytes  (leads, nirmata)
+// POST /api/intake/lead-approval              { key, sha256, rows }      (nirmata only)
+// GET  /api/intake/lead-batches                the import log             (leads, nirmata)
+const BATCH_ROUTES = Object.freeze({
+  '/api/intake/lead-batch': { method: 'POST', sources: ['leads', 'nirmata'] },
+  '/api/intake/lead-approval': { method: 'POST', sources: ['nirmata'] },
+  '/api/intake/lead-batches': { method: 'GET', sources: ['leads', 'nirmata'] },
+});
+
+async function handleBatchRoute(route, request, env, url, source) {
+  if (request.method !== route.method) return json({ error: 'method not allowed' }, 405, { Allow: route.method });
+  if (!route.sources.includes(source)) return json({ error: `${source} may not call ${url.pathname}` }, 403);
+  try {
+    if (url.pathname === '/api/intake/lead-batches') return json({ batches: await listBatches(env.DB) });
+    const raw = await request.text();
+    if (url.pathname === '/api/intake/lead-batch') {
+      return json(await receiveBatch(env.DB, source, url.searchParams.get('key'), raw), 201);
+    }
+    let body;
+    try { body = JSON.parse(raw); } catch { return json({ error: 'the body must be JSON', field: 'body' }, 400); }
+    return json(await approveBatch(env.DB, source, body), 201);
+  } catch (error) {
+    if (error instanceof ValidationError) return json({ error: error.message, field: error.field }, 400);
+    throw error;
+  }
+}
+
 export async function handleIntake(request, env, url) {
   const isIntake = url.pathname === '/api/intake';
   const isAgentList = url.pathname === '/api/missions' && /^Bearer\s/i.test(request.headers.get('Authorization') || '');
-  if (!isIntake && !isAgentList) return null;
+  const batchRoute = BATCH_ROUTES[url.pathname];
+  if (!isIntake && !isAgentList && !batchRoute) return null;
 
   const source = await sourceFor(request, env);
   if (!source) return unauthorized();
+  if (batchRoute) return handleBatchRoute(batchRoute, request, env, url, source);
 
   if (isAgentList) {
     if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, { Allow: 'GET' });

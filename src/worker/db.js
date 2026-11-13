@@ -488,6 +488,12 @@ const LEAD_SORTS = Object.freeze({
 });
 
 export async function upsertDataset(db, meta = {}) {
+  await upsertDatasetStatement(db, meta).run();
+}
+
+/** The dataset upsert as one bound statement, for a caller that writes a
+ *  whole batch in one transaction (lead-batches.js). */
+export function upsertDatasetStatement(db, meta = {}) {
   const key = requireString(meta.key, 'key');
   const business = requireString(meta.business, 'business');
   const title = requireString(meta.title, 'title');
@@ -495,7 +501,7 @@ export async function upsertDataset(db, meta = {}) {
   const tierWarm = requireInt(meta.tiers?.warm, 'tiers.warm');
   const at = nowIso();
 
-  await db.prepare(
+  return db.prepare(
     `INSERT INTO datasets (key, business, title, subtitle, collected, method, scoring, tier_hot, tier_warm, row_count, imported_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET
@@ -507,12 +513,17 @@ export async function upsertDataset(db, meta = {}) {
     key, business, title,
     meta.subtitle ?? null, meta.collected ?? null, meta.method ?? null, meta.scoring ?? null,
     tierHot, tierWarm, Number.isInteger(meta.count) ? meta.count : 0, at,
-  ).run();
+  );
 }
 
 /** Facts only. Never references lead_state — the importer must not be able
  *  to touch what the person owns. */
 export async function upsertLead(db, row = {}) {
+  await upsertLeadStatement(db, row).run();
+}
+
+/** The lead upsert as one bound statement (see upsertDatasetStatement). */
+export function upsertLeadStatement(db, row = {}) {
   const dataset = requireString(row.dataset, 'dataset');
   const id = requireString(row.id, 'id');
   const business = requireString(row.business, 'business');
@@ -555,11 +566,11 @@ export async function upsertLead(db, row = {}) {
   const args = LEAD_COLUMNS.map((c) => values[c]);
   const setClause = LEAD_COLUMNS.filter((c) => c !== 'uid').map((c) => `${c} = excluded.${c}`).join(', ');
 
-  await db.prepare(
+  return db.prepare(
     `INSERT INTO leads (${LEAD_COLUMNS.join(', ')})
      VALUES (${LEAD_COLUMNS.map(() => '?').join(', ')})
      ON CONFLICT(uid) DO UPDATE SET ${setClause}`,
-  ).bind(...args).run();
+  ).bind(...args);
 }
 
 export async function listLeads(db, filter = {}) {
