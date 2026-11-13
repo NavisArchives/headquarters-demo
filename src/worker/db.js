@@ -2332,6 +2332,12 @@ export async function getOverview(db) {
   };
 }
 
+/** Each list's meta, in the shape getLeadsWorkspace gives it, without its rows. */
+export async function getLeadDatasets(db) {
+  const { results } = await db.prepare('SELECT * FROM datasets ORDER BY key').bind().all();
+  return { datasets: (results ?? []).map((dataset) => ({ meta: { ...dataset, tiers: { hot: dataset.tier_hot, warm: dataset.tier_warm } } })) };
+}
+
 export async function getLeadsWorkspace(db) {
   const [leads, datasets, contexts, drafts, profile] = await Promise.all([
     listLeads(db), db.prepare('SELECT * FROM datasets ORDER BY key').bind().all(),

@@ -73,20 +73,21 @@ export async function renderLeads(ctx) {
 
   /* ---------------- data ---------------- */
 
-  const listed = await apiFetch('/api/leads');
-  const leads = (listed?.leads ?? []).map(normalizeLead);
 
   // Dataset titles and the notes on how each list was built live behind the
   // workspace route; a failure there costs a nicer name, nothing more.
   const listTitles = {};
   let datasetMeta = [];
-  const [workspace, profileLoaded, gmail, replies, funnel] = await Promise.all([
-    apiFetch('/api/leads/workspace').catch(() => null),
+  // Everything at once: from Lima each read is a round trip to Europe (13 Nov).
+  const [listed, workspace, profileLoaded, gmail, replies, funnel] = await Promise.all([
+    apiFetch('/api/leads'),
+    apiFetch('/api/leads/workspace?only=datasets').catch(() => null),
     loadProfile(),
     gmailStatus(),
     fetchReplies(),
     fetchReviews('open'),
   ]);
+  const leads = (listed?.leads ?? []).map(normalizeLead);
   if (workspace?.datasets) {
     datasetMeta = workspace.datasets.map((d) => d.meta).filter(Boolean);
     for (const meta of datasetMeta) listTitles[meta.key] = meta.title || meta.key;

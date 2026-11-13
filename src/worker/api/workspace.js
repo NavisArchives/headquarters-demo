@@ -1,4 +1,4 @@
-import { getLeadsWorkspace, mergeLeadProgress, saveDraft, clearDraft, getLead, ValidationError } from '../db.js';
+import { getLeadsWorkspace, getLeadDatasets, mergeLeadProgress, saveDraft, clearDraft, getLead, ValidationError } from '../db.js';
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 export async function handleWorkspace(request, env, url) {
   const path = url.pathname;
@@ -7,6 +7,11 @@ export async function handleWorkspace(request, env, url) {
   // browser's storage. This file used to shadow it from an earlier checkpoint.
   if (!['/api/leads/workspace', '/api/progress', '/api/leads/workspace/draft'].includes(path)) return null;
   try {
+    // The Leads screen only needs the lists' names and notes: one small query,
+    // not every lead a second time (6.8 MB, ~5.6 s from Lima; 13 Nov).
+    if (request.method === 'GET' && path === '/api/leads/workspace' && url.searchParams.get('only') === 'datasets') {
+      return json(await getLeadDatasets(env.DB));
+    }
     if (request.method === 'GET' && path === '/api/leads/workspace') return json(await getLeadsWorkspace(env.DB));
     if (request.method === 'GET' && path === '/api/progress') return json((await getLeadsWorkspace(env.DB)).progress);
     if (request.method === 'PUT' && path === '/api/progress') return json(await mergeLeadProgress(env.DB, await request.json()));
