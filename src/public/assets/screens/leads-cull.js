@@ -108,7 +108,11 @@ export function openCulling(leads, { onChanged } = {}) {
   const session = createSession({ toast, onChange: () => { bar.paint(); paintRows(); } });
   const bar = sessionBar(session, {
     el,
-    counts: () => ({ done: rows.filter((l) => session.openedUids.has(l.uid)).length, total: rows.length }),
+    // The same base as « x / y noted »: every coded lead of this list and field, whatever the mark filter.
+    counts: () => {
+      const base = cullView(leads, { ...view, mark: 'all' });
+      return { done: base.filter((l) => session.openedUids.has(l.uid)).length, total: base.length };
+    },
   });
   session.checkUnfinished();
 
