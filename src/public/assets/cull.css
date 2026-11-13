@@ -4,7 +4,7 @@
 
 .cull {
   position: fixed; inset: 0; z-index: 70; overscroll-behavior: contain;
-  display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; gap: 14px;
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 14px;
   padding: 22px max(16px, calc((100vw - 1100px) / 2)) 16px;
   background: var(--ground); color: var(--ink);
 }
@@ -14,7 +14,19 @@
 .cull-head-end { display: flex; align-items: center; gap: 12px; }
 .cull-counter { margin: 0; font-family: var(--mono); font-size: var(--micro); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
-.cull-filters { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.cull-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+/* Calmer header (13 Nov): the list and the field are two compact menus on every
+   screen; the status is one small segmented control. */
+.cull-markets, .cull-fields { display: none !important; }
+.cull-market-select, .cull-field-select { display: block; min-height: 36px; max-width: 260px; }
+.cull-marks-filter { flex-wrap: nowrap; gap: 0; border: 1px solid var(--line); border-radius: 999px; padding: 2px; }
+.cull-marks-filter .cull-chip { border: 0; min-height: 30px; padding: 0 12px; }
+.cull-progress { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.cull-progress-bar { display: block; width: 120px; height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; flex: none; }
+.cull-progress-bar > i { display: block; height: 100%; width: 0; background: var(--green); transition: width .3s ease; }
+.cull-progress .cull-counter { margin: 0; font-size: 13px; color: var(--muted); letter-spacing: 0; text-transform: none; font-family: inherit; }
+.cull-say { font: inherit; font-size: 15px; width: 34px; height: 34px; border-radius: 999px; border: 1px solid var(--line); background: transparent; cursor: pointer; }
+.cull-say.is-on { border-color: var(--green); }
 .cull-seg { display: flex; flex-wrap: wrap; gap: 6px; }
 .cull-chip {
   font: inherit; font-size: 13px; min-height: 34px; padding: 0 13px; border-radius: 999px; cursor: pointer;
@@ -49,8 +61,8 @@
 .cull-keys { margin: 0; font-size: 12px; color: var(--muted); }
 
 /* The list dropdown is the phone's; desktops keep the chips. Short chip labels likewise. */
-.cull-market-select, .cull-field-select { display: none; }
-.cull-fields[hidden], .cull-field-select[hidden] { display: none !important; }
+/* (The two menus show on every screen since 13 Nov; see .cull-filters above.) */
+.cull-fields[hidden], .cull-field-select[hidden], .cull-market-select[hidden] { display: none !important; }
 .cull-chip .s { display: none; }
 
 /* G/I/N/D and the rest: LEADS's « seen: … » hint, and whether a row may be emailed. */
@@ -160,10 +172,10 @@ body:has(.cull-sheet) .toast { bottom: auto; top: calc(14px + env(safe-area-inse
    which would beat the hidden attribute, so hidden is made explicit here. */
 .cull-head-end .chip-btn[hidden] { display: none !important; }
 
-/* The session bar (13 Nov): record, clock, sites opened, say codes. */
-.cull-session { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+/* The record control, beside Close (13 Nov). */
+.cull-session { display: flex; align-items: center; gap: 10px; }
 .cull-rec.is-recording { color: var(--red, #E08A84); border-color: currentColor; }
-.cull-clock { font-family: var(--mono); font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; min-width: 5ch; }
+.cull-clock { font-family: var(--mono); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; min-width: 5ch; }
 .cull-done { font-family: var(--mono); font-size: var(--micro); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 /* A card whose site was opened stays marked. */
 .cull-row.is-opened { background: var(--soft-2); }

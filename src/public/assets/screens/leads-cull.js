@@ -101,19 +101,19 @@ export function openCulling(leads, { onChanged } = {}) {
   close.type = 'button';
   close.addEventListener('click', () => shut());
   const headEnd = el('div', 'cull-head-end');
-  headEnd.append(counter, docs, close);
+  // One quiet progress line under the title instead of two loud counters (13 Nov).
+  const progress = el('div', 'cull-progress');
+  const progressBar = el('span', 'cull-progress-bar');
+  const progressFill = el('i');
+  progressBar.append(progressFill);
+  progress.append(progressBar, counter);
+  titleBox.append(progress);
   head.append(titleBox, headEnd);
 
   // Talk while you click (13 Nov): record, a clock, sites opened, « Say codes ».
-  const session = createSession({ toast, onChange: () => { bar.paint(); paintRows(); } });
-  const bar = sessionBar(session, {
-    el,
-    // The same base as « x / y noted »: every coded lead of this list and field, whatever the mark filter.
-    counts: () => {
-      const base = cullView(leads, { ...view, mark: 'all' });
-      return { done: base.filter((l) => session.openedUids.has(l.uid)).length, total: base.length };
-    },
-  });
+  const session = createSession({ toast, onChange: () => { bar.paint(); paintFilters(); paintRows(); } });
+  const bar = sessionBar(session, { el });
+  headEnd.append(bar, docs, close);
   session.checkUnfinished();
 
   const filters = el('div', 'cull-filters');
@@ -137,7 +137,7 @@ export function openCulling(leads, { onChanged } = {}) {
   list.setAttribute('role', 'listbox');
   const keys = el('p', 'cull-keys');
 
-  root.append(head, bar, filters, list, keys);
+  root.append(head, filters, list, keys);
   document.body.appendChild(root);
   // The page behind must not scroll while the layer is up (phones especially).
   const html = document.documentElement;
@@ -164,14 +164,29 @@ export function openCulling(leads, { onChanged } = {}) {
     return b;
   }
 
+  /** Only lists that have leads here; the Travel stays are the whole view or none of it.
+   *  Runs before the rows are picked, so the view and the rows always agree. */
+  function settleMarket() {
+    const counts = cullCounts(leads, 'all');
+    const markets = MARKETS.filter((m) => counts.byMarket[m.v] > 0);
+    const onlyPersonal = markets.length > 0 && markets.every((m) => isPersonal(m.v));
+    if (onlyPersonal && view.market !== markets[0].v) view.market = markets[0].v;
+    if (!onlyPersonal && (isPersonal(view.market) || (view.market !== 'all' && !markets.some((m) => m.v === view.market)))) view.market = 'all';
+    return { markets, onlyPersonal };
+  }
+
   function paintFilters() {
     const counts = cullCounts(leads, 'all');
+    // Only lists that have leads here. The Travel stays come only from the Travel list
+    // tab (leads.js scopes what is passed in), so they never sit beside outreach lists.
+    const { markets, onlyPersonal } = settleMarket();
     marketRow.replaceChildren(
       segButton(`All · ${counts.all}`, view.market === 'all', () => setView({ market: 'all' })),
-      ...MARKETS.map((m) => segButton(`${m.v} · ${m.label} · ${counts.byMarket[m.v]}`, view.market === m.v, () => setView({ market: m.v }))),
+      ...markets.map((m) => segButton(`${m.v} · ${m.label} · ${counts.byMarket[m.v]}`, view.market === m.v, () => setView({ market: m.v }))),
     );
     const travel = isPersonal(view.market);
-    const options = [['all', `List: All · ${counts.all}`], ...MARKETS.map((m) => [m.v, `List: ${m.v} · ${m.label} · ${counts.byMarket[m.v]}`])];
+    marketPick.hidden = onlyPersonal;
+    const options = [['all', `All lists · ${counts.all}`], ...markets.filter((m) => !isPersonal(m.v)).map((m) => [m.v, `${m.v} · ${m.label} · ${counts.byMarket[m.v]}`])];
     marketPick.replaceChildren(...options.map(([v, label]) => { const o = el('option', null, label); o.value = v; return o; }));
     marketPick.value = view.market;
     markRow.replaceChildren(...filtersFor(view.market).map((f) => segButton(f.label, view.mark === f.v, () => setView({ mark: f.v }), f.short)));
@@ -184,17 +199,20 @@ export function openCulling(leads, { onChanged } = {}) {
       segButton(`All fields · ${fc.all}`, view.field === 'all', () => setView({ field: 'all' }), 'All'),
       ...fields.map((f) => segButton(`${f.label} · ${fc[f.v]}`, view.field === f.v, () => setView({ field: f.v }), f.short)),
     );
-    fieldPick.replaceChildren(...[['all', `Field: All · ${fc.all}`], ...fields.map((f) => [f.v, `Field: ${f.label} · ${fc[f.v]}`])]
+    fieldPick.replaceChildren(...[['all', `All fields · ${fc.all}`], ...fields.map((f) => [f.v, `${f.label} · ${fc[f.v]}`])]
       .map(([v, label]) => { const o = el('option', null, label); o.value = v; return o; }));
     fieldPick.value = view.field;
     const c = cullCounts(leads, view.market, travel ? 'all' : view.field);
+    const base = cullView(leads, { ...view, mark: 'all' });
+    const opened = base.filter((l) => session.openedUids.has(l.uid)).length;
     counter.textContent = travel
-      ? `${c.decided} / ${c.total} decided · ${c.email} ✉ · ${c.form} ✎ · ${c.skipped} ✕`
-      : `${c.noted} / ${c.total} noted · ${c.skipped} skipped · ${c.priority} ★`;
+      ? `${c.decided} decided of ${c.total} · ${c.email} ✉ · ${c.form} ✎ · ${c.skipped} skipped`
+      : `${c.noted} noted · ${opened} opened · ${c.skipped} skipped of ${c.total}`;
+    progressFill.style.width = `${c.total ? Math.round((100 * (travel ? c.decided : c.noted + c.skipped)) / c.total) : 0}%`;
     docs.hidden = !travel;
     sub.textContent = travel
       ? 'Your own list: open each place, then decide. Nothing is sent from HQ; you write from your own Gmail or their page.'
-      : 'Open a site, look, then say its code and what you see in the LEADS chat.';
+      : (session.recording ? 'Recording. Open a site, then say what you see.' : 'Open each site and note what a visitor would notice.');
     keys.textContent = travel
       ? '↑ ↓ move · Enter open site · 1 ✉ email myself · 2 ✎ their form · 3 ✕ skip · Esc close'
       : '↑ ↓ move · Enter open site · 1 ✓ noted · 2 ✕ skip · 3 ★ priority · Esc close';
@@ -299,6 +317,7 @@ export function openCulling(leads, { onChanged } = {}) {
   }
 
   function paint() {
+    settleMarket();
     rows = cullView(leads, view);
     if (at >= rows.length) at = Math.max(rows.length - 1, 0);
     paintFilters();

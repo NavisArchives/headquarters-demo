@@ -199,31 +199,35 @@ export function createSession({ onChange = () => {}, reviewer = '', toast = () =
   return s;
 }
 
-/** The bar: Record / Finish, the clock, sites opened, « Say codes ». */
-export function sessionBar(session, { counts = () => ({ done: 0, total: 0 }), el }) {
+/** The record control (13 Nov, « slightly overwhelming »): idle it is one
+ *  « ● Record » button; while recording, « ■ Finish », the clock and a small
+ *  speaker toggle for « Say codes ». The sites-opened count lives in the progress line. */
+export function sessionBar(session, { el }) {
   const bar = el('div', 'cull-session');
-  const rec = el('button', 'btn cull-rec');
+  const rec = el('button', 'chip-btn cull-rec');
   rec.type = 'button';
   const clock = el('b', 'cull-clock');
-  const count = el('span', 'cull-done');
-  const say = el('button', 'cull-chip cull-say');
+  const say = el('button', 'cull-say');
   say.type = 'button';
-  say.title = 'Says the code out loud when a site opens, so the recording names each card';
-  const resume = el('button', 'btn small cull-recover', 'Download unfinished recording');
+  const resume = el('button', 'chip-btn cull-recover', 'Download unfinished recording');
   resume.type = 'button';
   resume.addEventListener('click', () => session.saveFile(Date.now()));
   rec.addEventListener('click', () => (session.recording ? session.finish() : session.start()));
   say.addEventListener('click', () => session.setSayCodes(!session.sayCodes));
-  bar.append(rec, clock, count, say, resume);
+  bar.append(resume, clock, say, rec);
 
   const paint = () => {
     rec.textContent = session.recording ? '■ Finish' : '● Record';
     rec.classList.toggle('is-recording', session.recording);
+    clock.hidden = !session.recording;
+    say.hidden = !session.recording;
     clock.textContent = clockText(session.elapsedMs());
-    const c = counts();
-    count.textContent = `${c.done} / ${c.total} opened`;
-    say.textContent = session.sayCodes ? 'Say codes: on' : 'Say codes: off';
+    say.textContent = session.sayCodes ? '🔊' : '🔈';
     say.classList.toggle('is-on', session.sayCodes);
+    const sayLabel = session.sayCodes ? 'Say codes: on (says « B 9 » when a site opens)' : 'Say codes: off';
+    say.title = sayLabel;
+    say.setAttribute('aria-label', sayLabel);
+    say.setAttribute('aria-pressed', session.sayCodes ? 'true' : 'false');
     resume.hidden = !session.unfinished;
   };
   bar.paint = paint;
