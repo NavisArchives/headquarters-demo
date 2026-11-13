@@ -130,3 +130,24 @@ describe('the toast', () => {
     expect(importMessage([{ key: 'c', rows: 3, result: 'failed', error: 'x' }])).toBe('Not imported: c (x)');
   });
 });
+
+describe('tokens kept as their SHA-256 only', () => {
+  it('accepts the token whose hash is configured, and nothing else', async () => {
+    await withDb(async (d) => {
+      const raw = 'n'.repeat(40);
+      const e = { DB: d, INTAKE_TOKEN_NIRMATA_SHA256: await sha256Hex(raw) };
+      const ask = (token) => handleIntake(new Request('http://hq.test/api/intake/lead-batches', { headers: { Authorization: `Bearer ${token}` } }), e, new URL('http://hq.test/api/intake/lead-batches'));
+      expect((await ask(raw)).status).toBe(200);
+      expect((await ask('m'.repeat(40))).status).toBe(401);
+      expect((await ask(await sha256Hex(raw))).status).toBe(401); // the hash itself is not a token
+    });
+  }, 30000);
+});
+
+describe('the Travel list list stays personal', () => {
+  it('is never imported as a batch', async () => {
+    await withDb(async (d) => {
+      await expect(receiveBatch(d, 'leads', 'travel-volunteer-stays', file([row(1)], { key: 'travel-volunteer-stays' }))).rejects.toThrow(/personal list/);
+    });
+  }, 30000);
+});

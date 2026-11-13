@@ -29,7 +29,8 @@ import { insertReview, getReviewByMessageId, createProposedMission, proposalsFor
 import { validateClassification, ClassifierError } from './replies-classify.js';
 import { uidForAddress, movesForward } from './api/gmail.js';
 import { addDays } from '../public/assets/dates.js';
-import { receiveBatch, approveBatch, listBatches } from './lead-batches.js';
+import { receiveBatch, approveBatch, listBatches, sha256Hex } from './lead-batches.js';
+import { isPersonalUid, PERSONAL_REFUSAL } from '../public/assets/personal-lists.js';
 
 /** Who may call, and the secret that proves it. */
 export const INTAKE_SOURCES = Object.freeze({
@@ -94,11 +95,17 @@ export async function sourceFor(request, env) {
   const match = /^Bearer\s+(\S+)\s*$/i.exec(header);
   if (!match) return null;
   let found = null;
+  // A token may be configured as itself or, better, only as its SHA-256
+  // (`<NAME>_SHA256`, written by scripts/setup-intake-tokens.mjs): then the
+  // file every session can read holds no token at all (NIRMATA, 13 Nov).
+  const presentedHash = await sha256Hex(match[1]);
   for (const [source, secretName] of Object.entries(INTAKE_SOURCES)) {
     const secret = env?.[secretName];
-    if (typeof secret !== 'string' || secret.length < TOKEN_MIN) continue;
-    // eslint-disable-next-line no-await-in-loop -- compare every token, always
-    if (await constantTimeEqual(match[1], secret)) found = source;
+    const hash = String(env?.[`${secretName}_SHA256`] ?? '').trim().toLowerCase();
+    /* eslint-disable no-await-in-loop -- compare every token, always */
+    if (typeof secret === 'string' && secret.length >= TOKEN_MIN && await constantTimeEqual(match[1], secret)) found = source;
+    if (/^[0-9a-f]{64}$/.test(hash) && match[1].length >= TOKEN_MIN && await constantTimeEqual(presentedHash, hash)) found = source;
+    /* eslint-enable no-await-in-loop */
   }
   return found;
 }
@@ -357,6 +364,7 @@ async function fileReply(db, input, now) {
 /** An outreach email that went out: stage, follow-up date, and what was sent. */
 async function fileOutreach(db, input, now) {
   const uid = input.lead_uid;
+  if (isPersonalUid(uid)) throw new ValidationError(PERSONAL_REFUSAL, 'lead_uid');
   if (await getLeadStage(db, uid) === null) throw new ValidationError('no lead with that uid', 'lead_uid');
   const at = input.sent_at ?? now.toISOString();
   const moved = await forward(db, uid, 'sent', at);

@@ -13,3 +13,4 @@ HQ.app/
 modules/leads/deploy/.hq-secret
 modules/leads/deploy/.wrangler/
 tools/desktop/build/
+.secrets/
