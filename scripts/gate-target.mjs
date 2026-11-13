@@ -28,3 +28,11 @@ export async function assertDemoServer(base, cookieValue) {
     throw new Error(`${base} is not the demo HQ — the gates only run against \`npm run demo\` (port 8790), never live data`);
   }
 }
+
+/** External fonts are fetched over Andy's connection (Travel) on every page load,
+ *  which kept the gates' « networkidle » from ever arriving (13 Nov). The demo
+ *  falls back to system fonts; nothing the gates measure depends on the webfont. */
+export async function offlineFonts(context) {
+  await context.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+  return context;
+}

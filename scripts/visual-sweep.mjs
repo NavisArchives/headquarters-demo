@@ -27,7 +27,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-import { DEMO_BASE, assertDemoConfigIsLocal, assertDemoServer } from './gate-target.mjs';
+import { DEMO_BASE, assertDemoConfigIsLocal, assertDemoServer, offlineFonts } from './gate-target.mjs';
 
 // The demo HQ only (see gate-target.mjs): `npm run demo` first.
 const BASE = process.env.HQ_BASE || DEMO_BASE;
@@ -602,6 +602,7 @@ async function shoot(spec, width, { state = false } = {}) {
     hasTouch: width <= 480,
   });
   if (!spec.anon) await context.addCookies([cookie]);
+  await offlineFonts(context);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -667,6 +668,7 @@ for (const state of pick(STATES)) {
 if (!ONLY.length) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'dark' });
   await context.addCookies([cookie]);
+  await offlineFonts(context);
   const page = await context.newPage();
   await page.goto(`${BASE}/leads`, { waitUntil: 'networkidle' });
   await openLeadPopup(page);
@@ -717,7 +719,7 @@ function sheetHtml(width, columns, thumb, cap) {
 </body>`;
 }
 
-const sheetPage = await (await browser.newContext({ deviceScaleFactor: 1, colorScheme: 'dark' })).newPage();
+const sheetPage = await (await offlineFonts(await browser.newContext({ deviceScaleFactor: 1, colorScheme: 'dark' }))).newPage();
 for (const [width, columns, thumb, cap] of [[1280, 4, 320, 560], [768, 5, 250, 560], [390, 7, 165, 560]]) {
   if (!shots.some((s) => s.width === width)) continue;
   const tmp = `${OUT}/.sheet-${width}.html`;

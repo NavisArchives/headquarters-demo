@@ -10,7 +10,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-import { DEMO_BASE, assertDemoConfigIsLocal, assertDemoServer } from './gate-target.mjs';
+import { DEMO_BASE, assertDemoConfigIsLocal, assertDemoServer, offlineFonts } from './gate-target.mjs';
 
 // The demo HQ only (see gate-target.mjs): `npm run demo` first.
 const BASE = process.env.HQ_BASE || DEMO_BASE;
@@ -142,6 +142,7 @@ for (const route of ROUTES) {
       hasTouch: w <= 480,
     });
     await context.addCookies([cookie]);
+    await offlineFonts(context);
     const page = await context.newPage();
     await page.goto(BASE + route, { waitUntil: 'networkidle' });
     await page.waitForTimeout(350);
