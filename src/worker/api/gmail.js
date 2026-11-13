@@ -2,7 +2,7 @@ import {
   findLeadUidByEmail, findLeadUidByEmailDomain, getLeadStage, patchLeadState, recordMailTimes,
   STATE_STAGES, nowIso, ValidationError,
 } from '../db.js';
-import { isPersonalUid, PERSONAL_REFUSAL } from '../../public/assets/personal-lists.js';
+import { outreachRefusal } from '../../public/assets/personal-lists.js';
 
 /* ------------------------------------------------------------------------
  * Gmail, through the Mac.
@@ -313,7 +313,11 @@ export async function handleGmail(request, env, url, { fetchImpl = fetch, timeou
     if (route === 'drafts') {
       const to = await request.clone().json().then((b) => b?.to).catch(() => null);
       const uid = env?.DB && typeof to === 'string' && to ? await findLeadUidByEmail(env.DB, to.trim().toLowerCase()) : null;
-      if (isPersonalUid(uid)) return json({ error: PERSONAL_REFUSAL }, 403);
+      const lead = uid ? await env.DB.prepare(
+        'SELECT l.uid, l.dataset, COALESCE(lb.business, l.business) AS business FROM leads l LEFT JOIN lead_business lb ON lb.uid = l.uid WHERE l.uid = ?',
+      ).bind(uid).first() : null;
+      const refusal = lead && outreachRefusal(lead);
+      if (refusal) return json({ error: refusal }, 403);
     }
     return await proxyRoute(base, route, request, { fetchImpl, timeoutMs });
   } catch (error) {

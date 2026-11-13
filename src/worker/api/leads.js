@@ -6,7 +6,7 @@ import { DEFAULT_PROFILE, compose, profileFor } from '../../shared/outreach.js';
 import { buildDesignedEmail } from '../../shared/email-template.js';
 import { runImport } from '../import-leads.js';
 import { importApproved, listBatches } from '../lead-batches.js';
-import { isPersonalDataset, PERSONAL_REFUSAL } from '../../public/assets/personal-lists.js';
+import { outreachRefusal } from '../../public/assets/personal-lists.js';
 
 const COLLECTION = '/api/leads';
 const PROFILE_PATH = '/api/settings/profile';
@@ -165,7 +165,8 @@ async function handleStatePatch(env, uid, request) {
 
 async function handleDraftPut(env, uid, lang, request) {
   const lead = await getLead(env.DB, uid);
-  if (lead && isPersonalDataset(lead.dataset)) return json({ error: PERSONAL_REFUSAL }, 403);
+  const refusal = lead && outreachRefusal(lead);
+  if (refusal) return json({ error: refusal }, 403);
   const body = await readJsonObject(request);
   const draft = await saveDraft(env.DB, uid, lang, body);
   return json({ draft });
@@ -203,7 +204,8 @@ async function handleMyInfoPut(env, request) {
 async function handleCompose(env, uid, url) {
   const lead = await getLead(env.DB, uid);
   if (!lead) return notFound();
-  if (isPersonalDataset(lead.dataset)) return json({ error: PERSONAL_REFUSAL }, 403);
+  const refusal = outreachRefusal(lead);
+  if (refusal) return json({ error: refusal }, 403);
 
   const mode = url.searchParams.get('mode') ?? undefined;
   if (mode !== undefined && !COMPOSE_MODES.includes(mode)) {

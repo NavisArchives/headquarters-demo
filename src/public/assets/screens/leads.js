@@ -30,6 +30,7 @@ import { fetchReviews, scanReplies } from '../replies-ui.js';
 import { loadProfile, openProfileEditor } from './leads-profile.js';
 import { openAddLead } from './add-lead.js';
 import { checkLeadBatches } from '../lead-batches-ui.js';
+import { AGENCIES } from '../personal-lists.js';
 import { openCulling, closeCulling } from './leads-cull.js';
 
 const TAB_KEY = 'hq.leads.business';
@@ -301,7 +302,11 @@ export async function renderLeads(ctx) {
   const cullBtn = el('button', 'chip-btn', 'Quick personalization');
   cullBtn.type = 'button';
   cullBtn.title = 'Open each coded lead\'s site, mark it, dictate your notes by its code';
-  cullBtn.addEventListener('click', () => openCulling(leads, { onChanged: () => refresh() }));
+  // Agencies are culled only from their own tab, client lists never with them (13 Nov).
+  cullBtn.addEventListener('click', () => openCulling(
+    leads.filter((l) => (state.business === AGENCIES) === (l.business === AGENCIES)),
+    { onChanged: () => refresh() },
+  ));
   actions.appendChild(cullBtn);
 
   head.appendChild(actions);
