@@ -4,7 +4,7 @@
 
 .cull {
   position: fixed; inset: 0; z-index: 70; overscroll-behavior: contain;
-  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 14px;
+  display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; gap: 14px;
   padding: 22px max(16px, calc((100vw - 1100px) / 2)) 16px;
   background: var(--ground); color: var(--ink);
 }
@@ -65,7 +65,7 @@
 .cull-badge.is-research { color: var(--muted); background: var(--soft-2); }
 .cull-badge.is-tier { cursor: default; color: var(--muted); background: var(--soft-2); }
 .cull-badge.is-t1 { color: var(--green-deep, var(--ink)); background: var(--soft-2); border: 1px solid currentColor; }
-.cull-seen { color: var(--ink-2) !important; font-style: italic; }
+.cull-seen { color: var(--ink) !important; font-style: italic; font-size: 14px !important; line-height: 1.35; }
 
 /* P · Travel stays: three lines per place (name; town + how to apply; what they offer). */
 .cull-row.is-travel { height: 84px; }
@@ -159,3 +159,13 @@ body:has(.cull-sheet) .toast { bottom: auto; top: calc(14px + env(safe-area-inse
 /* « Documents » is for the Travel tab only. HQ's phone rules give .chip-btn a display,
    which would beat the hidden attribute, so hidden is made explicit here. */
 .cull-head-end .chip-btn[hidden] { display: none !important; }
+
+/* The session bar (13 Nov): record, clock, sites opened, say codes. */
+.cull-session { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.cull-rec.is-recording { color: var(--red, #E08A84); border-color: currentColor; }
+.cull-clock { font-family: var(--mono); font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; min-width: 5ch; }
+.cull-done { font-family: var(--mono); font-size: var(--micro); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+/* A card whose site was opened stays marked. */
+.cull-row.is-opened { background: var(--soft-2); }
+.cull-row.is-opened .cull-code { color: var(--green); }
+.cull-open.is-opened { color: var(--green); border-color: var(--green); }

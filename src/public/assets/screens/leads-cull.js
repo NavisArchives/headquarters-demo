@@ -18,6 +18,7 @@
 import { el } from '../dom.js';
 import { apiFetch, ApiError } from '../api.js';
 import { toast } from '../leads-ui.js';
+import { createSession, sessionBar } from '../cull-session.js';
 import { normalizeLead } from '../leads-lib.js';
 import {
   MARKETS, MARK_FILTERS, TRAVEL_FILTERS, FIELDS, codeOf, marksOf, togglePatch, cullView, cullCounts, fieldCounts,
@@ -103,6 +104,14 @@ export function openCulling(leads, { onChanged } = {}) {
   headEnd.append(counter, docs, close);
   head.append(titleBox, headEnd);
 
+  // Talk while you click (13 Nov): record, a clock, sites opened, « Say codes ».
+  const session = createSession({ toast, onChange: () => { bar.paint(); paintRows(); } });
+  const bar = sessionBar(session, {
+    el,
+    counts: () => ({ done: rows.filter((l) => session.openedUids.has(l.uid)).length, total: rows.length }),
+  });
+  session.checkUnfinished();
+
   const filters = el('div', 'cull-filters');
   const marketRow = el('div', 'cull-seg cull-markets');
   marketRow.setAttribute('aria-label', 'Market');
@@ -124,7 +133,7 @@ export function openCulling(leads, { onChanged } = {}) {
   list.setAttribute('role', 'listbox');
   const keys = el('p', 'cull-keys');
 
-  root.append(head, filters, list, keys);
+  root.append(head, bar, filters, list, keys);
   document.body.appendChild(root);
   // The page behind must not scroll while the layer is up (phones especially).
   const html = document.documentElement;
@@ -203,7 +212,8 @@ export function openCulling(leads, { onChanged } = {}) {
     const c = codeOf(lead);
     const m = marksOf(lead);
     const travel = isPersonal(c.letter);
-    const row = el('div', `cull-row${travel ? ' is-travel' : ''}${i === at ? ' is-at' : ''}${m.skip ? ' is-skip' : ''}`);
+    const seenBefore = session.openedUids.has(lead.uid);
+    const row = el('div', `cull-row${travel ? ' is-travel' : ''}${i === at ? ' is-at' : ''}${m.skip ? ' is-skip' : ''}${seenBefore ? ' is-opened' : ''}`);
     row.setAttribute('role', 'option');
     row.setAttribute('aria-selected', i === at ? 'true' : 'false');
     row.addEventListener('click', (e) => { if (!e.target.closest('button')) { at = i; paintRows(); } });
@@ -248,7 +258,7 @@ export function openCulling(leads, { onChanged } = {}) {
     // An offer found on a job board or portal opens there: their homepage
     // does not show it. The sheet keeps a second button for their site.
     const listing = travel ? listingOf(lead) : null;
-    const open = el('button', 'btn cull-open', listing ? 'Open listing' : 'Open site');
+    const open = el('button', `btn cull-open${seenBefore ? ' is-opened' : ''}`, seenBefore ? '✓ Opened' : (listing ? 'Open listing' : 'Open site'));
     open.type = 'button';
     if (listing) open.title = listing;
     open.disabled = !listing && !lead.website;
@@ -296,6 +306,7 @@ export function openCulling(leads, { onChanged } = {}) {
     const url = (lead && codeOf(lead).letter === 'P' ? listingOf(lead) : null) || lead?.website;
     if (!url) { toast('No site on this lead'); return; }
     window.open(url, '_blank', 'noopener');
+    session.opened(lead, codeOf(lead).code);
   }
 
   let busy = false;
@@ -460,6 +471,8 @@ export function openCulling(leads, { onChanged } = {}) {
   document.addEventListener('keydown', onKey);
 
   function shut() {
+    // Closing never loses a recording: it finishes and saves first.
+    if (session.recording) session.finish();
     closeSheet();
     document.removeEventListener('keydown', onKey);
     root.remove();
