@@ -397,6 +397,23 @@ async function fileReply(db, input, now) {
   return { ref: String(review.id), result: { review_id: review.id, lead_uid: uid, proposed, moved }, existed: false };
 }
 
+/** The 3rd email's template: a short reminder that says the lead is off the prospect list. */
+export const CLOSER_TEMPLATE = 'closer-3rd';
+
+/** After the closer: passed, no follow-up date, a dated note, never offered again. A lead
+ *  that replied, is in talks or was won is left as it is (its email is still logged). */
+async function closeAfterCloser(db, uid, at) {
+  const note = `closed after 3rd email, removed from prospect list, ${String(at).slice(0, 10)}`;
+  const done = await db.prepare(
+    `UPDATE lead_state SET stage = 'passed', passed_at = COALESCE(passed_at, ?), follow_up = NULL,
+            notes = CASE WHEN COALESCE(notes, '') = '' THEN ? ELSE notes || CHAR(10) || ? END, updated_at = ?
+     WHERE uid = ? AND stage NOT IN ('replied', 'talks', 'won', 'passed')`,
+  ).bind(at, note, note, at, uid).run();
+  if (!done.meta?.changes) return false;
+  await db.prepare("INSERT INTO lead_events (uid, kind, detail, at) VALUES (?, 'stage', 'passed', ?)").bind(uid, at).run();
+  return true;
+}
+
 /** An outreach email that went out: stage, follow-up date, and what was sent. */
 async function fileOutreach(db, input, now) {
   const uid = input.lead_uid;
@@ -411,8 +428,11 @@ async function fileOutreach(db, input, now) {
   await db.prepare('INSERT INTO lead_events (uid, kind, detail, at, batch, template) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(uid, 'sent', detail, at, input.batch ?? null, input.template ?? null).run();
   await recordMailTimes(db, uid, { sentAt: at });
+  // The closer (Andy, 14 Nov: « the 3rd round is a small reminder and a closer, you have been
+  // removed from the prospect list »): once it is logged, the lead is closed for good.
+  const closed = input.template === CLOSER_TEMPLATE ? await closeAfterCloser(db, uid, at) : false;
   const state = await db.prepare('SELECT follow_up FROM lead_state WHERE uid = ?').bind(uid).first();
-  return { ref: uid, result: { lead_uid: uid, moved, follow_up: state?.follow_up ?? null } };
+  return { ref: uid, result: { lead_uid: uid, moved, follow_up: state?.follow_up ?? null, ...(closed ? { closed: true } : {}) } };
 }
 
 /** Files every send of a batch log, each under its own (lead, batch) claim.

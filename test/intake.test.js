@@ -485,6 +485,34 @@ describe('outreach_batch (every send of one batch, in one request; audit 10)', (
     });
   }, 60000);
 
+  it('the closer (template closer-3rd) closes each lead: passed, no follow-up, a dated note, never one in talks', async () => {
+    await withEnv(async (env, database) => {
+      await leads(database, 3);
+      await db.patchLeadState(database, 'clinics/l0', { stage: 'sent', follow_up: '2026-11-20' });
+      await db.patchLeadState(database, 'clinics/l1', { stage: 'sent', notes: 'asked for a call later' });
+      await db.patchLeadState(database, 'clinics/l2', { stage: 'talks' });
+      const body = await (await call(env, { token: TOKENS.INTAKE_TOKEN_LEADS, body: { kind: 'outreach_batch', batch: '2026-11-20-closer', template: 'closer-3rd', sent: sends(3) } })).json();
+      expect(body).toMatchObject({ filed: 3, failed: [] });
+      const st = (uid) => database.prepare('SELECT stage, follow_up, notes FROM lead_state WHERE uid = ?').bind(uid).first();
+      expect(await st('clinics/l0')).toMatchObject({ stage: 'passed', follow_up: null, notes: 'closed after 3rd email, removed from prospect list, 2026-11-16' });
+      expect((await st('clinics/l1')).notes).toBe('asked for a call later\nclosed after 3rd email, removed from prospect list, 2026-11-16'); // the old note stays
+      expect((await st('clinics/l2')).stage).toBe('talks'); // in talks: logged, never closed
+      expect((await database.prepare("SELECT COUNT(*) AS n FROM lead_events WHERE kind = 'sent'").first()).n).toBe(3);
+      expect((await database.prepare("SELECT COUNT(*) AS n FROM lead_events WHERE kind = 'stage' AND detail = 'passed'").first()).n).toBe(2);
+      // logged again: nothing moves twice
+      await call(env, { token: TOKENS.INTAKE_TOKEN_LEADS, body: { kind: 'outreach_batch', batch: '2026-11-20-closer', template: 'closer-3rd', sent: sends(3) } });
+      expect((await database.prepare("SELECT COUNT(*) AS n FROM lead_events WHERE kind = 'stage' AND detail = 'passed'").first()).n).toBe(2);
+    });
+  }, 60000);
+
+  it('any other template closes nothing', async () => {
+    await withEnv(async (env, database) => {
+      await leads(database, 1);
+      await call(env, { token: TOKENS.INTAKE_TOKEN_LEADS, body: { kind: 'outreach_batch', batch: 'b9', template: 'followup', sent: sends(1) } });
+      expect(await db.getLeadStage(database, 'clinics/l0')).toBe('sent');
+    });
+  }, 60000);
+
   it('one send it cannot file is reported, and the rest go through', async () => {
     await withEnv(async (env, database) => {
       await leads(database, 2);
