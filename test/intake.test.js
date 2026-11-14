@@ -431,6 +431,16 @@ describe('outreach_sent (one email that went out)', () => {
     });
   });
 
+  it('keeps the address the email went to (0032): the one named, else the lead address', async () => {
+    await withEnv(async (env, database) => {
+      await aLead(database, { stage: 'shortlist' });
+      await call(env, { body: sent() });
+      await call(env, { body: sent({ batch: 'b-named', to: 'Other@Clinic.example' }) });
+      const rows = (await database.prepare("SELECT batch, sent_to FROM lead_events WHERE uid = 'clinics/morel' AND kind = 'sent' ORDER BY id").all()).results;
+      expect(rows).toEqual([{ batch: '2026-10-27-b2', sent_to: 'f@clinicplast.example' }, { batch: 'b-named', sent_to: 'other@clinic.example' }]);
+    });
+  });
+
   it('the same lead and batch filed twice moves it once; a new batch is a new send', async () => {
     await withEnv(async (env, database) => {
       await aLead(database, { stage: 'shortlist' });

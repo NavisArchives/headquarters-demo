@@ -75,3 +75,13 @@ describe('Andy says he sent it', () => {
     });
   }, 30000);
 });
+
+describe('the address an own send went to (0032)', () => {
+  it('is the lead address at the time of the send', async () => {
+    await withLead(null, async (database) => {
+      await recordOwnSend(database, 'd/a', { mode: 'email', at: '2026-11-02T15:00:00.000Z' });
+      const row = await database.prepare("SELECT sent_to FROM lead_events WHERE uid = 'd/a' AND kind = 'sent'").first();
+      expect(row.sent_to).toBe('a@example.com');
+    });
+  });
+});

@@ -67,3 +67,51 @@ describe('the send list flags the same person (read only)', () => {
     } finally { await dispose(); }
   });
 });
+
+describe('the send list flags a lead whose address changed since it was written to (0032)', () => {
+  it('names the first address, flags the change, and counts it', async () => {
+    const { database, dispose } = await freshDatabase();
+    try {
+      const run = (sql, ...args) => database.prepare(sql).bind(...args).run();
+      await run("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('plastic-surgeons-belgium', 'Plastic surgeons', 'BE', 70, 50, 'x')");
+      const add = (id, email) => run(
+        `INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, languages, imported_at)
+         VALUES (?, 'plastic-surgeons-belgium', ?, 'Plastic surgeons', ?, '', 'x', 'Belgium', ?, 80, 'Hot', '{}', '["NL"]', 'x')`,
+        `plastic-surgeons-belgium/${id}`, id, `Dr ${id} Test`, email);
+      await add('moved', 'clinic@uz.example');
+      await add('same', 'same@x.example');
+      await add('none', 'none@x.example');
+      await run("INSERT INTO lead_events (uid, kind, detail, at, sent_to) VALUES ('plastic-surgeons-belgium/moved', 'sent', 'batch a', '2026-09-30T15:00:00Z', 'home@mail.example')");
+      await run("INSERT INTO lead_events (uid, kind, detail, at, sent_to) VALUES ('plastic-surgeons-belgium/moved', 'sent', 'batch b', '2026-10-07T15:00:00Z', 'clinic@uz.example')");
+      await run("INSERT INTO lead_events (uid, kind, detail, at, sent_to) VALUES ('plastic-surgeons-belgium/same', 'sent', 'batch a', '2026-09-30T15:00:00Z', 'same@x.example')");
+      await run("INSERT INTO lead_events (uid, kind, detail, at) VALUES ('plastic-surgeons-belgium/none', 'sent', 'batch a', '2026-09-30T15:00:00Z')");
+      const q = '?dataset=plastic-surgeons-belgium';
+      const res = await handleIntake(new Request(`https://hq.example/api/intake/send-list${q}`, { headers: { Authorization: `Bearer ${'l'.repeat(40)}` } }), { DB: database, INTAKE_TOKEN_LEADS: 'l'.repeat(40) }, new URL(`https://hq.example/api/intake/send-list${q}`));
+      const body = await res.json();
+      const by = Object.fromEntries(body.leads.map((l) => [l.uid.split('/')[1], l]));
+      expect(by.moved).toMatchObject({ first_sent_to: 'home@mail.example', address_changed_since_send: true });
+      expect(by.same).toMatchObject({ first_sent_to: 'same@x.example', address_changed_since_send: false });
+      expect(by.none).toMatchObject({ first_sent_to: null, address_changed_since_send: false });
+      expect(body.counts.address_changed_since_send).toBe(1);
+    } finally { await dispose(); }
+  });
+});
+
+describe('migration 0032 fills sent_to from the logs that named the address', () => {
+  it('reads « to <address> » from the text, lowercased, and leaves the others empty', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { database, dispose } = await freshDatabase();
+    try {
+      await database.prepare("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('d', 'x', 'D', 70, 50, 'x')").run();
+      await database.prepare("INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, imported_at) VALUES ('d/a', 'd', 'a', 'x', 'A', '', 'x', 'BE', 'a@x.example', 80, 'Hot', '{}', 'x')").run();
+      const ev = (detail) => database.prepare("INSERT INTO lead_events (uid, kind, detail, at) VALUES ('d/a', 'sent', ?, '2026-11-01T00:00:00Z')").bind(detail).run();
+      await ev('batch b1 · template v3 · to A@Clinic.example · message m1');
+      await ev('batch b2 · template v3 · to last@x.example');
+      await ev('batch b3 · template v3 · message m3');
+      const update = readFileSync(new URL('../migrations/0032_lead_events_sent_to.sql', import.meta.url), 'utf8').split('ALTER TABLE lead_events ADD COLUMN sent_to TEXT;')[1];
+      await database.prepare(update.replace(/^--.*$/gm, '').trim()).run();
+      const rows = (await database.prepare("SELECT sent_to FROM lead_events WHERE uid = 'd/a' ORDER BY id").all()).results.map((r) => r.sent_to);
+      expect(rows).toEqual(['a@clinic.example', 'last@x.example', null]);
+    } finally { await dispose(); }
+  });
+});

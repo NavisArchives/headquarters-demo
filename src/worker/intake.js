@@ -414,6 +414,14 @@ async function closeAfterCloser(db, uid, at) {
   return true;
 }
 
+/** The address a send went to, lowercased: the one given, else the lead's own, else null. */
+export async function sentToFor(db, uid, given) {
+  const named = String(given ?? '').trim().toLowerCase();
+  if (named) return named;
+  const row = await db.prepare('SELECT lower(trim(email)) AS email FROM leads WHERE uid = ?').bind(uid).first();
+  return row?.email || null;
+}
+
 /** An outreach email that went out: stage, follow-up date, and what was sent. */
 async function fileOutreach(db, input, now) {
   const uid = input.lead_uid;
@@ -425,8 +433,10 @@ async function fileOutreach(db, input, now) {
     .filter(Boolean).join(' · ');
   // The event first: the follow-up rhythm counts the « sent » events.
   // Batch and template as fields too (0031): the funnel groups by them.
-  await db.prepare('INSERT INTO lead_events (uid, kind, detail, at, batch, template) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(uid, 'sent', detail, at, input.batch ?? null, input.template ?? null).run();
+  // The address it went to (0032): the one the log names, else the lead's address now.
+  const sentTo = await sentToFor(db, uid, input.to);
+  await db.prepare('INSERT INTO lead_events (uid, kind, detail, at, batch, template, sent_to) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(uid, 'sent', detail, at, input.batch ?? null, input.template ?? null, sentTo).run();
   await recordMailTimes(db, uid, { sentAt: at });
   // The closer (Andy, 14 Nov: « the 3rd round is a small reminder and a closer, you have been
   // removed from the prospect list »): once it is logged, the lead is closed for good.
