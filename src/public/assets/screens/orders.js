@@ -171,8 +171,11 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
     const small = compactEmpty && !order;
     card.className = small ? 'ord-start' : 'card ord-card';
     if (order) card.closest?.('.money-card')?.after(card);
+    // Declared here, not in the block below: the order's client is added to it
+    // further down (audit A1: « eyebrow is not defined » after Make it a project).
+    let eyebrow = null;
     if (!small) {
-      const eyebrow = el('p', 'eyebrow');
+      eyebrow = el('p', 'eyebrow');
       eyebrow.append(document.createTextNode('Order'));
       card.append(eyebrow);
     }
@@ -207,7 +210,7 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
       return;
     }
 
-    eyebrow.append(el('span', 'n', `${order.client_name}${order.status === 'ended' ? ' · ended' : ''}`));
+    eyebrow?.append(el('span', 'n', `${order.client_name}${order.status === 'ended' ? ' · ended' : ''}`));
 
     const t = order.totals ?? {};
     const figures = el('div', 'ord-figs');
@@ -514,8 +517,26 @@ function initialsFrom(name) {
  * field comes from the lead's own row, and the lead is marked accepted so the
  * pipeline and the money agree with each other.
  */
+/** The open order a lead already became, found by the « Lead: <uid> » line
+ *  every lead order carries in its notes. */
+export function orderForLead(orders, uid) {
+  const mark = `Lead: ${uid}`;
+  return (orders ?? []).find((o) => o.status !== 'ended'
+    && String(o.notes ?? '').split('\n').some((line) => line.trim() === mark)) ?? null;
+}
+
 export async function leadToProject(lead, { navigate, onChange } = {}) {
-  const clients = await apiFetch('/api/finance/clients').then((b) => b?.clients ?? []).catch(() => []);
+  const [clients, orders] = await Promise.all([
+    apiFetch('/api/finance/clients').then((b) => b?.clients ?? []).catch(() => []),
+    apiFetch('/api/finance/orders').then((b) => b?.orders ?? []).catch(() => []),
+  ]);
+  // Pressed a second time (audit A1): open the order it already made, never a second one.
+  const made = orderForLead(orders, lead.uid);
+  if (made) {
+    toast(`${lead.name} is a project already — opening its order`);
+    await openOrderPopup(made.id, { navigate });
+    return;
+  }
   const existing = clients.find((c) => (lead.email && c.email && c.email.toLowerCase() === lead.email.toLowerCase())
     || c.name.trim().toLowerCase() === String(lead.name || '').trim().toLowerCase());
 
