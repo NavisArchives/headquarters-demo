@@ -151,4 +151,11 @@ describe('the release', () => {
     mkdirSync(join(MAIN, '.claude', 'worktrees', 'release-c84501b'), { recursive: true });
     await refuses({ 'git status --porcelain --untracked-files=no': '' , 'git rev-parse HEAD': 'deadbeef\n' }, ['c84501b'], /not a clean checkout/);
   });
+
+  it('smokes only addresses that answer without a session', async () => {
+    const asked = [];
+    const { sh } = fakeShell();
+    await release(['c84501b'], { sh, fetchImpl: async (url) => { asked.push(url); return { status: 200 }; }, log: quiet });
+    expect(asked).toEqual(['https://hq.example.com/login', 'https://hq.example.com/assets/fonts/fonts.css']);
+  });
 });

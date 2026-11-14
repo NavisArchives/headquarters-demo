@@ -13,7 +13,8 @@
 //               backup (npm run backup), then apply them
 //   4. ff+push  hq-dashboard fast-forwards to the commit, and is pushed
 //   5. deploy   wrangler deploy from the clean worktree; the Version ID is kept
-//   6. smoke    /login and /assets answer on the live address
+//   6. smoke    /login and the public font stylesheet answer 200 on the live
+//               address (everything else under /assets needs a session)
 //   7. sql      each --sql file runs against live D1, after a pre-write backup
 //
 // --dry-run runs only the read-only checks and prints the plan. Nothing here
@@ -119,7 +120,7 @@ export async function release(argv, { sh = defaultSh, fetchImpl = fetch, log = c
     '3. migrations: list what is pending on live D1; if any, back up first, then apply',
     `4. git merge --ff-only ${short} on ${BRANCH}, then git push origin ${BRANCH}`,
     `5. npx wrangler deploy from that worktree, keeping the Version ID`,
-    `6. smoke: ${LIVE}/login and ${LIVE}/assets/app.js`,
+    `6. smoke: ${LIVE}/login and ${LIVE}/assets/fonts/fonts.css`,
     ...(sqlFiles.length ? [`7. back up, then run on live D1: ${sqlFiles.join(', ')}`] : []),
   ];
   say(plan.join('\n'));
@@ -166,12 +167,13 @@ export async function release(argv, { sh = defaultSh, fetchImpl = fetch, log = c
   say(`5. deployed: Version ID ${version}`);
 
   // 6. smoke
-  for (const path of ['/login', '/assets/app.js']) {
+  // Both answer without a session: /assets/app.js does not (401), by design.
+  for (const path of ['/login', '/assets/fonts/fonts.css']) {
     let status = 0;
     try { status = (await fetchImpl(`${LIVE}${path}`, { redirect: 'manual' })).status; } catch { status = 0; }
     if (status !== 200) throw new Stop(`smoke ${path} answered ${status}; roll back with: npx wrangler rollback ${before ?? '<previous id>'}`);
   }
-  say('6. smoke: /login 200, /assets/app.js 200');
+  say('6. smoke: /login 200, /assets/fonts/fonts.css 200');
 
   // 7. D1 write files, after their own backup
   if (sqlFiles.length) {
