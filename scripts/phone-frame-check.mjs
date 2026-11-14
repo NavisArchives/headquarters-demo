@@ -57,6 +57,26 @@ const AUDIT = `(() => {
   for (const f of [...document.querySelectorAll('#main input:not([type=checkbox]):not([type=radio]):not([type=hidden]), #main select, #main textarea')].filter(visible)) {
     if (parseFloat(getComputedStyle(f).fontSize) < 16) problems.push('field under 16 px: ' + name(f));
   }
+  // The floating tab bar (≤ 480 px): nothing to tap may sit under it, a list
+  // that runs on beneath it can scroll its last row clear, and its own tabs are 44 px.
+  const nav = document.querySelector('#nav');
+  const bar = nav && getComputedStyle(nav).position === 'fixed' ? nav.getBoundingClientRect() : null;
+  if (bar) {
+    for (const b of [...document.querySelectorAll('#main button, #main a, #main input, #main select')].filter(visible)) {
+      if (b.closest('.scroll-region')) continue;
+      const r = b.getBoundingClientRect();
+      if (r.bottom > bar.top + 1 && r.top < bar.bottom && r.right > bar.left && r.left < bar.right) problems.push('under the tab bar: ' + name(b));
+    }
+    for (const reg of regions) {
+      const r = reg.getBoundingClientRect();
+      const under = r.bottom - bar.top;
+      if (under > 1 && parseFloat(getComputedStyle(reg).paddingBottom) < under) problems.push('the last row of ' + name(reg) + ' cannot scroll clear of the tab bar');
+    }
+    for (const t of [...nav.querySelectorAll('button')].filter(visible)) {
+      const r = t.getBoundingClientRect();
+      if (r.height < 43.5 || r.width < 43.5) problems.push('tab under 44 px: ' + (t.getAttribute('aria-label') || '') + ' ' + Math.round(r.width) + '×' + Math.round(r.height));
+    }
+  }
   return problems;
 })()`;
 

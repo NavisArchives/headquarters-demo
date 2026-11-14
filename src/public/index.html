@@ -158,7 +158,7 @@
   /* The icons and « More » belong to the phone's bottom bar only. */
   nav.pills button .i, nav.pills button.more { display: none; }
   nav.pills button:hover { color: var(--ink); }
-  nav.pills button[aria-current="true"] { background: var(--green); color: var(--on-green); }
+  nav.pills button[aria-current="page"] { background: var(--green); color: var(--on-green); }
   .chip-btn {
     display: inline-flex; align-items: center; gap: 7px;
     font: inherit; font-size: 13px; color: var(--ink-2);
@@ -907,35 +907,8 @@
        navigation bar): Projects and Finance sit behind « More » (Andy, 23 Oct).
        `header … > nav.pills` outranks the 1000px header grid below, whose
        justify-self: start shrank this fixed bar to its content. */
-    header .topbar-inner > nav.pills {
-      position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
-      justify-self: stretch; width: auto; grid-area: auto;
-      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0;
-      margin: 0; padding: 6px 4px calc(4px + env(safe-area-inset-bottom, 0px));
-      border-radius: 0; border: 0; border-top: 1px solid var(--line);
-      /* Opaque: page text must never read through the labels (NIRMATA F1). */
-      background: var(--ground); backdrop-filter: none;
-      overflow: visible; max-width: none;
-    }
-    nav.pills button {
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-      min-height: 54px; padding: 4px 0; border-radius: 0; background: none;
-      font-family: inherit; font-size: 12px; letter-spacing: 0; text-transform: none;
-      color: var(--muted);
-    }
-    nav.pills button.in-more { display: none; }
-    nav.pills button.more { display: flex; }
-    nav.pills button .l { display: none; }
-    nav.pills button .s { display: inline; line-height: 1.1; }
-    nav.pills button .i {
-      display: grid; place-items: center; width: 56px; height: 30px; border-radius: 999px;
-      transition: background .15s ease;
-    }
-    nav.pills button .i svg { width: 22px; height: 22px; }
-    nav.pills button[aria-current="true"] { background: none; color: var(--ink); }
-    nav.pills button[aria-current="true"] .i { background: var(--green); color: var(--on-green); }
-    nav.pills button[aria-current="true"] .s { font-weight: 600; }
-    main#main { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+    /* The phone tab bar (a floating Liquid Glass capsule, 14 Nov) lives in
+       /assets/phone.css with the rest of the phone layer. */
 
     /* « More »: a bottom sheet with the sections that are not in the bar. */
     .navsheet { position: fixed; inset: 0; z-index: 60; }
@@ -953,8 +926,8 @@
     }
     .navsheet__item .i { display: grid; place-items: center; color: var(--muted); }
     .navsheet__item .i svg { width: 22px; height: 22px; }
-    .navsheet__item[aria-current="true"] { background: color-mix(in srgb, var(--green) 16%, transparent); }
-    .navsheet__item[aria-current="true"] .i { color: var(--green); }
+    .navsheet__item[aria-current="page"] { background: color-mix(in srgb, var(--green) 16%, transparent); }
+    .navsheet__item[aria-current="page"] .i { color: var(--green); }
     @keyframes navsheet-up { from { transform: translateY(100%); } to { transform: none; } }
 
     .chip-btn, .btn, .tab, .x, .sortsel, .picker select, .dd > summary,

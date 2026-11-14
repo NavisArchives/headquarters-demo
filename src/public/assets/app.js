@@ -3,6 +3,7 @@
 
 import { merge, macOnline } from './lib.js';
 import { el, clear, emptyState } from './dom.js';
+import { placeLens, watchBarScroll } from './tabbar.js';
 import { apiFetch, enableApiCache } from './api.js';
 import { watchLeadBatches } from './lead-batches-ui.js';
 import { closeAllModals, toast } from './leads-ui.js';
@@ -126,7 +127,7 @@ function openNavSheet(route) {
   for (const item of NAV.filter((i) => i.more)) {
     const b = el('button', 'navsheet__item');
     b.type = 'button';
-    b.setAttribute('aria-current', String(Boolean(item.match(route))));
+    if (item.match(route)) b.setAttribute('aria-current', 'page');
     b.append(navIcon(item.icon), el('span', null, item.label));
     b.addEventListener('click', () => { close(); navigate(item.path); });
     panel.appendChild(b);
@@ -196,6 +197,8 @@ function initials(email) {
   return local.slice(0, 2).toUpperCase();
 }
 
+watchBarScroll();
+
 function renderNav(route) {
   const nav = document.getElementById('nav');
   clear(nav);
@@ -213,7 +216,7 @@ function renderNav(route) {
     long.setAttribute('aria-hidden', 'true');
     short.setAttribute('aria-hidden', 'true');
     button.append(navIcon(item.icon), long, short);
-    button.setAttribute('aria-current', String(Boolean(item.match(route))));
+    if (item.match(route)) button.setAttribute('aria-current', 'page');
     button.addEventListener('click', () => navigate(item.path));
     nav.appendChild(button);
   }
@@ -222,19 +225,23 @@ function renderNav(route) {
   more.type = 'button';
   more.setAttribute('aria-label', 'More');
   more.setAttribute('aria-haspopup', 'dialog');
-  more.setAttribute('aria-current', String(NAV.some((i) => i.more && i.match(route))));
+  if (NAV.some((i) => i.more && i.match(route))) more.setAttribute('aria-current', 'page');
   const moreLabel = el('span', 's', 'More');
   moreLabel.setAttribute('aria-hidden', 'true');
   more.append(navIcon('more'), moreLabel);
   more.addEventListener('click', () => openNavSheet(route));
   nav.appendChild(more);
   document.querySelector('.navsheet')?.remove();
+  // The phone tab bar's lens slides from the tab you left to the one you are on;
+  // a new screen always starts with the bar at full size.
+  nav.classList.remove('is-compact');
+  placeLens(nav);
 
   // On a phone the strip is narrower than its six sections and scrolls inside
   // itself, so the section you are actually on can start out past the right
   // edge — you land on Missions and the strip shows Headquarters. Bring the
   // current one into view. `block: 'nearest'` keeps the page itself still.
-  const current = nav.querySelector('button[aria-current="true"]');
+  const current = nav.querySelector('button[aria-current="page"]');
   if (current && nav.scrollWidth > nav.clientWidth + 1) {
     current.scrollIntoView({ block: 'nearest', inline: 'center' });
   }

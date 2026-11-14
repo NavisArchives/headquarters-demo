@@ -230,6 +230,9 @@
   .home[data-seg="todo"] .home-main { overflow: hidden; }
   .home[data-seg="todo"] .td-card { flex: 1 1 auto; min-height: 0; }
   .home[data-seg="todo"] .td-card .scroll { flex: 1 1 auto; }
+  /* the card's own foot (Calendar, Open missions) stays clear of the floating tab bar */
+  .home[data-seg="todo"] .td-card { margin-bottom: var(--region-end); }
+  .home[data-seg="todo"] .td-card .scroll-region { padding-bottom: 0; }
   .home .box .scroll { margin-inline: 0; padding-inline: 0; }
   /* the segment already names the list and counts it */
   .home .td-card > .eyebrow { display: none; }

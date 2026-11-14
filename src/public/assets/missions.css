@@ -234,7 +234,8 @@ a.ms-chip:hover { border-color: var(--green); }
   .ms-col { display: none; }
   .ms-col.is-seg-on { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; }
   .ms-col > .ms-eyebrow { display: none; }
-  .ms-list { gap: 10px; }
+  /* the list ends at the screen's foot now (it runs on under the tab bar): no negative bottom margin past it */
+  .ms-list { gap: 10px; margin-bottom: 0; }
 
   .ms-card { gap: 10px; padding: 14px; }
   .ms-card .ms-title { font-size: 17px; }
