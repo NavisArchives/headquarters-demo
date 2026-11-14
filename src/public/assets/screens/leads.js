@@ -92,6 +92,12 @@ export async function renderLeads(ctx) {
     fetchReviews('open'),
   ]);
   const leads = (listed?.leads ?? []).map(normalizeLead);
+  // One letter per inbox (NIRMATA, 14 Nov): how many leads share each address, across every list.
+  const inboxCount = new Map();
+  for (const lead of leads) {
+    const key = String(lead.email || '').trim().toLowerCase();
+    if (key) inboxCount.set(key, (inboxCount.get(key) ?? 0) + 1);
+  }
   if (workspace?.datasets) {
     datasetMeta = workspace.datasets.map((d) => d.meta).filter(Boolean);
     for (const meta of datasetMeta) listTitles[meta.key] = meta.title || meta.key;
@@ -761,6 +767,12 @@ export async function renderLeads(ctx) {
     }
     who.appendChild(name);
     who.appendChild(el('small', null, [lead.subcategory, lead.city].filter(Boolean).join(' · ')));
+    const sharing = inboxCount.get(String(lead.email || '').trim().toLowerCase()) ?? 0;
+    if (sharing > 1) {
+      const chip = el('small', 'inbox-shared', `Shared inbox · ${sharing} leads · one letter per inbox`);
+      chip.title = 'Several leads share this address: write to it once, whichever lead it is filed under.';
+      who.appendChild(chip);
+    }
     row.appendChild(who);
 
     row.appendChild(el('td', null, lead.category));

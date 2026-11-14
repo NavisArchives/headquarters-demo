@@ -53,6 +53,29 @@ async function seed(database) {
   await run("INSERT INTO email_suppression (email, reason, source, at) VALUES ('gone@clinic.be', 'hard_bounce', 'brevo:blocklist', '2026-10-09T00:00:00Z')");
 }
 
+describe('one letter per inbox (NIRMATA, 14 Nov)', () => {
+  it('says how many leads share an address, and the lead it was already written to through', async () => {
+    await withEnv(async (env, database) => {
+      const run = (sql, ...args) => database.prepare(sql).bind(...args).run();
+      await run("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('plastic-surgeons-belgium', 'Plastic surgeons', 'BE', 70, 50, 'x'), ('aesthetic-clinics', 'Clinics', 'C', 70, 50, 'x')");
+      const lead = (ds, id, email) => run(
+        `INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, languages, imported_at)
+         VALUES (?, ?, ?, 'Plastic surgeons', ?, '', 'x', 'Belgium', ?, 80, 'Hot', '{}', '["FR"]', 'x')`, `${ds}/${id}`, ds, id, id, email);
+      await lead('plastic-surgeons-belgium', 'old', 'Info@Shared.be'); // already written to
+      await lead('plastic-surgeons-belgium', 'new1', 'info@shared.be ');
+      await lead('plastic-surgeons-belgium', 'own', 'own@doc.be');
+      await lead('aesthetic-clinics', 'clinic', 'own@doc.be'); // the same inbox, in another list, never written to
+      await run("INSERT INTO lead_events (uid, kind, detail, at) VALUES ('plastic-surgeons-belgium/old', 'sent', 'batch 1', '2026-10-08T08:35:00Z')");
+      const body = await (await get(env, '?dataset=plastic-surgeons-belgium')).json();
+      const by = (id) => body.leads.find((l) => l.uid.endsWith(`/${id}`));
+      expect(by('new1')).toMatchObject({ inbox_leads: 2, inbox_written_via: 'plastic-surgeons-belgium/old' });
+      expect(by('old')).toMatchObject({ inbox_leads: 2, inbox_written_via: null }); // its own send is not « another lead »
+      expect(by('own')).toMatchObject({ inbox_leads: 2, inbox_written_via: null }); // shared across lists, never written
+      expect(body.counts).toMatchObject({ shared_inbox: 3, inbox_already_written: 1 });
+    });
+  }, 60000);
+});
+
 describe('the send list', () => {
   it('gives LEADS every row of one list, with what a batch needs, and counts', async () => {
     await withEnv(async (env, database) => {

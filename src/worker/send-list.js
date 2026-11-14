@@ -52,6 +52,21 @@ export async function readSendList(db, { dataset, stage } = {}) {
      ORDER BY l.score DESC, l.uid`,
   ).bind(key).all();
 
+  // One letter per inbox (NIRMATA, 14 Nov): every lead in HQ that shares an address with
+  // this list, and whether it was written to (a logged send, or marked sent). One read, grouped here.
+  const { results: holders } = await db.prepare(
+    `SELECT lower(trim(o.email)) AS email, o.uid,
+            (EXISTS (SELECT 1 FROM lead_events e WHERE e.uid = o.uid AND e.kind = 'sent') OR s.sent_at IS NOT NULL) AS written
+     FROM leads o LEFT JOIN lead_state s ON s.uid = o.uid
+     WHERE trim(COALESCE(o.email, '')) <> ''
+       AND lower(trim(o.email)) IN (SELECT lower(trim(l.email)) FROM leads l WHERE l.dataset = ? AND trim(COALESCE(l.email, '')) <> '')`,
+  ).bind(key).all();
+  const inbox = new Map();
+  for (const h of holders ?? []) {
+    if (!inbox.has(h.email)) inbox.set(h.email, []);
+    inbox.get(h.email).push({ uid: h.uid, written: Number(h.written) === 1 });
+  }
+
   const all = (results ?? []).map((r) => {
     let languages = [];
     try { languages = JSON.parse(r.languages ?? '[]'); } catch { /* none */ }
@@ -74,6 +89,10 @@ export async function readSendList(db, { dataset, stage } = {}) {
       suppressed: Number(r.suppressed) === 1,
       sent_message_id: messageIdFrom(r.last_sent_detail),
       reply_thread_id: r.reply_thread_id ?? null,
+      // Shared inbox: how many leads share this address, and the other lead it was already
+      // written to through, if any. Send to an inbox once, whichever lead it is filed under.
+      inbox_leads: r.email ? (inbox.get(r.email)?.length ?? 1) : 0,
+      inbox_written_via: r.email ? (inbox.get(r.email) ?? []).find((h) => h.uid !== r.uid && h.written)?.uid ?? null : null,
     };
   });
 
@@ -96,6 +115,8 @@ export async function readSendList(db, { dataset, stage } = {}) {
       has_followup: count((r) => r.has_followup),
       replied: count((r) => r.replied),
       with_hook: count((r) => r.hook),
+      shared_inbox: count((r) => r.inbox_leads > 1),
+      inbox_already_written: count((r) => r.inbox_written_via),
     },
     truncated: picked.length > MAX_ROWS,
     leads: picked.slice(0, MAX_ROWS),
