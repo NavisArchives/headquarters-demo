@@ -1358,7 +1358,8 @@ const STATS = [
 
 export async function renderFinance(ctx) {
   const navigate = ctx?.navigate ?? ((path) => { window.location.href = path; });
-  const root = el('div', 'grid');
+  // On a phone (P6 block 4) the page stays still: the open tab's card is the one region that scrolls.
+  const root = el('div', 'grid phone-frame finance-screen');
   const head = hero('Money', 'in', 'Clients, invoices and payments · amounts in EUR');
   const actions = el('div', 'hero-actions');
   head.append(actions);
@@ -1459,6 +1460,13 @@ export async function renderFinance(ctx) {
     button('Invoice details', issuerEditor),
     yearPick,
   );
+  // On a phone the actions take short labels (P6 block 4); the full name stays the button's name.
+  for (const [long, short] of [['New invoice', '+ New'], ['Invoice details', 'Details']]) {
+    const b = [...actions.querySelectorAll('button')].find((x) => x.textContent === long);
+    if (!b) continue;
+    b.setAttribute('aria-label', long);
+    b.replaceChildren(el('span', 'lbl-long', long), el('span', 'lbl-short', short));
+  }
 
   // Invoices and Orders share one place under the figures, one at a time, so
   // the page itself never scrolls (house rule; NIRMATA, 27 Oct). The tab
@@ -1483,6 +1491,8 @@ export async function renderFinance(ctx) {
     ordersTab.setAttribute('aria-selected', String(tab === 'orders'));
     list.hidden = tab !== 'invoices';
     orders.hidden = tab !== 'orders';
+    list.classList.toggle('scroll-region', tab === 'invoices');
+    orders.classList.toggle('scroll-region', tab === 'orders');
     try { localStorage.setItem(TAB_KEY, tab); } catch { /* not remembered */ }
   }
   showTab();

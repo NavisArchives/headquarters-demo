@@ -102,7 +102,9 @@ export function moneyCard(data) {
 }
 
 export async function renderReports() {
-  const root = el('div', 'reports');
+  // On a phone (P6 block 4): one card at a time behind Funnel · Pipeline · Money,
+  // the page still, the card's body the one region that scrolls.
+  const root = el('div', 'reports phone-frame');
   root.appendChild(hero('The', 'numbers', 'Outreach, pipeline and money · read from HQ, nothing estimated'));
   let by = 'dataset';
   const funnelSlot = el('div');
@@ -117,7 +119,34 @@ export async function renderReports() {
   }));
   drawFunnel(funnel);
   const grid = el('div', 'grid g-2');
-  grid.append(pipelineCard(pipeline), moneyCard(money));
-  root.append(funnelSlot, grid);
+  const pipe = pipelineCard(pipeline);
+  const cash = moneyCard(money);
+  funnelSlot.dataset.pane = 'funnel';
+  pipe.dataset.pane = 'pipeline';
+  cash.dataset.pane = 'money';
+  grid.append(pipe, cash);
+  const body = el('div', 'rep-body scroll-region');
+  body.append(funnelSlot, grid);
+
+  const seg = el('div', 'tabs rep-seg');
+  seg.setAttribute('role', 'tablist');
+  seg.setAttribute('aria-label', 'Reports');
+  const tabs = {};
+  const show = (key) => {
+    root.dataset.seg = key;
+    for (const [k, t] of Object.entries(tabs)) t.setAttribute('aria-selected', String(k === key));
+    body.scrollTop = 0;
+  };
+  for (const [key, label] of [['funnel', 'Funnel'], ['pipeline', 'Pipeline'], ['money', 'Money']]) {
+    const t = el('button', 'tab', label);
+    t.type = 'button';
+    t.setAttribute('role', 'tab');
+    t.dataset.seg = key;
+    t.addEventListener('click', () => show(key));
+    tabs[key] = t;
+    seg.appendChild(t);
+  }
+  show('funnel');
+  root.append(seg, body);
   return root;
 }

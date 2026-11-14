@@ -1129,9 +1129,24 @@
 
   /* The phone rules (D17) and the phone frame (P6) live in /assets/phone.css. */
 
+  /* Reports on a phone (P6 block 4): one card at a time behind the segments. */
+  .tabs.rep-seg { display: none; }
+  @media (max-width: 760px) {
+    .reports > .hero { padding-block: 6px 0; }
+    .reports > .hero h1 { font-size: 30px; }
+    .reports > .hero .sub { display: none; }
+    .tabs.rep-seg { display: flex; flex-wrap: nowrap; gap: 3px; margin: 0; }
+    .rep-seg .tab { flex: 1 1 0; justify-content: center; }
+    .reports .rep-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+    .reports .rep-body > .grid { display: contents; }
+    .reports [data-pane] { display: none; }
+    .reports[data-seg="funnel"] [data-pane="funnel"],
+    .reports[data-seg="pipeline"] [data-pane="pipeline"],
+    .reports[data-seg="money"] [data-pane="money"] { display: block; }
+  }
   /* Reports (audit E18) */
   .reports .rep-tabs { margin: 6px 0 12px; }
-  .reports > .grid { margin-top: var(--gap, 16px); }
+  .reports > .grid, .reports .rep-body > .grid { margin-top: var(--gap, 16px); }
   .reports .rep-table { overflow-x: auto; }
   .reports .rep-table table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .reports .rep-table th {

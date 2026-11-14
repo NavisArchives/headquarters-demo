@@ -39,4 +39,4 @@ export async function offlineFonts(context) {
 
 /** The screens converted to the phone frame (P6); each block adds its own.
  *  Shared by the phone-frame check and the accessibility check. */
-export const FRAMED = ['/missions', '/', '/leads'];
+export const FRAMED = ['/missions', '/', '/leads', '/finance', '/reports'];

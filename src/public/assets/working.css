@@ -393,3 +393,27 @@
 
 /* Finance: Invoices and Orders are tabs; the hidden one takes no space. */
 .card.invoices[hidden] { display: none; }
+
+.finance-screen .lbl-short { display:none; }
+/* ---------- Finance on a phone (P6 block 4, 14 Nov) ----------
+   phone.css draws the frame. One line of title, a compact row of actions,
+   the four figures as a 2 × 2 strip, the Invoices · Orders tabs, and the open
+   tab's card as the one region that scrolls (its desktop scrollers flatten). */
+@media (max-width:760px) {
+  .finance-screen > .hero { padding-block:6px 0; gap:8px; }
+  .finance-screen > .hero h1 { font-size:30px; }
+  .finance-screen > .hero .sub { display:none; }
+  .finance-screen .hero-actions { flex-wrap:nowrap; gap:8px; }
+  .finance-screen .hero-actions > * { flex:0 0 auto; white-space:nowrap; }
+  .finance-screen .hero-actions .finance-year { margin-left:auto; width:96px; min-width:0; flex:0 1 96px; }
+  .finance-screen .lbl-long { display:none; }
+  .finance-screen .lbl-short { display:inline; }
+  .finance-screen .hero-actions .finance-year { flex:0 0 auto; }
+  .finance-screen > .g-cards.g-4 { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; }
+  .finance-screen .card.stat { padding:10px 12px; gap:2px; }
+  .finance-screen .card.stat > h2 { font-size:20px; }
+  .finance-screen .card.stat > .stat-note { display:none; }
+  .finance-screen > .finance-tabs { margin:0; }
+  .finance-screen > .card.invoices, .finance-screen > .scroll-region { flex:1 1 auto; min-height:0; }
+  .finance-screen .split-scroll { height:auto; max-height:none; overflow:visible; }
+}
