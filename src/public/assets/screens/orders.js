@@ -11,6 +11,7 @@ import { dayOf } from '../dates.js';
 import { apiFetch } from '../api.js';
 import { toast, openModal } from '../leads-ui.js';
 import { money, shortMoney, centsFromEuros } from '../finance-lib.js';
+import { identity } from '../identity.js';
 
 const KIND_LABEL = { once: 'one-off', monthly: 'per month', daily: 'per day', hourly: 'per hour' };
 // The two kinds you log by hand, and the words each one is counted in.
@@ -343,7 +344,7 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
       asPackage.addEventListener('click', () => ask('Save as a package', [
         { name: 'name', label: 'Call it', placeholder: 'Website and care' },
         { name: 'brand', label: 'Which business', type: 'select', options: [
-          ['', 'Either'], ['realis', 'Realis Studio'], ['andyssarchives', 'andyssarchives'],
+          ['', 'Either'], ['realis', identity().brandWeb], ['andyssarchives', identity().brandUgc],
         ] },
       ], async (values) => {
         const name = String(values.name || '').trim();

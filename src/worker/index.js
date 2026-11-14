@@ -1,3 +1,4 @@
+import { scrubForDemo } from './demo-scrub.js';
 import fileRegistry from '../../projects.json';
 import demoRegistry from '../../demo/registry.json';
 import { identityFrom, demoStatus } from '../shared/identity.js';
@@ -52,7 +53,7 @@ function text(body, status) {
   });
 }
 
-export default {
+const hq = {
   async fetch(request, env, ctx) {
     setHqTimeZone(env.HQ_TIME_ZONE);
     const url = new URL(request.url);
@@ -241,5 +242,15 @@ export default {
 
     if (url.pathname.startsWith('/api/')) return json({ error: 'Not found' }, 404);
     return Response.redirect(new URL('/', url).toString(), 302);
+  },
+};
+
+// The demo (wrangler.demo.jsonc, DEMO=on) serves no real identity: every text
+// response is rewritten to the demo's (audit F19). Production: untouched.
+export default {
+  ...hq,
+  async fetch(request, env, ctx) {
+    const response = await hq.fetch(request, env, ctx);
+    return env.DEMO === 'on' ? scrubForDemo(response, env) : response;
   },
 };
