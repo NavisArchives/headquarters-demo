@@ -15,6 +15,7 @@ const TOKENS = {
   INTAKE_TOKEN_NIRMATA: 'n'.repeat(40),
   INTAKE_TOKEN_SHORTCUT: 's'.repeat(40),
   INTAKE_TOKEN_EMAIL: 'e'.repeat(40),
+  INTAKE_TOKEN_LEADS: 'l'.repeat(40), // MARKETING's
 };
 
 async function withEnv(fn) {
@@ -476,4 +477,74 @@ describe('outreach_sent (one email that went out)', () => {
       expect((await database.prepare('SELECT COUNT(*) AS n FROM intake_requests').first()).n).toBe(0);
     });
   });
+});
+
+describe('outreach_batch (every send of one batch, in one request; audit 10)', () => {
+  const sends = (n) => Array.from({ length: n }, (_, i) => ({ lead_uid: `clinics/l${i}`, to: `l${i}@clinic.example`, sent_at: '2026-11-16T13:00:00Z' }));
+  const leads = async (database, n) => {
+    for (let i = 0; i < n; i += 1) {
+      // eslint-disable-next-line no-await-in-loop -- setup
+      await aLead(database, { uid: `clinics/l${i}`, email: `l${i}@clinic.example`, stage: 'looked' });
+    }
+  };
+
+  it('MARKETING logs a batch of 60 with its own token, past the old 20 a minute', async () => {
+    await withEnv(async (env, database) => {
+      await leads(database, 60);
+      const res = await call(env, { token: TOKENS.INTAKE_TOKEN_LEADS, body: { kind: 'outreach_batch', batch: '2026-11-16-b1', template: 'v3', sent: sends(60) } });
+      expect(res.status).toBe(201);
+      expect(await res.json()).toMatchObject({ filed: 60, moved: 60, duplicates: 0, failed: [] });
+      expect((await database.prepare("SELECT COUNT(*) AS n FROM lead_events WHERE kind = 'sent'").first()).n).toBe(60);
+      expect(await db.getLeadStage(database, 'clinics/l59')).toBe('sent');
+      // Logged again (or a retry after a timeout): every lead moves once.
+      const again = await (await call(env, { token: TOKENS.INTAKE_TOKEN_LEADS, body: { kind: 'outreach_batch', batch: '2026-11-16-b1', sent: sends(60) } })).json();
+      expect(again).toMatchObject({ filed: 0, duplicates: 60 });
+      expect((await database.prepare("SELECT COUNT(*) AS n FROM lead_events WHERE kind = 'sent'").first()).n).toBe(60);
+    });
+  }, 60000);
+
+  it('one send it cannot file is reported, and the rest go through', async () => {
+    await withEnv(async (env, database) => {
+      await leads(database, 2);
+      const list = [...sends(2), { lead_uid: 'clinics/ghost' }];
+      const body = await (await call(env, { token: TOKENS.INTAKE_TOKEN_LEADS, body: { kind: 'outreach_batch', batch: 'b2', sent: list } })).json();
+      expect(body).toMatchObject({ filed: 2, failed: [{ lead_uid: 'clinics/ghost', error: 'no lead with that uid' }] });
+      expect((await database.prepare("SELECT COUNT(*) AS n FROM intake_requests WHERE idempotency_key = 'sent:clinics/ghost:b2'").first()).n).toBe(0);
+    });
+  }, 60000);
+
+  it('refuses an empty list, more than 300, a lead twice, and MARKETING filing anything but sends', async () => {
+    await withEnv(async (env) => {
+      const post = (body, token = TOKENS.INTAKE_TOKEN_LEADS) => call(env, { token, body });
+      expect((await post({ kind: 'outreach_batch', batch: 'b', sent: [] })).status).toBe(400);
+      const many = Array.from({ length: 301 }, (_, i) => ({ lead_uid: `c/l${i}` }));
+      expect((await post({ kind: 'outreach_batch', batch: 'b', sent: many })).status).toBe(400);
+      expect((await post({ kind: 'outreach_batch', batch: 'b', sent: [{ lead_uid: 'c/a' }, { lead_uid: 'c/a' }] })).status).toBe(400);
+      expect((await post(mission('m'))).status).toBe(400);
+      expect((await post(reply())).status).toBe(400);
+      // The Shortcut cannot log sends at all.
+      expect((await post({ kind: 'outreach_batch', batch: 'b', sent: [{ lead_uid: 'c/a' }] }, TOKENS.INTAKE_TOKEN_SHORTCUT)).status).toBe(400);
+    });
+  }, 60000);
+
+  it('a 300-send log fits in one request; any other body stays under 16 KB', async () => {
+    await withEnv(async (env) => {
+      const big = sends(300).map((s) => ({ ...s, message_id: `<${'m'.repeat(60)}@mail.gmail.com>` }));
+      const res = await call(env, { token: TOKENS.INTAKE_TOKEN_LEADS, body: { kind: 'outreach_batch', batch: 'b3', sent: big } });
+      expect(res.status).not.toBe(413);
+      expect((await call(env, { body: JSON.stringify({ kind: 'mission', x: 'y'.repeat(LIMITS.body) }) })).status).toBe(413);
+    });
+  }, 60000);
+
+  it('NIRMATA keeps its own 20 a minute; MARKETING\'s logs do not use it up', async () => {
+    await withEnv(async (env, database) => {
+      await leads(database, 30);
+      await call(env, { token: TOKENS.INTAKE_TOKEN_LEADS, body: { kind: 'outreach_batch', batch: 'b4', sent: sends(30) } });
+      expect((await call(env, { body: mission('after') })).status).toBe(201);
+      // A NIRMATA batch log larger than its minute is refused whole, not half-filed.
+      const res = await call(env, { body: { kind: 'outreach_batch', batch: 'b5', sent: sends(25) } });
+      expect(res.status).toBe(429);
+      expect((await database.prepare("SELECT COUNT(*) AS n FROM lead_events WHERE kind = 'sent' AND detail LIKE 'batch b5%'").first()).n).toBe(0);
+    });
+  }, 60000);
 });

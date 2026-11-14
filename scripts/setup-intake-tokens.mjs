@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // One command, no values to type (NIRMATA, 13 Nov): makes the intake tokens for
-// NIRMATA and LEADS, keeps each where only its own session reads it, and gives
+// NIRMATA and LEADS (now MARKETING: lead batches and its send logs), keeps each
+// where only its own session reads it, and gives
 // HQ only their SHA-256.
 //
 //   node scripts/setup-intake-tokens.mjs            local HQ (localhost:8787)

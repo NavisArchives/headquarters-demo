@@ -37,21 +37,23 @@ export const INTAKE_SOURCES = Object.freeze({
   nirmata: 'INTAKE_TOKEN_NIRMATA',
   shortcut: 'INTAKE_TOKEN_SHORTCUT',
   email: 'INTAKE_TOKEN_EMAIL',
-  // The LEADS session files lead batches and nothing else; only NIRMATA approves them.
+  // MARKETING's own token (the session was called LEADS when it was made): it
+  // files lead batches and logs the outreach it sends. Only NIRMATA approves batches.
   leads: 'INTAKE_TOKEN_LEADS',
 });
 
 /** What each source may file. A Shortcut is Andy dictating a task; the email
  *  worker files propositions, warm replies, and Andy's own mission@ mails. */
 const KINDS_FOR = Object.freeze({
-  // The Claude sessions (« check the mail », MARKETING) file through NIRMATA's
-  // token: they all report to NIRMATA, so no new secret is needed for them.
-  nirmata: ['mission', 'proposition', 'warm_lead', 'reply', 'outreach_sent'],
+  // The Claude sessions (« check the mail ») file through NIRMATA's token.
+  nirmata: ['mission', 'proposition', 'warm_lead', 'reply', 'outreach_sent', 'outreach_batch'],
   shortcut: ['mission'],
   email: ['mission', 'proposition', 'warm_lead', 'reply'],
-  leads: [],
+  // MARKETING logs what it sent with its own token and allowance (audit 10, 13 Nov):
+  // a 50-email batch logged on NIRMATA's shared 20 a minute hit 429 from the 21st.
+  leads: ['outreach_sent', 'outreach_batch'],
 });
-export const INTAKE_KINDS = Object.freeze(['mission', 'proposition', 'warm_lead', 'reply', 'outreach_sent']);
+export const INTAKE_KINDS = Object.freeze(['mission', 'proposition', 'warm_lead', 'reply', 'outreach_sent', 'outreach_batch']);
 
 export const PROPOSITION_CATEGORIES = Object.freeze({
   brand_deal: 'brand deal',
@@ -75,7 +77,15 @@ export const LIMITS = Object.freeze({
   email: 254,
   perMinute: 20,
   perDay: 500,
+  // A batch log: every send of one batch (agency rule: batches under 300) in one request.
+  batchSends: 300,
+  batchBody: 98_304,
 });
+/** Requests per minute and per day, by source; each logged send counts as one. */
+const RATE_FOR = Object.freeze({
+  leads: { perMinute: 400, perDay: 3000 },
+});
+const rateOf = (source) => RATE_FOR[source] ?? { perMinute: LIMITS.perMinute, perDay: LIMITS.perDay };
 // A token shorter than this is a mistake, not a secret.
 const TOKEN_MIN = 32;
 
@@ -154,6 +164,7 @@ export function validateIntake(body, source) {
   if (!KINDS_FOR[source].includes(kind)) throw new ValidationError(`${source} cannot file a ${kind}`, 'kind');
   if (kind === 'reply') return validateReply(body);
   if (kind === 'outreach_sent') return validateOutreach(body);
+  if (kind === 'outreach_batch') return validateOutreachBatch(body);
 
   const key = text(body.idempotency_key, 'idempotency_key', LIMITS.key, { required: true });
   const out = {
@@ -247,6 +258,25 @@ function validateOutreach(body) {
   };
 }
 
+/** Every send of one batch: { batch, template?, sent: [{ lead_uid, to?, sent_at?, message_id? }] }.
+ *  Each send is filed as its own outreach_sent, under the same (lead, batch) key,
+ *  so a batch logged twice, or partly logged one by one, moves each lead once. */
+function validateOutreachBatch(body) {
+  const batch = text(body.batch, 'batch', LIMITS.batch, { required: true });
+  const template = text(body.template, 'template', LIMITS.batch);
+  if (!Array.isArray(body.sent) || !body.sent.length) throw new ValidationError('sent must be a list of the emails that went out', 'sent');
+  if (body.sent.length > LIMITS.batchSends) throw new ValidationError(`at most ${LIMITS.batchSends} sends in one batch log`, 'sent');
+  const seen = new Set();
+  const sends = body.sent.map((item, i) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new ValidationError(`sent[${i}] must be an object`, `sent[${i}]`);
+    const one = validateOutreach({ ...item, batch, template: item.template ?? template });
+    if (seen.has(one.key)) throw new ValidationError(`sent[${i}]: ${one.lead_uid} is in the list twice`, `sent[${i}]`);
+    seen.add(one.key);
+    return one;
+  });
+  return { kind: 'outreach_batch', batch, sends };
+}
+
 /** "New proposition: Jane Roe → Realis Studio: website request". Built from
  *  the structured fields only: who (a name, else the address's domain), which
  *  brand, which category. Nothing a sender wrote is ever the title. */
@@ -256,7 +286,7 @@ export function propositionTitle({ contact, brand, category }) {
   return `New proposition: ${who} → ${BRANDS[brand]}: ${PROPOSITION_CATEGORIES[category]}`;
 }
 
-const SOURCE_LABEL = Object.freeze({ nirmata: 'NIRMATA', shortcut: 'the iOS Shortcut', email: 'an email' });
+const SOURCE_LABEL = Object.freeze({ nirmata: 'NIRMATA', shortcut: 'the iOS Shortcut', email: 'an email', leads: 'MARKETING' });
 
 function propositionDetail(input, source) {
   const lines = [`Filed by ${SOURCE_LABEL[source]} — unverified.`];
@@ -268,15 +298,16 @@ function propositionDetail(input, source) {
 
 /* --------------------------------------------------------------- writing --- */
 
-async function rateLimited(db, source, now) {
+async function rateLimited(db, source, now, count = 1) {
   const minute = new Date(now.getTime() - 60_000).toISOString();
   const day = new Date(now.getTime() - 86_400_000).toISOString();
   const row = await db.prepare(
     `SELECT SUM(received_at >= ?) AS minute, COUNT(*) AS day
      FROM intake_requests WHERE source = ? AND received_at >= ?`,
   ).bind(minute, source, day).first();
-  if (Number(row?.minute ?? 0) >= LIMITS.perMinute) return 60;
-  if (Number(row?.day ?? 0) >= LIMITS.perDay) return 3600;
+  const rate = rateOf(source);
+  if (Number(row?.minute ?? 0) + count > rate.perMinute) return 60;
+  if (Number(row?.day ?? 0) + count > rate.perDay) return 3600;
   return 0;
 }
 
@@ -381,12 +412,43 @@ async function fileOutreach(db, input, now) {
   return { ref: uid, result: { lead_uid: uid, moved, follow_up: state?.follow_up ?? null } };
 }
 
+/** Files every send of a batch log, each under its own (lead, batch) claim.
+ *  One send that cannot be filed (an unknown uid, the Travel list) is reported
+ *  and frees its claim; the others are filed all the same. */
+async function fileOutreachBatch(db, source, input, now) {
+  const result = { kind: 'outreach_batch', batch: input.batch, filed: 0, moved: 0, duplicates: 0, failed: [] };
+  for (const send of input.sends) {
+    /* eslint-disable no-await-in-loop -- in order; a few hundred small writes */
+    const claim = await db.prepare(
+      `INSERT INTO intake_requests (source, idempotency_key, kind, mission_id, received_at)
+       VALUES (?, ?, 'outreach_sent', NULL, ?)
+       ON CONFLICT(source, idempotency_key) DO NOTHING
+       RETURNING source`,
+    ).bind(source, send.key, now.toISOString()).first();
+    if (!claim) { result.duplicates += 1; continue; }
+    try {
+      const made = await fileOutreach(db, send, now);
+      await db.prepare('UPDATE intake_requests SET ref = ? WHERE source = ? AND idempotency_key = ?').bind(made.ref, source, send.key).run();
+      result.filed += 1;
+      if (made.result.moved) result.moved += 1;
+    } catch (error) {
+      await db.prepare('DELETE FROM intake_requests WHERE source = ? AND idempotency_key = ? AND ref IS NULL')
+        .bind(source, send.key).run();
+      if (!(error instanceof ValidationError)) throw error;
+      result.failed.push({ lead_uid: send.lead_uid, error: error.message });
+    }
+    /* eslint-enable no-await-in-loop */
+  }
+  return { status: result.filed ? 201 : 200, body: result };
+}
+
 /** Files one request. Returns { status, body }. */
 export async function fileIntake(db, source, body, now = new Date()) {
   const input = validateIntake(body, source);
 
-  const retry = await rateLimited(db, source, now);
+  const retry = await rateLimited(db, source, now, input.kind === 'outreach_batch' ? input.sends.length : 1);
   if (retry) return { status: 429, body: { error: 'too many requests' }, retryAfter: retry };
+  if (input.kind === 'outreach_batch') return fileOutreachBatch(db, source, input, now);
 
   // Claim the key first. Losing the claim means this exact request was filed
   // already: answer with what it made, never make a second one.
@@ -514,9 +576,14 @@ export async function handleIntake(request, env, url) {
 
   if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405, { Allow: 'POST' });
   const raw = await request.text();
-  if (raw.length > LIMITS.body) return json({ error: `the body must be at most ${LIMITS.body} bytes` }, 413);
+  // A batch log carries up to 300 sends; everything else stays small.
+  const limit = KINDS_FOR[source].includes('outreach_batch') ? LIMITS.batchBody : LIMITS.body;
+  if (raw.length > limit) return json({ error: `the body must be at most ${limit} bytes` }, 413);
   let body;
   try { body = JSON.parse(raw); } catch { return json({ error: 'the body must be JSON', field: 'body' }, 400); }
+  if (body?.kind !== 'outreach_batch' && raw.length > LIMITS.body) {
+    return json({ error: `the body must be at most ${LIMITS.body} bytes` }, 413);
+  }
 
   try {
     const result = await fileIntake(env.DB, source, body);
