@@ -483,7 +483,8 @@
   .st-looked    { --ssw: #D7E5DA;        --sbd: #C6D9CA;      --spen: #16231B; }
   .st-shortlist { --ssw: #AFCDB6;        --sbd: #9DC0A6;      --spen: #16231B; }
   .st-sent      { --ssw: #7FB093;        --sbd: #6CA283;      --spen: #16231B; }
-  .st-replied   { --ssw: #4E8E6D;        --sbd: #457F61;      --spen: #EAF4EE; }
+  /* Replied: a lighter green with the dark ink (4.9:1; it was pale ink at 3.4:1, axe 14 Nov) */
+  .st-replied   { --ssw: #5A9A78;        --sbd: #4E8E6D;      --spen: #16231B; }
   .st-talks     { --ssw: #2D6A4F;        --sbd: #2D6A4F;      --spen: #EAF4EE; }
   .st-won       { --ssw: #1B4332;        --sbd: #1B4332;      --spen: #EAF4EE; }
   .st-passed    { --ssw: transparent;    --sbd: var(--line);  --spen: var(--muted); }
@@ -673,6 +674,8 @@
   .leads tbody tr:hover td { background: var(--soft-2); }
   .leads tbody tr[aria-selected="true"] td { background: var(--green-soft); }
   .leads tbody tr.done td { opacity: .62; }
+  /* dimmed, the muted sub-line fell to 3:1; the full ink keeps it at 4.5:1 or more (axe, 14 Nov) */
+  .leads tbody tr.done .who-cell small { color: var(--ink); }
   .leads .who-cell b { font-weight: 600; }
   .leads .who-cell small { display: block; color: var(--muted); font-size: 12px; }
   .leads .c-dim { color: var(--muted); }

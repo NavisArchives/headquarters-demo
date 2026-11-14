@@ -36,3 +36,7 @@ export async function offlineFonts(context) {
   await context.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
   return context;
 }
+
+/** The screens converted to the phone frame (P6); each block adds its own.
+ *  Shared by the phone-frame check and the accessibility check. */
+export const FRAMED = ['/missions', '/', '/leads'];

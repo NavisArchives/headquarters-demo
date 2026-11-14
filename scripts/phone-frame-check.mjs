@@ -11,13 +11,11 @@ import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEMO_BASE, assertDemoConfigIsLocal, assertDemoServer, offlineFonts } from './gate-target.mjs';
+import { DEMO_BASE, FRAMED, assertDemoConfigIsLocal, assertDemoServer, offlineFonts } from './gate-target.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = process.env.HQ_BASE || DEMO_BASE;
 
-// The screens converted so far; each block of P6 adds its own.
-export const FRAMED = ['/missions', '/', '/leads'];
 const SIZES = [{ width: 390, height: 844 }, { width: 375, height: 667 }];
 
 function password() {
