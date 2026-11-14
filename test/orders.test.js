@@ -48,7 +48,7 @@ describe('what an order charges', () => {
 
   it('accrues one monthly charge per month, and never a second for the same month', async () => {
     await withOrder(async (database, order) => {
-      await orders.addOrderLine(database, order.id, { kind: 'monthly', description: 'Care', unit_cents: 12000 });
+      await orders.addOrderLine(database, order.id, { kind: 'monthly', description: 'Care', unit_cents: 12000, starts_on: order.started_on });
       await orders.getOrder(database, order.id, { today: '2026-09-22' });
       const again = await orders.getOrder(database, order.id, { today: '2026-09-22' });
       expect(again.entries.filter((e) => e.kind === 'monthly')).toHaveLength(3);
@@ -71,7 +71,7 @@ describe('what an order charges', () => {
 
   it('refuses work against a line that is neither a day nor an hour rate', async () => {
     await withOrder(async (database, order) => {
-      const line = await orders.addOrderLine(database, order.id, { kind: 'monthly', description: 'Care', unit_cents: 12000 });
+      const line = await orders.addOrderLine(database, order.id, { kind: 'monthly', description: 'Care', unit_cents: 12000, starts_on: order.started_on });
       await expect(orders.logOrderWork(database, order.id, { line_id: line.id })).rejects.toThrow(/daily or an hourly line/);
     });
   });
@@ -117,7 +117,7 @@ describe('turning an order into an invoice', () => {
   it('groups each line into one invoice line and stamps every charge', async () => {
     await withOrder(async (database, order) => {
       await orders.addOrderLine(database, order.id, { kind: 'once', description: 'Website build', unit_cents: 300000 });
-      await orders.addOrderLine(database, order.id, { kind: 'monthly', description: 'Care', unit_cents: 12000 });
+      await orders.addOrderLine(database, order.id, { kind: 'monthly', description: 'Care', unit_cents: 12000, starts_on: order.started_on });
       const day = await orders.addOrderLine(database, order.id, { kind: 'daily', description: 'Shoot day', unit_cents: 45000 });
       await orders.logOrderWork(database, order.id, { line_id: day.id, happened_on: '2026-09-10', quantity: 1 });
       await orders.logOrderWork(database, order.id, { line_id: day.id, happened_on: '2026-09-11', quantity: 0.5 });
@@ -150,7 +150,7 @@ describe('turning an order into an invoice', () => {
 
   it('leaves a later month to the next invoice', async () => {
     await withOrder(async (database, order) => {
-      await orders.addOrderLine(database, order.id, { kind: 'monthly', description: 'Care', unit_cents: 12000 });
+      await orders.addOrderLine(database, order.id, { kind: 'monthly', description: 'Care', unit_cents: 12000, starts_on: order.started_on });
       await orders.getOrder(database, order.id, { today: '2026-08-15' });
       await orders.invoiceOrder(database, order.id, { today: '2026-08-15' });
       // September begins; one month accrues and is owed on its own.
@@ -176,7 +176,7 @@ describe('one client, several projects', () => {
       const client = await db.createClient(database, { name: 'One Client', initials: 'OC' });
       const site = await orders.createOrder(database, { client_id: client.id, slug: 'their-site', title: 'Website', started_on: '2026-07-01' });
       const film = await orders.createOrder(database, { client_id: client.id, slug: 'their-film', title: 'Film', started_on: '2026-07-01' });
-      await orders.addOrderLine(database, site.id, { kind: 'monthly', description: 'Care', unit_cents: 12000 });
+      await orders.addOrderLine(database, site.id, { kind: 'monthly', description: 'Care', unit_cents: 12000, starts_on: site.started_on });
       await orders.addOrderLine(database, film.id, { kind: 'daily', description: 'Shoot day', unit_cents: 45000 });
 
       expect((await orders.listOrders(database, { clientId: client.id }))).toHaveLength(2);

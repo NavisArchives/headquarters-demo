@@ -68,7 +68,7 @@ const ORDER_COLUMNS = [
   'currency', 'notes', 'created_at', 'updated_at',
 ].join(', ');
 
-const LINE_COLUMNS = 'id, order_id, kind, description, unit_cents, quantity, position';
+const LINE_COLUMNS = 'id, order_id, kind, description, unit_cents, quantity, position, starts_on';
 const ENTRY_COLUMNS = 'id, order_id, line_id, kind, happened_on, period, quantity, unit_cents, description, invoice_id, created_at';
 
 /** The months an order has run, oldest first: from its start to today, or to
@@ -136,7 +136,11 @@ export async function accrueMonths(db, id, today = hqToday()) {
   const at = nowIso();
   const writes = [];
   for (const line of lines) {
-    for (const period of months) {
+    // A line starts with the order, or later on its own date (0029, audit B10):
+    // never a month before either.
+    const from = line.starts_on && line.starts_on > order.started_on ? line.starts_on : order.started_on;
+    const own = from === order.started_on ? months : monthsDue(from, today, order.ended_on);
+    for (const period of own) {
       if (have.has(`${line.id}:${period}`)) continue;
       writes.push(db.prepare(
         `INSERT INTO order_entries (order_id, line_id, kind, happened_on, period, quantity, unit_cents, description, invoice_id, created_at)
@@ -270,7 +274,7 @@ export async function deleteOrder(db, id) {
 /** Add a line. A `once` line is a charge the moment it is agreed, so it writes
  *  its entry immediately; a monthly line waits for a month to begin, and a
  *  daily or hourly line waits for the work to be logged. */
-export async function addOrderLine(db, id, input = {}) {
+export async function addOrderLine(db, id, input = {}, { today } = {}) {
   assertId(id);
   const order = await db.prepare('SELECT id, started_on FROM orders WHERE id = ?').bind(id).first();
   if (!order) return null;
@@ -279,13 +283,18 @@ export async function addOrderLine(db, id, input = {}) {
   const description = requireText(input.description, 'description');
   const unitCents = assertCents(Number(input.unit_cents), 'unit_cents');
   const quantity = kind === 'once' ? assertQuantity(input.quantity ?? 1) : 1;
+  // A monthly charge (a care plan) starts at go-live: the date given, else the
+  // day it is added — never back at the order's start (audit B10).
+  const startsOn = kind === 'monthly'
+    ? (input.starts_on === undefined || input.starts_on === null || input.starts_on === '' ? (today ?? hqToday()) : assertDate(input.starts_on, 'starts_on'))
+    : null;
 
   const next = await db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM order_lines WHERE order_id = ?')
     .bind(id).first();
   const line = await db.prepare(
-    `INSERT INTO order_lines (order_id, kind, description, unit_cents, quantity, position)
-     VALUES (?, ?, ?, ?, ?, ?) RETURNING ${LINE_COLUMNS}`,
-  ).bind(id, kind, description, unitCents, quantity, Number(next?.n ?? 0)).first();
+    `INSERT INTO order_lines (order_id, kind, description, unit_cents, quantity, position, starts_on)
+     VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING ${LINE_COLUMNS}`,
+  ).bind(id, kind, description, unitCents, quantity, Number(next?.n ?? 0), startsOn).first();
 
   if (kind === 'once') {
     const at = nowIso();
@@ -386,9 +395,16 @@ export async function invoiceOrder(db, id, { subject, upto, today } = {}) {
   const invoice = await createInvoice(db, {
     client_id: order.client_id,
     slug: order.slug ?? null,
+    // An invoice of monthly charges only is named after them (« Care plan ·
+    // 2026-11 »), not after the build the order was opened for (audit B10).
     subject: typeof subject === 'string' && subject.trim()
       ? subject.trim()
-      : [order.title || 'Order', period].filter(Boolean).join(' · '),
+      : [
+        pending.every((e) => e.kind === 'monthly')
+          ? [...new Set(pending.map((e) => e.description))].join(' + ')
+          : (order.title || 'Order'),
+        period,
+      ].filter(Boolean).join(' · '),
     currency: order.currency,
   });
 

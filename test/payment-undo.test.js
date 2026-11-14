@@ -61,7 +61,7 @@ describe('voiding an invoice made from an order', () => {
       // An order's invoice comes out reverse charge, which needs the client's VAT number.
       const client = await db.createClient(database, { name: 'A Client', initials: 'AC', vat_number: 'BE0123456789' });
       const order = await orders.createOrder(database, { client_id: client.id, slug: 'a-project', title: 'Care', started_on: '2026-09-01' });
-      await orders.addOrderLine(database, order.id, { kind: 'monthly', description: 'Care plan', unit_cents: 9000 });
+      await orders.addOrderLine(database, order.id, { kind: 'monthly', description: 'Care plan', unit_cents: 9000, starts_on: '2026-09-01' });
       const made = await orders.invoiceOrder(database, order.id, { today: '2026-10-15' });
       const invoiceId = made.invoice?.id ?? made.id;
       const billed = await database.prepare('SELECT COUNT(*) AS n FROM order_entries WHERE invoice_id = ?').bind(invoiceId).first();

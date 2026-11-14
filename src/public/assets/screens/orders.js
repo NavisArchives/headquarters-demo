@@ -42,7 +42,10 @@ function rateLine(line) {
   const row = el('div', 'ord-line');
   const text = el('div', 'ord-line__text');
   text.append(el('b', null, line.description));
-  const meta = line.kind === 'once' && line.quantity !== 1 ? `${line.quantity} × ${money(line.unit_cents)}` : KIND_LABEL[line.kind];
+  const meta = line.kind === 'once' && line.quantity !== 1
+    ? `${line.quantity} × ${money(line.unit_cents)}`
+    // A monthly line says from when it bills (audit B10).
+    : `${KIND_LABEL[line.kind]}${line.kind === 'monthly' && line.starts_on ? ` · from ${line.starts_on}` : ''}`;
   text.append(el('small', null, meta));
   row.append(text);
   row.append(el('span', `ord-rate k-${line.kind}`, money(line.unit_cents)));
@@ -280,6 +283,8 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
       { name: 'description', label: 'What it is', placeholder: 'Shoot day' },
       { name: 'amount', label: 'Amount (€)', type: 'number', step: '0.01', placeholder: '450' },
       { name: 'quantity', label: 'How many (one-off only)', type: 'number', step: '0.5', value: '1' },
+      // A care plan starts at go-live, not when the order was opened (audit B10).
+      { name: 'starts_on', label: 'Monthly from (go-live)', type: 'date', value: dayOf() },
     ], async (values) => {
       await apiFetch(`/api/finance/orders/${order.id}/lines`, {
         method: 'POST',
@@ -289,6 +294,7 @@ export async function orderCard(slug, { navigate, clients = [], orderId = null, 
           description: values.description,
           unit_cents: centsFromEuros(values.amount, 'amount'),
           quantity: Number(values.quantity) || 1,
+          ...(values.kind === 'monthly' && values.starts_on ? { starts_on: values.starts_on } : {}),
         }),
       });
       toast('Charge added');
