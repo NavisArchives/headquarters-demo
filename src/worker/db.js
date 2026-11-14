@@ -975,6 +975,93 @@ export async function getBankAccounts(db) {
   return BANK_ACCOUNT_DEFAULTS;
 }
 
+/** The two issuers an invoice can be made out from (Andy, 14 Nov: « it will be a switch »).
+ *  Seeded blank, like the issuer: Andy's details live in the settings row, never here.
+ *  Both are paid into the Wise account, always (« always wise iban »). */
+export const PAY_ACCOUNT = 'wise';
+const PROFILE_FIELDS = Object.freeze(['name', 'address', 'tax_id_label', 'vat_number', 'registered_on', 'phone']);
+export const ISSUER_PROFILE_DEFAULTS = Object.freeze([
+  Object.freeze({ id: 'be', label: 'Belgium', name: '', address: '', tax_id_label: 'VAT', vat_number: '', registered_on: '', phone: '' }),
+  Object.freeze({ id: 'ge', label: 'Abroad IE', name: '', address: '', tax_id_label: 'ID', vat_number: '', registered_on: '', phone: '' }),
+]);
+
+export async function getIssuerProfiles(db) {
+  const existing = await getSetting(db, 'issuer_profiles');
+  if (Array.isArray(existing) && existing.length) return existing;
+  await setSetting(db, 'issuer_profiles', ISSUER_PROFILE_DEFAULTS);
+  return ISSUER_PROFILE_DEFAULTS;
+}
+
+/** One profile's printed fields, edited from Your invoice details. `id` and `label` stay. */
+export async function setIssuerProfile(db, id, input = {}) {
+  const profiles = await getIssuerProfiles(db);
+  const at = profiles.findIndex((p) => p.id === id);
+  if (at < 0) throw new ValidationError(`no issuer profile "${id}"`, 'issuer_profile');
+  const next = { ...profiles[at] };
+  for (const field of PROFILE_FIELDS) {
+    if (input[field] === undefined) continue;
+    if (typeof input[field] !== 'string') throw new ValidationError(`${field} must be text`, field);
+    next[field] = input[field].trim();
+  }
+  if (next.registered_on && !/^\d{4}-\d{2}-\d{2}$/.test(next.registered_on)) {
+    throw new ValidationError('registered_on must be a date (YYYY-MM-DD)', 'registered_on');
+  }
+  const all = profiles.map((p, i) => (i === at ? next : p));
+  await setSetting(db, 'issuer_profiles', all);
+  return next;
+}
+
+/** What an invoice keeps of its issuer when a profile is chosen: the profile's printed
+ *  fields, the logo and terms of Your invoice details, and the Wise payment block. */
+async function issuerSnapshot(db, profileId) {
+  const profile = (await getIssuerProfiles(db)).find((p) => p.id === profileId);
+  if (!profile) throw new ValidationError(`no issuer profile "${profileId}"`, 'issuer_profile');
+  if (!String(profile.name ?? '').trim() || !String(profile.address ?? '').trim()) {
+    throw new ValidationError(`the ${profile.label} profile has no name or address yet: fill it in Your invoice details`, 'issuer_profile');
+  }
+  const issuer = await getIssuer(db);
+  const wise = (await getBankAccounts(db)).find((a) => a.id === PAY_ACCOUNT);
+  if (!wise?.iban || wise.closed) throw new ValidationError('the Wise account has no IBAN in Your invoice details', 'bank_account');
+  const printed = Object.fromEntries(PROFILE_FIELDS.map((f) => [f, profile[f] ?? '']));
+  return {
+    profile: profile.id, label: profile.label, ...printed,
+    brand: issuer.name ?? '', tagline: issuer.tagline ?? '', payment_terms_days: issuer.payment_terms_days ?? 30,
+    payment: { payment_name: wise.payment_name ?? '', iban: wise.iban, bic: wise.bic ?? '' },
+  };
+}
+
+/** The issuer half of an edit, resolved before the synchronous header sets: a profile
+ *  brings its snapshot and the Wise account; null goes back to Your invoice details. */
+async function issuerProfileSets(db, patch, current) {
+  const chosen = patch.issuer_profile === undefined ? current?.issuer_profile ?? null : patch.issuer_profile;
+  if (chosen && patch.bank_account !== undefined && patch.bank_account !== PAY_ACCOUNT) {
+    throw new ValidationError('an invoice with an issuer profile is always paid into Wise', 'bank_account');
+  }
+  if (patch.issuer_profile === undefined) return { sets: [], args: [] };
+  if (patch.issuer_profile === null) return { sets: ['issuer_profile = NULL', 'issuer_snapshot = NULL'], args: [] };
+  if (typeof patch.issuer_profile !== 'string') throw new ValidationError('issuer_profile must be a profile id', 'issuer_profile');
+  const snapshot = await issuerSnapshot(db, patch.issuer_profile);
+  const sets = ['issuer_profile = ?', 'issuer_snapshot = ?'];
+  const args = [snapshot.profile, JSON.stringify(snapshot)];
+  if (patch.bank_account === undefined) { sets.push('bank_account = ?'); args.push(PAY_ACCOUNT); }
+  return { sets, args };
+}
+
+/** The issuer of an issued invoice that has not been sent yet (like its account). */
+export async function setInvoiceIssuerProfile(db, id, profileId) {
+  assertId(id);
+  if (profileId === undefined) throw new ValidationError('issuer_profile is required', 'issuer_profile');
+  const current = await db.prepare('SELECT id, sent_on, status, series, issuer_profile FROM invoices WHERE id = ?').bind(id).first();
+  if (!current) return null;
+  if (current.series === ARCHIVE_SERIES) throw new ValidationError(ARCHIVE_READ_ONLY, 'issuer_profile');
+  if (current.sent_on) throw new ValidationError('this invoice was already sent with its issuer on it', 'issuer_profile');
+  if (current.status === 'void') throw new ValidationError('this invoice is void', 'status');
+  const { sets, args } = await issuerProfileSets(db, { issuer_profile: profileId }, current);
+  return withBalance(db, await db.prepare(
+    `UPDATE invoices SET ${[...sets, 'updated_at = ?'].join(', ')} WHERE id = ? RETURNING ${INVOICE_COLUMNS}`,
+  ).bind(...args, nowIso(), id).first());
+}
+
 function assertBankAccountId(value) {
   if (value === null) return null;
   if (typeof value !== 'string' || !/^[a-z0-9_-]{1,20}$/.test(value)) {
@@ -998,9 +1085,12 @@ export async function setInvoiceBankAccount(db, id, accountId) {
   assertId(id);
   if (accountId === undefined) throw new ValidationError('bank_account is required', 'bank_account');
   await assertBankAccountKnown(db, accountId);
-  const current = await db.prepare('SELECT id, sent_on, status, series FROM invoices WHERE id = ?').bind(id).first();
+  const current = await db.prepare('SELECT id, sent_on, status, series, issuer_profile FROM invoices WHERE id = ?').bind(id).first();
   if (!current) return null;
   if (current.series === ARCHIVE_SERIES) throw new ValidationError(ARCHIVE_READ_ONLY, 'bank_account');
+  if (current.issuer_profile && accountId !== PAY_ACCOUNT) {
+    throw new ValidationError('an invoice with an issuer profile is always paid into Wise', 'bank_account');
+  }
   if (current.sent_on) throw new ValidationError('this invoice was already sent with its account on it', 'bank_account');
   if (current.status === 'void') throw new ValidationError('this invoice is void', 'status');
   return withBalance(db, await db.prepare(
@@ -1164,7 +1254,7 @@ const INVOICE_COLUMNS = [
   'id', 'number', 'series', 'seq', 'year', 'client_id', 'slug', 'subject', 'po_number', 'status',
   'issued_on', 'due_on', 'sent_on', 'paid_on', 'currency', 'vat_treatment',
   'subtotal_cents', 'vat_cents', 'total_cents', 'kind', 'request_cents', 'parent_id',
-  'notes', 'bank_account', 'billed_to', 'issuer_entity', 'source', 'chase_snoozed_until', 'created_at', 'updated_at',
+  'notes', 'bank_account', 'billed_to', 'issuer_entity', 'issuer_profile', 'issuer_snapshot', 'source', 'chase_snoozed_until', 'created_at', 'updated_at',
 ].join(', ');
 
 const INVOICE_WRITABLE = Object.freeze([
@@ -1521,12 +1611,15 @@ function invoiceHeaderSets(patch, current) {
 export async function updateInvoice(db, id, patch = {}) {
   assertId(id);
 
-  const current = await db.prepare('SELECT id, number, kind, request_cents FROM invoices WHERE id = ?').bind(id).first();
+  const current = await db.prepare('SELECT id, number, kind, request_cents, issuer_profile FROM invoices WHERE id = ?').bind(id).first();
   if (!current) return null;
   if (current.number !== null) throw new ValidationError('only a draft invoice can be edited', 'status');
   await assertBankAccountKnown(db, patch.bank_account);
+  const issuerPart = await issuerProfileSets(db, patch, current);
 
   const { sets, args } = invoiceHeaderSets(patch, current);
+  sets.push(...issuerPart.sets);
+  args.push(...issuerPart.args);
 
   if (!sets.length) throw new ValidationError('nothing to update', 'patch');
 
@@ -1726,13 +1819,16 @@ export async function saveInvoice(db, id, patch = {}, lines) {
   if (!Array.isArray(lines) || !lines.length) throw new ValidationError('at least one line is required', 'lines');
 
   const current = await db.prepare(
-    'SELECT id, number, kind, request_cents, vat_treatment FROM invoices WHERE id = ?',
+    'SELECT id, number, kind, request_cents, vat_treatment, issuer_profile FROM invoices WHERE id = ?',
   ).bind(id).first();
   if (!current) return null;
   if (current.number !== null) throw new ValidationError('only a draft invoice can be edited', 'status');
   await assertBankAccountKnown(db, patch.bank_account);
+  const issuerPart = await issuerProfileSets(db, patch, current);
 
   const { sets, args } = invoiceHeaderSets(patch, current);
+  sets.push(...issuerPart.sets);
+  args.push(...issuerPart.args);
   const clean = lines.map((line, index) => assertInvoiceLine(line, index));
 
   // The lines about to be written, against the treatment about to be stored —
@@ -2191,9 +2287,9 @@ export async function createPartInvoice(db, parentId) {
        number, seq, year, client_id, slug, subject, po_number, status,
        issued_on, due_on, sent_on, paid_on, currency, vat_treatment,
        subtotal_cents, vat_cents, total_cents, kind, request_cents, parent_id,
-       notes, created_at, updated_at
+       notes, issuer_profile, issuer_snapshot, bank_account, created_at, updated_at
      )
-     VALUES (NULL, NULL, NULL, ?, ?, ?, ?, 'draft', NULL, NULL, NULL, NULL, ?, ?, 0, 0, 0, 'invoice', NULL, ?, ?, ?, ?)
+     VALUES (NULL, NULL, NULL, ?, ?, ?, ?, 'draft', NULL, NULL, NULL, NULL, ?, ?, 0, 0, 0, 'invoice', NULL, ?, ?, ?, ?, ?, ?, ?)
      RETURNING ${INVOICE_COLUMNS}`,
   ).bind(
     parent.client_id,
@@ -2204,6 +2300,10 @@ export async function createPartInvoice(db, parentId) {
     parent.vat_treatment,
     parentId,
     `Part ${part} of ${subject}. Part 1 (${parent.number}) asked for ${parent.requested_cents} cents of a ${parent.total_cents} cent project.`,
+    // The balance is made out from the same issuer as part 1, and paid into the same account.
+    parent.issuer_profile ?? null,
+    parent.issuer_profile ? parent.issuer_snapshot ?? null : null,
+    parent.issuer_profile ? PAY_ACCOUNT : null,
     at,
     at,
   ).first();

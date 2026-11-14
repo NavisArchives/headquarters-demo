@@ -266,6 +266,15 @@ export function bankFor(invoice, issuer = {}) {
 export { defaultBank };
 const bankChoices = (accounts) => accounts.filter((a) => !a.closed).map((a) => [a.id, `${a.label} · ${a.iban}`]);
 
+/** [id, label] pairs for « Issued as »: Your invoice details as today, then each profile.
+ *  A profile with no name or address yet says so; the server refuses it until it is filled. */
+export function issuerChoices(issuer, profiles = []) {
+  return [
+    ['', `Your invoice details${issuer?.name ? ` (${issuer.name})` : ''}`],
+    ...profiles.map((p) => [p.id, p.name && p.address ? `${p.label} · ${p.name}` : `${p.label} · details missing`]),
+  ];
+}
+
 /** The account a new draft starts on: the one that matches the default in
  *  Your invoice details, else the first. */
 function defaultBank(accounts, issuer) {
@@ -274,7 +283,30 @@ function defaultBank(accounts, issuer) {
   return (accounts.find((a) => bare(a.iban) === bare(issuer?.iban)) ?? accounts[0])?.id ?? '';
 }
 
-export function paperDoc(invoice, issuer = {}) {
+/** The issuer an invoice was made out from, frozen on it (0034), or null when it has none
+ *  and prints Your invoice details as before. */
+export function issuerSnapshot(invoice) {
+  let snap = invoice?.issuer_snapshot;
+  if (typeof snap === 'string') { try { snap = JSON.parse(snap); } catch { snap = null; } }
+  return snap && typeof snap === 'object' && snap.name ? snap : null;
+}
+
+/** The « From » lines of a profile: address, tax ID, registration date, phone. */
+function profileLines(snap) {
+  return [
+    ...String(snap.address ?? '').split('\n').map((line) => line.trim()).filter(Boolean),
+    snap.vat_number ? `${snap.tax_id_label || 'Tax ID'} ${snap.vat_number}` : '',
+    snap.registered_on ? `Registered ${formatDate(snap.registered_on)}` : '',
+    snap.phone ? `Tel. ${snap.phone}` : '',
+  ];
+}
+
+export function paperDoc(invoice, details = {}) {
+  // An invoice made out from a profile prints what it froze; any other prints Your invoice details.
+  const snap = issuerSnapshot(invoice);
+  const issuer = snap
+    ? { ...snap, name: snap.brand || snap.name, bank_accounts: [] }
+    : details;
   const paper = el('article', 'paper');
 
   /* ---- hero ---- */
@@ -329,7 +361,7 @@ export function paperDoc(invoice, issuer = {}) {
       // was never printed — M6. It identifies the legal entity being billed.
       client.company_reg ? `Reg. ${client.company_reg}` : '',
     ]),
-    party('party', 'From', issuer.name, [
+    snap ? party('party', 'From', snap.name, profileLines(snap)) : party('party', 'From', issuer.name, [
       ...String(issuer.address ?? '').split('\n').map((line) => line.trim()).filter(Boolean),
       issuer.vat_number ? `${issuer.tax_id_label || 'Tax ID'} ${issuer.vat_number}` : '',
     ]),
@@ -391,7 +423,7 @@ export function paperDoc(invoice, issuer = {}) {
   pay.append(el('div', 'label', 'Payment details'));
   // The account this invoice asks to be paid into; an invoice from before the
   // choice existed (bank_account null) prints the default from Your invoice details.
-  const bank = bankFor(invoice, issuer);
+  const bank = snap ? (snap.payment ?? {}) : bankFor(invoice, issuer);
   if (bank.payment_name) pay.append(el('div', 'name', bank.payment_name));
   for (const value of [bank.iban, bank.bic]) {
     if (value) pay.append(el('div', 'acct', value));
@@ -666,6 +698,30 @@ async function issuerEditor() {
     });
     notice(dialog, 'Saved. The printed invoice uses these values.');
   }, { cls: 'btn primary', parent: dialog, fields }));
+  const { issuer_profiles: profiles = [] } = await apiFetch(`${base}/issuer`).catch(() => ({}));
+  if (profiles.length) {
+    dialog.append(el('p', 'label', 'Issuer profiles · an invoice picks one in « Issued as »'));
+    for (const profile of profiles) dialog.append(button(`${profile.label} profile`, () => profileEditor(profile), 'btn small'));
+  }
+}
+
+/** One issuer profile. Saving changes the next invoices that pick it; an invoice that
+ *  already picked it keeps what it froze (choose it again on a draft to take the new text). */
+function profileEditor(profile) {
+  const dialog = modal(`${profile.label} profile`);
+  const fields = {};
+  const labels = { name: 'Name', address: 'Address', tax_id_label: 'Tax ID label', vat_number: 'Tax ID', registered_on: 'Registered on', phone: 'Phone' };
+  for (const key of Object.keys(labels)) {
+    fields[key] = input(labels[key], profile[key] ?? '', key === 'address' ? 'textarea' : key === 'registered_on' ? 'date' : 'text');
+    dialog.append(fields[key].wrap);
+  }
+  dialog.append(el('p', 'hint', 'Payment details are always the Wise account.'));
+  dialog.append(action('Save profile', async () => {
+    await send(`${base}/issuer/profiles/${profile.id}`, 'PUT',
+      Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.control.value])));
+    toast(`${profile.label} profile saved`);
+    dialog.close();
+  }, { cls: 'btn primary', parent: dialog, fields }));
 }
 
 /* -------------------------------------------------------- the editor ---- */
@@ -722,15 +778,25 @@ async function openInvoice(ctx, id, state, refresh) {
   fields.subject = input('Subject', invoice.subject ?? '');
   fields.po_number = input('PO number', invoice.po_number ?? '');
   fields.vat_treatment = select('VAT treatment', TREATMENTS, invoice.vat_treatment);
-  const { issuer: issuerNow, bank_accounts: accounts = [] } = await apiFetch(`${base}/issuer`).catch(() => ({}));
+  const { issuer: issuerNow, bank_accounts: accounts = [], issuer_profiles: profiles = [] } = await apiFetch(`${base}/issuer`).catch(() => ({}));
+  fields.issuer_profile = select('Issued as', issuerChoices(issuerNow, profiles), invoice.issuer_profile ?? '');
   fields.bank_account = select('Bank account', bankChoices(accounts), invoice.bank_account ?? defaultBank(accounts, issuerNow));
+  const paidIntoWise = el('p', 'hint', 'Paid into Wise: both profiles always ask for the Wise IBAN.');
+  const showBank = () => {
+    const profiled = Boolean(fields.issuer_profile.control.value);
+    fields.bank_account.wrap.hidden = profiled;
+    paidIntoWise.hidden = !profiled;
+  };
+  fields.issuer_profile.control.addEventListener('change', showBank);
+  showBank();
   fields.request_cents = input('Requested now (€)', eurosFromCents(invoice.request_cents ?? 0), 'number');
   fields.request_cents.control.step = '0.01';
   fields.request_cents.control.min = '0';
 
   dialog.append(
     fields.client_id.wrap, fields.slug.wrap, fields.kind.wrap,
-    fields.subject.wrap, fields.po_number.wrap, fields.vat_treatment.wrap, fields.bank_account.wrap,
+    fields.subject.wrap, fields.po_number.wrap, fields.vat_treatment.wrap,
+    fields.issuer_profile.wrap, fields.bank_account.wrap, paidIntoWise,
   );
 
   const prepaymentBox = el('div', 'prepay-box');
@@ -840,7 +906,9 @@ async function openInvoice(ctx, id, state, refresh) {
       subject: fields.subject.control.value,
       po_number: fields.po_number.control.value || null,
       vat_treatment: fields.vat_treatment.control.value,
-      bank_account: fields.bank_account.control.value || null,
+      issuer_profile: fields.issuer_profile.control.value || null,
+      // A profile is always paid into Wise; the server sets it.
+      ...(fields.issuer_profile.control.value ? {} : { bank_account: fields.bank_account.control.value || null }),
       request_cents: kind === 'prepayment' ? centsFromEuros(fields.request_cents.control.value, 'request_cents') : null,
       lines,
     });
@@ -980,8 +1048,17 @@ function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
   if (invoice.status !== 'void' && !invoice.sent_on) {
     const bankBox = el('div', 'bank-box');
     wrap.append(bankBox);
-    apiFetch(`${base}/issuer`).then(({ issuer, bank_accounts: accounts = [] }) => {
-      if (!accounts.length) return;
+    apiFetch(`${base}/issuer`).then(({ issuer, bank_accounts: accounts = [], issuer_profiles: profiles = [] }) => {
+      if (profiles.length) {
+        fields.issuer_profile = select('Issued as', issuerChoices(issuer, profiles), invoice.issuer_profile ?? '');
+        bankBox.append(fields.issuer_profile.wrap, action('Use this issuer', async () => {
+          await send(`${base}/invoices/${invoice.id}/issuer`, 'PUT', { issuer_profile: fields.issuer_profile.control.value || null });
+          toast('Issuer changed');
+          await reopen();
+        }, { ...opts, cls: 'btn small' }));
+      }
+      // With a profile the account is Wise, always: no account choice.
+      if (!accounts.length || invoice.issuer_profile) return;
       fields.bank_account = select('Bank account', bankChoices(accounts), invoice.bank_account ?? defaultBank(accounts, issuer));
       bankBox.append(fields.bank_account.wrap, action('Use this account', async () => {
         await send(`${base}/invoices/${invoice.id}/bank`, 'PUT', { bank_account: fields.bank_account.control.value });

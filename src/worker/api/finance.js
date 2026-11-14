@@ -22,7 +22,9 @@ const ID = '([1-9]\\d*)';
 const CLIENT_PATH = new RegExp(`^/api/finance/clients/${ID}$`);
 // DELETE /api/finance/invoices/<id>/payments/<paymentId>: a payment taken back (audit B8).
 const PAYMENT_PATH = new RegExp(`^/api/finance/invoices/${ID}/payments/${ID}$`);
-const INVOICE_PATH = new RegExp(`^/api/finance/invoices/${ID}(?:/(lines|issue|unissue|sent|paid|void|part|payments|bank|snooze))?$`);
+const INVOICE_PATH = new RegExp(`^/api/finance/invoices/${ID}(?:/(lines|issue|unissue|sent|paid|void|part|payments|bank|issuer|snooze))?$`);
+// One issuer profile (Andy, 14 Nov: Belgium or Abroad IE), edited from Your invoice details.
+const PROFILE_PATH = /^\/api\/finance\/issuer\/profiles\/([a-z0-9_-]{1,20})$/;
 const PROJECT_PATH = /^\/api\/finance\/projects\/([^/]+)$/;
 // `days` and `hours` are the same action under two honest names: the line's
 // kind decides which unit is written, so the path only has to read true.
@@ -65,12 +67,14 @@ export async function handleFinance(request, env, url, projects, { file = [] } =
   const paymentItem = path.match(PAYMENT_PATH);
   const project = path.match(PROJECT_PATH);
   const order = path.match(ORDER_PATH);
+  const profileItem = path.match(PROFILE_PATH);
   // `projects` may be a function that reads the registry (index.js): the
   // screens' read-only routes that never use it skip that D1 query, and the
   // two list reads run it alongside their own query instead of before it.
   const loadProjects = () => (typeof projects === 'function' ? projects() : projects);
   const noRegistry = method === 'GET' && (path === '/api/finance/overview' || path === '/api/finance/expenses'
-    || path === '/api/finance/issuer' || path === '/api/finance/clients' || path === '/api/finance/packages');
+    || path === '/api/finance/issuer' || path === '/api/finance/clients' || path === '/api/finance/packages')
+    || !!profileItem;
   const parallelRead = method === 'GET' && (path === '/api/finance/invoices' || !!project);
   let helpers = noRegistry || parallelRead ? projectHelpers(null) : projectHelpers(await loadProjects());
   const { check } = helpers;
@@ -84,7 +88,7 @@ export async function handleFinance(request, env, url, projects, { file = [] } =
     || path === '/api/finance/clients' || path === '/api/finance/invoices'
     || path === '/api/finance/orders' || path === '/api/finance/packages'
     || path === '/api/finance/expenses'
-    || !!client || !!item || !!project || !!order || !!paymentItem;
+    || !!client || !!item || !!project || !!order || !!paymentItem || !!profileItem;
 
   try {
     if (path === '/api/finance/overview' && method === 'GET') return json(await db.financeOverview(env.DB));
@@ -146,7 +150,10 @@ export async function handleFinance(request, env, url, projects, { file = [] } =
       }
     }
     if (path === '/api/finance/issuer') {
-      if (method === 'GET') return json({ issuer: await db.getIssuer(env.DB), bank_accounts: await db.getBankAccounts(env.DB) });
+      if (method === 'GET') {
+        const [issuer, bankAccounts, profiles] = await Promise.all([db.getIssuer(env.DB), db.getBankAccounts(env.DB), db.getIssuerProfiles(env.DB)]);
+        return json({ issuer, bank_accounts: bankAccounts, issuer_profiles: profiles });
+      }
       if (method === 'PUT') {
         const issuer = await body(request);
         for (const field of ['name', 'address', 'vat_number', 'email', 'iban']) {
@@ -155,6 +162,9 @@ export async function handleFinance(request, env, url, projects, { file = [] } =
         await db.setSetting(env.DB, 'issuer', issuer);
         return json({ issuer });
       }
+    }
+    if (profileItem && method === 'PUT') {
+      return json({ profile: await db.setIssuerProfile(env.DB, profileItem[1], await body(request)) });
     }
     // What you sell, priced once. A package is a named set of order lines —
     // "Website build", "Care", "Shoot day" — so a new client is picked rather
@@ -239,6 +249,10 @@ export async function handleFinance(request, env, url, projects, { file = [] } =
       // Which account it asks to be paid into: a draft, or issued but not yet sent.
       if (action === 'bank' && method === 'PUT') {
         return invoiceResult(await db.setInvoiceBankAccount(env.DB, id, (await body(request)).bank_account));
+      }
+      // Which issuer it is made out from (Belgium / Abroad IE): a draft, or issued but not yet sent.
+      if (action === 'issuer' && method === 'PUT') {
+        return invoiceResult(await db.setInvoiceIssuerProfile(env.DB, id, (await body(request)).issuer_profile));
       }
       if (action === 'payments' && method === 'GET') return result('payments', await db.listPayments(env.DB, id));
       if (action === 'payments' && method === 'POST') {
