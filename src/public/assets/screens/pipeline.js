@@ -920,7 +920,6 @@ export async function renderProspect(ctx = {}, id) {
       tiers.append(el('dt', null, 'Hébergement et suivi'), el('dd', null, priceText({ monthly: PRICE_POINTS.monthly })));
       box.appendChild(tiers);
       // What this prospect was already told by email, so the meeting matches it.
-      for (const q of PRICE_POINTS.quoted.filter((x) => x.email && x.email === p.email)) box.appendChild(el('p', 'pl-budget__quoted', `⚠ ${q.text}`));
       box.appendChild(el('h3', 'pl-budget__sub', 'From what is ticked'));
       if (!est.lines.length) box.appendChild(el('p', 'pl-sub', 'Nothing ticked in “La formule” yet.'));
       else {

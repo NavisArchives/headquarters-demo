@@ -28,8 +28,6 @@ export const PRICES = {
  * PRICE POINTS Andy reads from during a call (F32: "with this, with that,
  * without that"), on his side only. Andy, 19 Oct: the site €2,000 and €100 a
  * month. The two bigger tiers wait for his prices (null = "à chiffrer").
- * `quoted` reminds him what one prospect was already told, so a meeting
- * never contradicts an email.
  */
 export const PRICE_POINTS = {
   monthly: 100,
@@ -37,9 +35,6 @@ export const PRICE_POINTS = {
     { label: 'Site seul', once: 2000, includes: 'Le site, en ligne, tenu à jour par nous' },
     { label: 'Site + gestion + prise de rendez-vous', once: null, includes: 'Un éditeur pour modifier vous-même, la prise de rendez-vous intégrée' },
     { label: 'Site + gestion + RDV + journée de tournage', once: null, includes: 'Tout ce qui précède, et une journée photo/vidéo au cabinet' },
-  ],
-  quoted: [
-    { email: 'claire.morel@clinicplast.example', text: 'Dr Morel was quoted on 14 Oct: from €1,200 · €2,000 with management + booking · €3,000 with a shoot day · €70/month.' },
   ],
 };
 
