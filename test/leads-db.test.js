@@ -252,7 +252,7 @@ describe('getLead', () => {
   it('returns null for an unknown uid, without querying events', async () => {
     const db = fakeDb({ first: null });
     expect(await getLead(db, 'nope/nope')).toBeNull();
-    expect(db.calls.some((c) => c.sql.includes('lead_events'))).toBe(false);
+    expect(db.calls.some((c) => c.sql.includes('SELECT id, kind, detail, at FROM lead_events'))).toBe(false);
   });
 });
 

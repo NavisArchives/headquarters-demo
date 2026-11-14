@@ -7,7 +7,7 @@ import { buildDesignedEmail } from '../../shared/email-template.js';
 import { runImport } from '../import-leads.js';
 import { importApproved, listBatches } from '../lead-batches.js';
 import { outreachRefusal } from '../../public/assets/personal-lists.js';
-import { recordOwnSend, undoOwnSend } from '../lead-sends.js';
+import { recordOwnSend, undoOwnSend, recordLinkedIn, undoLinkedIn } from '../lead-sends.js';
 
 const COLLECTION = '/api/leads';
 const PROFILE_PATH = '/api/settings/profile';
@@ -498,6 +498,21 @@ export async function handleLeads(request, env, url) {
       if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
       if (!await getLead(env.DB, uid)) return notFound();
       return json({ lead: await undoOwnSend(env.DB, uid, await readJsonObject(request)) });
+    }
+
+    // Andy messaged them on LinkedIn himself (NIRMATA, 14 Nov): recorded, never sent by HQ.
+    if (suffix === 'linkedin') {
+      if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
+      const lead = await getLead(env.DB, uid);
+      if (!lead) return notFound();
+      const refusal = outreachRefusal({ ...lead, suppressed: false });
+      if (refusal) return json({ error: refusal }, 403);
+      return json(await recordLinkedIn(env.DB, uid));
+    }
+    if (suffix === 'linkedin/undo') {
+      if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
+      if (!await getLead(env.DB, uid)) return notFound();
+      return json({ lead: await undoLinkedIn(env.DB, uid, await readJsonObject(request)) });
     }
 
     if (suffix === 'compose') {

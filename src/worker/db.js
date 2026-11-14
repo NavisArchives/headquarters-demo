@@ -483,7 +483,10 @@ const LEAD_LIST_PAYLOAD = `CASE WHEN NOT json_valid(l.payload) OR l.dataset = 't
 }, 'extra', json_object(${LIST_EXTRA_KEYS.map((k) => `'${k}', l.payload->'$.extra.${k}'`).join(', ')}))) END AS payload`;
 // An address that unsubscribed or bounced, on any list (0027): the screens refuse to write to it.
 const SUPPRESSED = "EXISTS (SELECT 1 FROM email_suppression es WHERE es.email = lower(trim(l.email))) AS suppressed";
-const LEAD_LIST_SELECT = `${LEAD_JOIN_SELECT.replace(/\bl\.payload\b/, LEAD_LIST_PAYLOAD)}, ${SUPPRESSED}`;
+// « LinkedIn sent » (NIRMATA, 14 Nov): Andy's own LinkedIn message, logged as a 'linkedin' event.
+// A separate channel: it never moves the email stage or the follow-up rhythm.
+const LINKEDIN = "(SELECT MAX(e.at) FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'linkedin') AS linkedin_sent_at";
+const LEAD_LIST_SELECT = `${LEAD_JOIN_SELECT.replace(/\bl\.payload\b/, LEAD_LIST_PAYLOAD)}, ${SUPPRESSED}, ${LINKEDIN}`;
 
 /** Belt-and-braces JS-side coalesce, in case a caller (or a test double) hands
  *  back a raw, un-joined row. The SQL above already guarantees this shape. */
@@ -637,7 +640,7 @@ export async function listLeads(db, filter = {}) {
   // the CSV export) or 'uids' (only the uids, for the screen's server search).
   const shape = filter.shape ?? 'list';
   const select = shape === 'uids' ? 'l.uid AS uid'
-    : shape === 'full' ? `${LEAD_JOIN_SELECT}, ${SUPPRESSED}`
+    : shape === 'full' ? `${LEAD_JOIN_SELECT}, ${SUPPRESSED}, ${LINKEDIN}`
       : LEAD_LIST_SELECT;
   const sql = `SELECT ${select} ${LEAD_JOIN_FROM}`
     + (where.length ? ` WHERE ${where.join(' AND ')}` : '')
@@ -650,7 +653,7 @@ export async function listLeads(db, filter = {}) {
 
 async function selectLeadWithState(db, uid) {
   const row = await db.prepare(
-    `SELECT ${LEAD_JOIN_SELECT}, ${SUPPRESSED} ${LEAD_JOIN_FROM} WHERE l.uid = ?`,
+    `SELECT ${LEAD_JOIN_SELECT}, ${SUPPRESSED}, ${LINKEDIN} ${LEAD_JOIN_FROM} WHERE l.uid = ?`,
   ).bind(uid).first();
   return normalizeLeadRow(row);
 }

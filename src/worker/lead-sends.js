@@ -94,3 +94,30 @@ export async function undoOwnSend(db, uid, undo = {}) {
   await db.batch(statements);
   return getLead(db, uid);
 }
+
+/* « LinkedIn sent » (NIRMATA, 14 Nov). Andy sends LinkedIn messages himself, in his name;
+   HQ only records that he did. A separate channel: no stage, no follow-up date, no email count. */
+
+/** Records one LinkedIn message Andy sent. Returns the lead after it, and what undoes it. */
+export async function recordLinkedIn(db, uid, { at = nowIso() } = {}) {
+  const exists = await db.prepare('SELECT 1 FROM leads WHERE uid = ?').bind(uid).first();
+  if (!exists) return null;
+  const row = await db.prepare(
+    "INSERT INTO lead_events (uid, kind, detail, at) VALUES (?, 'linkedin', 'LinkedIn message · sent by Andy', ?) RETURNING id",
+  ).bind(uid, at).first();
+  return { lead: await getLead(db, uid), undo: { event_id: row?.id ?? null } };
+}
+
+/** Takes back one recordLinkedIn, if it is still the lead's newest LinkedIn event. */
+export async function undoLinkedIn(db, uid, undo = {}) {
+  const eventId = Number(undo.event_id);
+  if (!Number.isInteger(eventId) || eventId < 1) throw new ValidationError('event_id is required', 'event_id');
+  const newest = await db.prepare(
+    "SELECT id FROM lead_events WHERE uid = ? AND kind = 'linkedin' ORDER BY at DESC, id DESC LIMIT 1",
+  ).bind(uid).first();
+  if (!newest || newest.id !== eventId) {
+    throw new ValidationError('another LinkedIn message was recorded since: nothing was undone', 'event_id');
+  }
+  await db.prepare("DELETE FROM lead_events WHERE id = ? AND uid = ? AND kind = 'linkedin'").bind(eventId, uid).run();
+  return getLead(db, uid);
+}

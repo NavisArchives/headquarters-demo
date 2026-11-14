@@ -213,6 +213,8 @@ export function normalizeLead(row) {
     contactAlt: payload.contactAlt || '',
     extra: payload.extra && typeof payload.extra === 'object' ? payload.extra : {},
     stage: row.stage || 'new',
+    // Andy's last LinkedIn message (NIRMATA, 14 Nov), or null.
+    linkedinSentAt: row.linkedin_sent_at || null,
     // Unsubscribed, bounced or complained, on any list (0027).
     suppressed: Boolean(Number(row.suppressed ?? 0)),
     starred: Boolean(Number(row.starred ?? 0)),

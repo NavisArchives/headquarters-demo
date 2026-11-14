@@ -46,6 +46,7 @@ export async function readSendList(db, { dataset, stage } = {}) {
             COALESCE(s.stage, 'new') AS stage, s.sent_at, s.last_sent_at, s.last_reply_at, s.follow_up,
             (SELECT COUNT(*) FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'sent') AS sends,
             (SELECT e.detail FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'sent' ORDER BY e.at DESC, e.id DESC LIMIT 1) AS last_sent_detail,
+            (SELECT MAX(e.at) FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'linkedin') AS linkedin_sent_at,
             (SELECT e.sent_to FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'sent' AND e.sent_to IS NOT NULL ORDER BY e.at ASC, e.id ASC LIMIT 1) AS first_sent_to,
             (SELECT r.thread_id FROM reply_reviews r WHERE r.uid = l.uid ORDER BY r.received_at DESC, r.id DESC LIMIT 1) AS reply_thread_id,
             EXISTS (SELECT 1 FROM email_suppression es WHERE es.email = lower(trim(l.email))) AS suppressed
@@ -128,6 +129,8 @@ export async function readSendList(db, { dataset, stage } = {}) {
       same_person_written_via: (samePerson.get(r.uid) ?? []).find((o) => writtenUid.get(o.uid))?.uid ?? null,
       // Where the first letter went (0032), and whether the lead's address has changed since:
       // a follow-up there would land in an inbox that never saw the first one. Skipped unless Andy decides.
+      // Andy's own LinkedIn message (NIRMATA, 14 Nov): context for the email, never a send by HQ.
+      linkedin_sent_at: r.linkedin_sent_at ?? null,
       first_sent_to: r.first_sent_to ?? null,
       address_changed_since_send: Boolean(r.first_sent_to && r.email && r.first_sent_to !== r.email),
       legal_form: r.legal_form ?? null,
@@ -158,6 +161,7 @@ export async function readSendList(db, { dataset, stage } = {}) {
       inbox_already_written: count((r) => r.inbox_written_via),
       personalised_only: count((r) => r.personalised_only),
       address_changed_since_send: count((r) => r.address_changed_since_send),
+      linkedin_sent: count((r) => r.linkedin_sent_at),
       same_person: count((r) => r.same_person.length > 0),
       same_person_already_written: count((r) => r.same_person_written_via),
       nl_left_out_not_a_company: nlLeftOut,

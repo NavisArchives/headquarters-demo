@@ -177,6 +177,33 @@ export function openLeadPopup(leads, startIndex, host) {
     }
   }
 
+  /* « LinkedIn sent » (NIRMATA, 14 Nov): Andy sends the message himself on LinkedIn, in his
+     name, and says so here. It never moves the email stage; the toast offers Undo. */
+  async function confirmLinkedIn() {
+    const uid = lead.uid;
+    try {
+      const body = await apiFetch(`/api/leads/${uid}/linkedin`, { method: 'POST' });
+      takeLead(body, uid);
+      toast('LinkedIn message recorded as sent', { action: { label: 'Undo', onClick: () => undoLinkedIn(uid, body.undo) } });
+      if (lead.uid === uid) render();
+    } catch (error) {
+      toast(errorText(error));
+    }
+  }
+
+  async function undoLinkedIn(uid, undo) {
+    try {
+      const body = await apiFetch(`/api/leads/${uid}/linkedin/undo`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(undo),
+      });
+      takeLead(body, uid);
+      toast('Undone: LinkedIn message not recorded');
+      if (lead.uid === uid) render();
+    } catch (error) {
+      toast(errorText(error));
+    }
+  }
+
   /** After Gmail opened (or a draft was written): the one-tap way to say it went. */
   const sentAction = () => ({ label: 'Mark as sent', onClick: () => confirmSent() });
 
@@ -557,6 +584,7 @@ export function openLeadPopup(leads, startIndex, host) {
 
     // Sent it from Gmail a while ago: say so here, whenever (the toast fades).
     if (ui.mode !== 'dm') actions.appendChild(smallButton('Mark as sent', () => confirmSent(), 'btn quiet'));
+    else actions.appendChild(smallButton('Mark as sent on LinkedIn', () => confirmLinkedIn(), 'btn quiet'));
 
     // The same write, without stealing the tab — for building a batch of
     // drafts and going through them in Gmail afterwards.
@@ -854,6 +882,9 @@ export function openLeadPopup(leads, startIndex, host) {
       else if (event.kind === 'followup') text = event.detail ? `Follow-up set for ${event.detail}` : 'Follow-up cleared';
       else if (event.kind === 'opened') text = 'Opened your email';
       else if (event.kind === 'replied') text = 'They replied';
+      else if (event.kind === 'linkedin') text = 'You messaged them on LinkedIn';
+      else if (event.kind === 'bounced') text = 'An email to them bounced';
+      else if (event.kind === 'not_sent') text = 'An email to them was never sent (Gmail limit)';
       else text = event.kind;
       entries.push({ at: event.at, text });
     }

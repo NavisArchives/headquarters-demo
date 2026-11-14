@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { freshDatabase } from './helpers/d1.js';
 import * as db from '../src/worker/db.js';
-import { recordOwnSend, undoOwnSend } from '../src/worker/lead-sends.js';
+import { recordOwnSend, undoOwnSend, recordLinkedIn, undoLinkedIn } from '../src/worker/lead-sends.js';
 
 async function withLead(stage, fn, { followUp = null, lastSent = null } = {}) {
   const { database, dispose } = await freshDatabase();
@@ -82,6 +82,36 @@ describe('the address an own send went to (0032)', () => {
       await recordOwnSend(database, 'd/a', { mode: 'email', at: '2026-11-02T15:00:00.000Z' });
       const row = await database.prepare("SELECT sent_to FROM lead_events WHERE uid = 'd/a' AND kind = 'sent'").first();
       expect(row.sent_to).toBe('a@example.com');
+    });
+  });
+});
+
+describe('« LinkedIn sent » (NIRMATA, 14 Nov)', () => {
+  it('records Andy’s LinkedIn message without touching the email stage or follow-up', async () => {
+    await withLead('sent', async (database) => {
+      const { lead, undo } = await recordLinkedIn(database, 'd/a', { at: '2026-11-14T15:00:00.000Z' });
+      expect(lead).toMatchObject({ stage: 'sent', follow_up: '2026-11-20', linkedin_sent_at: '2026-11-14T15:00:00.000Z' });
+      expect(await sentEvents(database)).toEqual([]);
+      expect(undo.event_id).toBeGreaterThan(0);
+      const listed = await db.listLeads(database);
+      expect(listed[0].linkedin_sent_at).toBe('2026-11-14T15:00:00.000Z');
+    }, { followUp: '2026-11-20' });
+  });
+
+  it('undo takes back the newest LinkedIn record only', async () => {
+    await withLead(null, async (database) => {
+      const first = await recordLinkedIn(database, 'd/a', { at: '2026-11-13T15:00:00.000Z' });
+      const second = await recordLinkedIn(database, 'd/a', { at: '2026-11-14T15:00:00.000Z' });
+      await expect(undoLinkedIn(database, 'd/a', first.undo)).rejects.toThrow(/nothing was undone/);
+      const lead = await undoLinkedIn(database, 'd/a', second.undo);
+      expect(lead.linkedin_sent_at).toBe('2026-11-13T15:00:00.000Z');
+      await expect(undoLinkedIn(database, 'd/a', {})).rejects.toThrow(/event_id/);
+    });
+  });
+
+  it('an unknown lead is null', async () => {
+    await withLead(null, async (database) => {
+      expect(await recordLinkedIn(database, 'd/nobody')).toBeNull();
     });
   });
 });

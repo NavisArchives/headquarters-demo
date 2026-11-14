@@ -776,6 +776,11 @@ export async function renderLeads(ctx) {
       chip.title = 'Several leads share this address: write to it once, whichever lead it is filed under.';
       who.appendChild(chip);
     }
+    if (lead.linkedinSentAt) {
+      const chip = el('small', 'linkedin-sent', `LinkedIn sent · ${String(lead.linkedinSentAt).slice(0, 10)}`);
+      chip.title = 'Andy messaged this lead on LinkedIn himself.';
+      who.appendChild(chip);
+    }
     const twins = samePerson.get(lead.uid) ?? [];
     if (twins.length) {
       const lists = [...new Set(twins.map((t) => listTitles[t.dataset] || t.dataset))].join(', ');
