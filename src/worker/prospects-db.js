@@ -25,7 +25,7 @@ const ANSWERS_BYTES_MAX = 65536;
 const ANSWER_KEY = /^[a-z0-9_.-]{1,80}$/;
 const ENTITY_ID = /^[a-z0-9-]{1,40}$/;
 
-const LIST_COLUMNS = `p.id, p.name, p.organisation, p.email, p.phone, p.address, p.brand, p.stage, p.next_step, p.next_at,
+const LIST_COLUMNS = `p.id, p.name, p.organisation, p.email, p.phone, p.address, p.brand, p.stage, p.next_step, p.next_at, p.next_tz,
   p.lead_uid, p.gmail_thread, p.entities, p.notes, p.template, p.form_config, p.live_token, p.live_expires_at, p.client_id, p.onboarding_updated_at, p.lost_reason, p.position, p.created_at, p.updated_at,
   (SELECT COUNT(*) FROM json_each(p.onboarding) WHERE key NOT LIKE '%.note' AND key NOT LIKE '%.other') AS onboarding_answers,
   (SELECT COUNT(*) FROM json_each(p.onboarding) WHERE value = 'approved') AS onboarding_approved,
@@ -68,6 +68,14 @@ function cleanBrand(value) {
 }
 
 /** A day (2026-10-16), or a day and a time (2026-10-16T18:30). */
+/** Whose clock a meeting time is on (0030): an IANA zone, or null. */
+export function cleanZone(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string' || value.length > 64) throw new ValidationError('next_tz must be a time zone', 'next_tz');
+  try { new Intl.DateTimeFormat('en', { timeZone: value }); } catch { throw new ValidationError('next_tz is not a known time zone', 'next_tz'); }
+  return value;
+}
+
 export function cleanWhen(value) {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value !== 'string') throw new ValidationError('next_at must be a date', 'next_at');
@@ -169,7 +177,7 @@ export async function getProspect(db, id) {
   return prospect;
 }
 
-const WRITABLE = ['name', 'organisation', 'email', 'phone', 'address', 'brand', 'stage', 'next_step', 'next_at',
+const WRITABLE = ['name', 'organisation', 'email', 'phone', 'address', 'brand', 'stage', 'next_step', 'next_at', 'next_tz',
   'lead_uid', 'gmail_thread', 'entities', 'notes', 'template', 'form_config', 'client_id', 'lost_reason', 'position'];
 
 async function cleanField(db, field, value) {
@@ -183,6 +191,7 @@ async function cleanField(db, field, value) {
     case 'stage': return cleanStage(value);
     case 'next_step': return cleanText(value ?? '', 'next_step') ?? '';
     case 'next_at': return cleanWhen(value);
+    case 'next_tz': return cleanZone(value);
     case 'lead_uid': return cleanLead(db, value);
     case 'gmail_thread': {
       const thread = cleanText(value, 'gmail_thread', { max: 40 });

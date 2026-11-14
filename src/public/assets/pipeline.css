@@ -82,7 +82,8 @@
 .pl-stack--end { display: flex; flex-direction: column; }
 .pl-stack--end > .pl-danger { margin-top: auto; }
 .pl-box .eyebrow { margin-bottom: 12px; }
-.pl-next { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.pl-next { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; }
+.pl-card__clock, .pl-clock { display: block; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .pl-next .text-input { min-width: 0; }
 .pl-when { margin: 10px 0 0; justify-self: start; }
 .pl-row { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 14px; }

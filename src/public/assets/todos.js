@@ -7,6 +7,7 @@
 import { el } from './dom.js';
 import { apiFetch } from './api.js';
 import { copyText, openModal, toast } from './leads-ui.js';
+import { zoneTimes } from './dates.js';
 
 export function ensureTodosCss() {
   if (typeof document === 'undefined' || document.getElementById('todos-css')) return;
@@ -90,7 +91,8 @@ export function homeItems({
     if (!p.next_at || ['won', 'lost'].includes(p.stage)) continue;
     const day = String(p.next_at).slice(0, 10);
     if (day > weekOut) continue;
-    const time = /T(\d{2}:\d{2})/.exec(p.next_at)?.[1];
+    // On both clocks when the deal says whose time it is (audit C14).
+    const time = zoneTimes(p.next_at, p.next_tz) || null;
     list.push({
       kind: 'link', title: `${p.next_step || 'Next step'} · ${p.name}`,
       sub: ['Pipeline', p.organisation, time].filter(Boolean).join(' · '),

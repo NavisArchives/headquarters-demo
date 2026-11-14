@@ -23,6 +23,9 @@
     // A fictional studio, so no real name, domain, brand or project is ever
     // in a public screenshot.
     "DEMO": "on",
+    // The same « today » as live (Lima): an invoice issued on a Lima evening
+    // was dated tomorrow in the demo, which fell back to Brussels (audit C14).
+    "HQ_TIME_ZONE": "America/Lima",
     "HQ_DOMAIN": "hq.kestrelstudio.com",
     "HQ_OWNER": "Sam",
     "HQ_BRAND_WEB": "Kestrel Studio",

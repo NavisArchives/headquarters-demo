@@ -12,6 +12,16 @@ import { progress, summarise, resolveSections, LIBRARY, t, INSPIRATION_KINDS, ex
 import { openClientView } from '../safe-view.js';
 import { estimate, priceText, PRICE_POINTS } from '../pricing.js';
 import { identity } from '../identity.js';
+import { zoneTimes, WORK_ZONES } from '../dates.js';
+
+/** Whose clock a meeting time is on (0030, audit C14): Brussels for Belgian clients by default. */
+function zonePick(value) {
+  const pick = el('select', 'text-input pl-zone');
+  pick.setAttribute('aria-label', 'Whose clock');
+  for (const [tz, name] of WORK_ZONES) { const o = el('option', null, `${name} time`); o.value = tz; pick.appendChild(o); }
+  pick.value = value || 'Europe/Brussels';
+  return pick;
+}
 
 export function ensurePipelineCss() {
   if (typeof document === 'undefined' || document.getElementById('pipeline-css')) return;
@@ -93,6 +103,7 @@ function prospectCard(p, { navigate, onMove }) {
     const when = whenLabel(p.next_at, localDay(), p.stage);
     if (when.text) next.appendChild(el('span', `td-due ${when.cls}`.trim(), when.text));
     openBtn.appendChild(next);
+    if (p.next_tz && /T\d{2}:\d{2}/.test(String(p.next_at))) openBtn.appendChild(el('small', 'pl-card__clock', zoneTimes(p.next_at, p.next_tz)));
   }
   const facts = [];
   if (p.entities?.length) facts.push(`${p.entities.length} business${p.entities.length === 1 ? '' : 'es'}`);
@@ -194,6 +205,7 @@ function newProspectModal(onDone) {
   const stage = select('Stage', STAGES.map((s) => [s.id, s.label]), 'lead');
   const nextStep = input('Next step');
   const nextAt = input('When', 'datetime-local');
+  const nextTz = select('Whose clock', WORK_ZONES.map(([tz, n]) => [tz, `${n} time`]), 'Europe/Brussels');
 
   const acts = el('div', 'pl-acts');
   const save = el('button', 'btn primary', 'Add to the pipeline');
@@ -204,6 +216,7 @@ function newProspectModal(onDone) {
       const { prospect } = await send('/api/prospects', 'POST', {
         name: name.value, organisation: organisation.value, email: email.value || null, brand: brand.value,
         stage: stage.value, next_step: nextStep.value, next_at: nextAt.value || null,
+        next_tz: nextAt.value ? nextTz.value : null,
       });
       close();
       toast(`Added · ${prospect.name}`);
@@ -716,13 +729,16 @@ export async function renderProspect(ctx = {}, id) {
     when.type = 'datetime-local';
     when.value = p.next_at ? (p.next_at.length === 10 ? `${p.next_at}T09:00` : p.next_at) : '';
     when.setAttribute('aria-label', 'When');
+    const zone = zonePick(p.next_tz);
     const saveNext = el('button', 'btn small', 'Save');
     saveNext.type = 'button';
-    saveNext.addEventListener('click', () => patch({ next_step: step.value, next_at: when.value || null }));
-    nextForm.append(step, when, saveNext);
+    saveNext.addEventListener('click', () => patch({ next_step: step.value, next_at: when.value || null, next_tz: when.value ? zone.value : null }));
+    nextForm.append(step, when, zone, saveNext);
     next.appendChild(nextForm);
     const label = whenLabel(p.next_at, localDay(), p.stage);
     if (label.text) next.appendChild(el('p', `pl-when td-due ${label.cls}`.trim(), label.text));
+    // On both clocks, so 18:30 is never a guess (audit C14).
+    if (p.next_tz && /T\d{2}:\d{2}/.test(String(p.next_at))) next.appendChild(el('p', 'pl-when pl-clock', zoneTimes(p.next_at, p.next_tz)));
     left2.appendChild(next);
 
     /* the client this onboarding is for (0021): linked, it leaves the pipeline */

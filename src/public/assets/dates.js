@@ -51,3 +51,40 @@ export function addDays(day, n) {
   const at = new Date(Date.UTC(y, m - 1, d + n));
   return `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`;
 }
+
+/* ---------- a meeting time on two clocks (audit C14, M7, P5) ---------- */
+
+/** The zones Andy works across: Belgian clients, himself in Lima. */
+export const WORK_ZONES = Object.freeze([['Europe/Brussels', 'Brussels'], ['America/Lima', 'Lima']]);
+const zoneName = (tz) => WORK_ZONES.find(([z]) => z === tz)?.[1] ?? tz.split('/').pop().replace(/_/g, ' ');
+
+/** Minutes the zone is ahead of UTC at that instant. */
+function offsetMinutes(utcMs, tz) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).formatToParts(new Date(utcMs)).map((p) => [p.type, p.value]));
+  const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour % 24, +parts.minute);
+  return Math.round((asUtc - utcMs) / 60000);
+}
+
+/** « 2026-11-16T18:30 » on `tz`'s clock -> the instant, in ms. */
+export function instantOf(wall, tz) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(wall ?? ''));
+  if (!m || !tz) return null;
+  const guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  let t = guess - offsetMinutes(guess, tz) * 60000;
+  t = guess - offsetMinutes(t, tz) * 60000; // once more, across a DST change
+  return t;
+}
+
+/** « 18:30 Brussels · 12:30 Lima » for a time set on `tz`'s clock; the bare
+ *  « 18:30 » when no zone was recorded (deals from before 0030). */
+export function zoneTimes(wall, tz) {
+  const time = /T(\d{2}:\d{2})/.exec(String(wall ?? ''))?.[1];
+  if (!time) return '';
+  const t = tz ? instantOf(String(wall).slice(0, 16), tz) : null;
+  if (t === null) return time;
+  const at = (zone) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(t));
+  const zones = [tz, ...WORK_ZONES.map(([z]) => z).filter((z) => z !== tz)];
+  return zones.map((z) => `${at(z)} ${zoneName(z)}`).join(' · ');
+}
