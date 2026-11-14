@@ -21,6 +21,8 @@
     display: grid; grid-template-rows: auto minmax(0, 1fr);
   }
   body:has(#main > .phone-frame) > #main {
+    /* a grid item with .wrap's auto margins would shrink to its content and centre */
+    width: 100%; margin-inline: 0; box-sizing: border-box;
     min-height: 0; overflow: hidden; display: flex; flex-direction: column;
     /* the fixed tab bar: 54 px buttons + 10 px padding + the border, and the home indicator */
     padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px));

@@ -198,3 +198,47 @@
 /* The morning briefing, on demand (briefing.js). */
 /* A 44 px target that keeps the date line's own height (the negative margins). */
 .home-briefing { font: inherit; color: var(--green); background: none; border: 0; padding: 0 4px; min-height: 44px; margin-block: -10px; display: inline-flex; align-items: center; vertical-align: middle; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---- the phone (P6 block 2, 14 Nov) ----
+   phone.css draws the frame. Here: one line of greeting with the briefing,
+   the big figures become segments (To do · Missions · Leads · Money) whose
+   counts are their panes', one pane at a time, and one region that scrolls:
+   the to-do list itself (its quick-add stays on top), or the pane area. */
+.home-seg, .home-briefing--phone { display: none; }
+@media (max-width: 760px) {
+  .home-hero { flex-wrap: nowrap; align-items: center; gap: 10px; padding-block: 6px 0; }
+  .home-hero .hero { flex: 1 1 auto; min-width: 0; }
+  /* line-height holds the italic name inside the clipped box (the ellipsis needs overflow: hidden) */
+  .home-hero .hero h1 { font-size: 26px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .home-hero .hero .sub, .home-hero .counts { display: none; }
+  .home-briefing--phone {
+    display: inline-flex; flex: 0 0 auto; margin: 0; padding: 0 14px;
+    border: 1px solid var(--line); border-radius: 999px;
+  }
+
+  .home-seg { display: flex; flex-wrap: nowrap; gap: 2px; margin: 0; }
+  .home-seg .tab { flex: 1 1 auto; justify-content: center; min-width: 0; gap: 5px; padding-inline: 6px; font-size: 13px; white-space: nowrap; }
+  .home-seg .tab .n { font-family: var(--mono); font-size: 12px; opacity: .75; }
+
+  .home-main { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; }
+  .home [data-pane] { display: none; }
+  .home[data-seg="todo"] [data-pane="todo"],
+  .home[data-seg="missions"] [data-pane="missions"],
+  .home[data-seg="leads"] [data-pane="leads"],
+  .home[data-seg="money"] [data-pane="money"] { display: flex; }
+  /* the to-do pane fills the screen: quick-add on top, the list scrolls, the two buttons at the foot */
+  .home[data-seg="todo"] .home-main { overflow: hidden; }
+  .home[data-seg="todo"] .td-card { flex: 1 1 auto; min-height: 0; }
+  .home[data-seg="todo"] .td-card .scroll { flex: 1 1 auto; }
+  .home .box .scroll { margin-inline: 0; padding-inline: 0; }
+  /* the segment already names the list and counts it */
+  .home .td-card > .eyebrow { display: none; }
+  .home-briefing--phone { text-decoration: none; }
+  /* Money: the figures first, then the clients, then the site */
+  .home [data-pane-order="1"] { order: 1; }
+  .home [data-pane-order="2"] { order: 2; }
+  .home [data-pane-order="3"] { order: 3; }
+  /* the other panes: cards at their own height, inside one scrolling pane area */
+  .home:not([data-seg="todo"]) [data-pane] { flex: none; }
+  .home:not([data-seg="todo"]) .box .scroll { overflow: visible; }
+}

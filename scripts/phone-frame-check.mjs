@@ -17,7 +17,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = process.env.HQ_BASE || DEMO_BASE;
 
 // The screens converted so far; each block of P6 adds its own.
-export const FRAMED = ['/missions'];
+export const FRAMED = ['/missions', '/'];
 const SIZES = [{ width: 390, height: 844 }, { width: 375, height: 667 }];
 
 function password() {
@@ -69,6 +69,20 @@ const MISSIONS_COUNTS = `(() => [...document.querySelectorAll('.ms-seg [role=tab
   return { seg: tab.dataset.seg, said, shown: cards + older };
 }))()`;
 
+// Home: each tab's number is what its pane shows.
+const HOME_COUNTS = `(() => {
+  const n = (key) => Number(document.querySelector('.home-seg [data-seg=' + key + '] .n')?.textContent);
+  const out = [];
+  const todo = document.querySelector('[data-pane=todo]');
+  out.push({ seg: 'todo', said: n('todo'), shown: todo ? todo.querySelectorAll('.td-row').length : NaN });
+  const ring = document.querySelector('[data-pane=missions]');
+  const legend = ring ? [...ring.querySelectorAll('.ring__legend > div')].filter((d) => !d.querySelector('.l-proposed')) : [];
+  out.push({ seg: 'missions', said: n('missions'), shown: legend.reduce((t, d) => t + Number(d.querySelector('b').textContent), 0) });
+  const leads = document.querySelector('[data-pane=leads] .stat b');
+  out.push({ seg: 'leads', said: n('leads'), shown: Number(leads?.textContent) });
+  return out;
+})()`;
+
 const browser = await chromium.launch();
 assertDemoConfigIsLocal(root);
 const cookie = await sessionCookie();
@@ -84,17 +98,20 @@ for (const route of FRAMED) {
     const page = await context.newPage();
     await page.goto(BASE + route, { waitUntil: 'networkidle' });
     await page.waitForTimeout(350);
-    const segments = await page.$$eval('#main [role=tablist] [role=tab]', (tabs) => tabs.map((t, i) => i));
+    // The screen's segments: its first tablist (a card can carry tabs of its own).
+    const segTabs = page.locator('#main [role=tablist]').first().locator('[role=tab]');
+    const segments = [...Array(await segTabs.count()).keys()];
     for (const i of segments.length ? segments : [null]) {
       if (i !== null) {
-        await page.locator('#main [role=tablist] [role=tab]').nth(i).click();
+        await segTabs.nth(i).click();
         await page.waitForTimeout(250);
       }
       const where = `${route} @${size.width}×${size.height}${i === null ? '' : ` segment ${i + 1}`}`;
       const problems = await page.evaluate(AUDIT);
-      if (route === '/missions') {
-        for (const c of await page.evaluate(MISSIONS_COUNTS)) {
-          if (c.said !== c.shown) problems.push(`segment « ${c.seg} » says ${c.said}, its list shows ${c.shown}`);
+      const COUNTS = { '/missions': MISSIONS_COUNTS, '/': HOME_COUNTS }[route];
+      if (COUNTS) {
+        for (const c of await page.evaluate(COUNTS)) {
+          if (c.said !== c.shown) problems.push(`segment « ${c.seg} » says ${c.said}, its pane shows ${c.shown}`);
         }
       }
       checked += 1;

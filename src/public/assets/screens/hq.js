@@ -411,7 +411,7 @@ function todoCard(store, home, navigate) {
   cta.append(calendar, btn);
   c.appendChild(cta);
   paint();
-  return { card: c, state };
+  return { card: c, state, body };
 }
 
 /* ---------- money: the three figures and the last six months ---------- */
@@ -508,6 +508,11 @@ export async function renderHQ(ctx) {
   const subLine = heroNode.querySelector('.sub');
   if (subLine) subLine.append(' · ', again); else heroNode.appendChild(again);
   top.appendChild(heroNode);
+  // On a phone the date line is folded away (P6); the briefing keeps its button beside the greeting.
+  const againPhone = el('button', 'home-briefing home-briefing--phone', 'Briefing');
+  againPhone.type = 'button';
+  againPhone.addEventListener('click', () => openBriefing(ctx, { name }));
+  top.appendChild(againPhone);
   // On a phone it never opens by itself: a splash and a panel to close before
   // Home can be touched cost Andy every first visit (audit D17, P4). The
   // Briefing button above opens it when he wants it.
@@ -519,18 +524,60 @@ export async function renderHQ(ctx) {
   top.appendChild(counts(home, todo.state, ctx.navigate));
   root.appendChild(top);
 
+  // On a phone (P6) the big figures become segments: one pane at a time, the
+  // page still, one list scrolling. Each count is the one its pane shows.
+  const panes = el('div', 'tabs home-seg');
+  panes.setAttribute('role', 'tablist');
+  panes.setAttribute('aria-label', 'Home');
+  root.appendChild(panes);
+
   const main = el('div', 'home-main');
+  const pane = (node, key, order = 0) => { node.dataset.pane = key; if (order) node.dataset.paneOrder = String(order); return node; };
   const left = el('div', 'home-left');
-  left.appendChild(siteCard(store, ctx.navigate));
-  left.appendChild(clientsCard(store, ctx.navigate));
+  left.appendChild(pane(siteCard(store, ctx.navigate), 'money', 3));
+  left.appendChild(pane(clientsCard(store, ctx.navigate), 'money', 2));
   main.appendChild(left);
   const right = el('div', 'home-right');
-  right.appendChild(ringCard(home.missions, home.missionsOk, ctx.navigate));
-  right.appendChild(todo.card);
-  right.appendChild(moneyCard(home, ctx.navigate));
-  right.appendChild(leadsCard(home, ctx.navigate));
+  right.appendChild(pane(ringCard(home.missions, home.missionsOk, ctx.navigate), 'missions'));
+  right.appendChild(pane(todo.card, 'todo'));
+  right.appendChild(pane(moneyCard(home, ctx.navigate), 'money', 1));
+  right.appendChild(pane(leadsCard(home, ctx.navigate), 'leads'));
   main.appendChild(right);
   root.appendChild(main);
+
+  root.classList.add('phone-frame');
+  const openCount = home.missions.filter((m) => OPEN.includes(m.status)).length;
+  const leadsCount = home.overviewOk ? String(home.overview?.leads?.total ?? 0) : '—';
+  let seg = 'todo';
+  const tabs = {};
+  const showPane = (key) => {
+    seg = key;
+    root.dataset.seg = key;
+    for (const [k, tab] of Object.entries(tabs)) tab.setAttribute('aria-selected', String(k === key));
+    // The one region that scrolls: the to-do list itself (the quick-add stays
+    // on top), or the pane area for the others.
+    todo.body.classList.toggle('scroll-region', key === 'todo');
+    main.classList.toggle('scroll-region', key !== 'todo');
+  };
+  for (const [key, label] of [['todo', 'To do'], ['missions', 'Missions'], ['leads', 'Leads'], ['money', 'Money']]) {
+    const tab = el('button', 'tab');
+    tab.type = 'button';
+    tab.setAttribute('role', 'tab');
+    tab.dataset.seg = key;
+    tab.appendChild(el('span', 'l', label));
+    const n = { todo: String(todo.state.count), missions: String(openCount), leads: leadsCount }[key];
+    if (n !== undefined) tab.appendChild(el('span', 'n', n));
+    tab.addEventListener('click', () => showPane(key));
+    tabs[key] = tab;
+    panes.appendChild(tab);
+  }
+  // The to-do figure follows the list as things are ticked off, here as in the counts.
+  const countsOnCount = todo.state.onCount;
+  todo.state.onCount = (count, late) => {
+    countsOnCount?.(count, late);
+    tabs.todo.querySelector('.n').textContent = String(count);
+  };
+  showPane(seg);
 
   // The no-scroll contract needs the real distance to the top of the page
   // and whatever is drawn under the dashboard, known once the header has
