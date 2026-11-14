@@ -449,6 +449,8 @@ export function daysLate(dueOn, today = dayOf()) {
 export function reminderText(invoice = {}, lang = 'FR') {
   const l = REMINDER_LOCALE[lang] ? lang : 'EN';
   const locale = REMINDER_LOCALE[l];
+  // What is still due (asked for minus paid), never the total: after a part
+  // payment the reminder names the balance (NIRMATA, 14 Nov).
   const money = new Intl.NumberFormat(locale, { style: 'currency', currency: invoice.currency || 'EUR' })
     .format(Number(invoice.due_cents ?? invoice.requested_cents ?? invoice.total_cents ?? 0) / 100);
   const day = (iso) => (iso
@@ -458,8 +460,8 @@ export function reminderText(invoice = {}, lang = 'FR') {
   const issued = day(invoice.issued_on);
   const due = day(invoice.due_on);
   const text = {
-    FR: `Bonjour,\n\nPetit rappel concernant la facture ${n} du ${issued}, d'un montant de ${money}, arrivée à échéance le ${due}.\n\nPourriez-vous me dire quand le paiement est prévu ? S'il est déjà parti, merci, et ne tenez pas compte de ce message.\n\nBien à vous,\nAndy`,
-    NL: `Beste,\n\nEen korte herinnering voor factuur ${n} van ${issued}, voor een bedrag van ${money}, vervallen op ${due}.\n\nKunt u me laten weten wanneer de betaling gepland is? Is ze al vertrokken, dan alvast bedankt en mag u dit bericht negeren.\n\nMet vriendelijke groet,\nAndy`,
+    FR: `Bonjour,\n\nPetit rappel concernant la facture ${n} du ${issued}, d'un montant de ${money}, arrivée à échéance le ${due}.\n\nPourriez-vous me dire quand le paiement est prévu ? Si le paiement a déjà été effectué, merci, et ne tenez pas compte de ce message.\n\nBien à vous,\nAndy`,
+    NL: `Beste,\n\nEen korte herinnering voor factuur ${n} van ${issued}, voor een bedrag van ${money}, vervallen op ${due}.\n\nKunt u me laten weten wanneer de betaling gepland is? Is de betaling al gebeurd, dan alvast bedankt en mag u dit bericht negeren.\n\nMet vriendelijke groet,\nAndy`,
     EN: `Hello,\n\nA quick reminder about invoice ${n} of ${issued}, for ${money}, which fell due on ${due}.\n\nCould you let me know when the payment is planned? If it has already gone out, thank you, and please ignore this message.\n\nKind regards,\nAndy`,
   };
   return text[l];

@@ -29,6 +29,20 @@ describe('the reminder Andy pastes into his own email', () => {
     }
   });
 
+  it('uses the wording NIRMATA approved (14 Nov)', () => {
+    expect(reminderText(INV, 'FR')).toContain('Si le paiement a déjà été effectué, merci, et ne tenez pas compte de ce message.');
+    expect(reminderText(INV, 'NL')).toContain('Is de betaling al gebeurd, dan alvast bedankt en mag u dit bericht negeren.');
+  });
+
+  it('names the balance due after a part payment, never the total', () => {
+    const part = { ...INV, total_cents: 260100, requested_cents: 260100, paid_cents: 130050, due_cents: 130050 };
+    for (const lang of ['FR', 'NL', 'EN']) {
+      const t = reminderText(part, lang);
+      expect(t).toMatch(/1[\s.,\u202f]?300[,.]50/);
+      expect(t).not.toMatch(/2[\s.,\u202f]?601[,.]00/);
+    }
+  });
+
   it('counts the days late', () => {
     expect(daysLate('2026-10-31', '2026-11-14')).toBe(14);
     expect(daysLate('2026-11-20', '2026-11-14')).toBe(0);
