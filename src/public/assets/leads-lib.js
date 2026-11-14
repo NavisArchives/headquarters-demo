@@ -350,10 +350,13 @@ export function matchesDims(lead, selected = {}, except = null) {
   });
 }
 
-/** Every space-separated term must appear somewhere — the old `_hay` rule. */
-export function matchesQuery(lead, query) {
+/** Every space-separated term must appear somewhere — the old `_hay` rule.
+ *  The list no longer carries pitch and research (13 Nov), so a lead the server
+ *  found for this query (it searches the whole record) counts as a match too. */
+export function matchesQuery(lead, query, serverHits = null) {
   const terms = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return true;
+  if (serverHits && serverHits.q === String(query).trim() && serverHits.uids.has(lead.uid)) return true;
   return terms.every((term) => lead.haystack.includes(term));
 }
 
@@ -389,7 +392,7 @@ export function visibleLeads(leads, state = {}, ctx = {}) {
   const matched = (leads || []).filter((lead) => inBusiness(lead, state.business)
     && matchesTile(lead, state.tile ?? null, ctx)
     && matchesDims(lead, state.dims, null)
-    && matchesQuery(lead, state.q));
+    && matchesQuery(lead, state.q, state.serverHits));
   return sortLeads(matched, state.sort);
 }
 
@@ -463,7 +466,7 @@ export function dimOptions(leads, dimension, state = {}, ctx = {}) {
     if (!inBusiness(lead, state.business)) continue;
     if (!matchesTile(lead, state.tile ?? null, ctx)) continue;
     if (!matchesDims(lead, state.dims, dimension.field)) continue;
-    if (!matchesQuery(lead, state.q)) continue;
+    if (!matchesQuery(lead, state.q, state.serverHits)) continue;
     for (const value of dimValues(lead, dimension)) {
       counts.set(value, (counts.get(value) || 0) + 1);
     }

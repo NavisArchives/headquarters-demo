@@ -42,6 +42,30 @@ function readThrough(url, options) {
   return read;
 }
 
+/* A lead's stage, star, note or follow-up (13 Nov): the Leads list is the
+ * heaviest read (4,600 rows), and Quick personalization writes one lead every
+ * few seconds. So that write patches the one row in the cached list instead of
+ * dropping it; every other cached read is still forgotten, since pipelines and
+ * totals count stages. */
+const LEADS_LIST = '/api/leads';
+const LEAD_STATE_WRITE = /^\/api\/leads\/[^/?]+\/[^/?]+\/state$/;
+
+function forgetAllButLeadsList(lead) {
+  const hit = cache?.get(LEADS_LIST);
+  clearApiCache();
+  if (!hit || !lead?.uid) return;
+  try {
+    const list = JSON.parse(hit.raw);
+    const rows = Array.isArray(list?.leads) ? list.leads : null;
+    const at = rows ? rows.findIndex((row) => row.uid === lead.uid) : -1;
+    if (at < 0) return;
+    // The list keeps its own trimmed payload; the state fields come from the write.
+    const { payload, ...fields } = lead;
+    rows[at] = { ...rows[at], ...fields };
+    cache.set(LEADS_LIST, { raw: JSON.stringify(list), at: hit.at });
+  } catch { /* forgotten, then: the next visit reads it fresh */ }
+}
+
 export async function apiFetch(url, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
   if (cache && method === 'GET' && CACHEABLE.test(url)) {
@@ -52,8 +76,12 @@ export async function apiFetch(url, options = {}) {
     }
     return readThrough(url, options);
   }
-  const body = await request(url, options);
-  if (method !== 'GET') clearApiCache();
+  // readOnly: a POST that only reads (the opens of many leads) forgets nothing.
+  const { readOnly, ...sent } = options;
+  const body = await request(url, sent);
+  if (method === 'GET' || readOnly) return body;
+  if (LEAD_STATE_WRITE.test(url) && body?.lead) forgetAllButLeadsList(body.lead);
+  else clearApiCache();
   return body;
 }
 

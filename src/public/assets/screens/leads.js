@@ -42,7 +42,9 @@ const SORT_KEY = 'hq.leads.sort';
  *  hundreds of requests, so only the ones that could have been opened are
  *  swept, newest first, and never more than this many. */
 const OPENS_SWEEP_LIMIT = 150;
-const OPENS_SWEEP_CONCURRENCY = 6;
+const ROWS_FIRST = 120; // drawn at once: more than a tall screen shows
+const ROWS_MORE = 200; // each time the end of the drawn rows comes near
+const ROWS_AHEAD = 40; // how near: this many rows before the last one drawn
 
 let teardown = null;
 
@@ -292,10 +294,32 @@ export async function renderLeads(ctx) {
 
   const exportBtn = el('button', 'chip-btn', 'Export CSV');
   exportBtn.type = 'button';
-  exportBtn.addEventListener('click', () => {
+  exportBtn.addEventListener('click', async () => {
     if (!visible.length) { toast('Nothing to export'); return; }
-    download(csvFilename(state.business), toCsv(visible, listTitles), 'text/csv');
-    toast(`Exported ${visible.length} lead${visible.length === 1 ? '' : 's'}`);
+    // The list carries a trimmed record; the file gets the whole one
+    // (pitch, research, every extra field), in the order on screen.
+    exportBtn.disabled = true;
+    try {
+      const shown = visible.slice();
+      const params = new URLSearchParams({ full: '1' });
+      if (state.business && state.business !== 'all') params.set('business', state.business);
+      const found = await apiFetch(`/api/leads?${params}`);
+      const byUid = new Map((found?.leads ?? []).map((l) => [l.uid, l]));
+      // The list row keeps what changed on screen since load (stage, notes…);
+      // the full record adds the long fields the list does not carry.
+      const rows = shown.map((lead) => {
+        const full = byUid.get(lead.uid);
+        if (!full) return lead;
+        const whole = normalizeLead(full);
+        return { ...lead, pitch: whole.pitch, research: whole.research, openingLine: whole.openingLine, extra: whole.extra };
+      });
+      download(csvFilename(state.business), toCsv(rows, listTitles), 'text/csv');
+      toast(`Exported ${rows.length} lead${rows.length === 1 ? '' : 's'}`);
+    } catch (error) {
+      toast(error?.message || 'Could not export');
+    } finally {
+      exportBtn.disabled = false;
+    }
   });
   actions.appendChild(exportBtn);
 
@@ -479,6 +503,21 @@ export async function renderLeads(ctx) {
     paintPickers();
     paintRows();
   }, 130));
+  // Words that only live in a lead's research or pitch: the list no longer
+  // carries those (13 Nov), so the server searches the whole record and its
+  // hits join the ones found here.
+  searchInput.addEventListener('input', debounce(async () => {
+    const q = searchInput.value.trim();
+    if (q.length < 3) { state.serverHits = null; return; }
+    try {
+      const found = await apiFetch(`/api/leads?only=uids&q=${encodeURIComponent(q)}`);
+      if (searchInput.value.trim() !== q) return; // typed on since
+      state.serverHits = { q, uids: new Set(found?.uids ?? []) };
+      paintSide();
+      paintPickers();
+      paintRows();
+    } catch { /* the local search still stands */ }
+  }, 400));
 
   const pickerHost = el('div', 'picker');
 
@@ -667,7 +706,14 @@ export async function renderLeads(ctx) {
     return row;
   }
 
-  function paintRows() {
+  /* The table draws its first rows at once and the rest as they scroll into
+   * view (13 Nov): 4,600 rows took the screen ~1 s to build on every filter
+   * change. A redraw after one lead changed keeps what was drawn and where the
+   * list was scrolled to. */
+  let drawn = 0;
+  let lastWrap = null;
+  function paintRows({ keepPlace = false } = {}) {
+    const keep = keepPlace && lastWrap ? { count: drawn, top: lastWrap.scrollTop } : null;
     visible = visibleLeads(leads, state, filterCtx());
     const scope = leads.filter((lead) => state.business === 'all' || lead.business === state.business).length;
 
@@ -708,12 +754,47 @@ export async function renderLeads(ctx) {
     table.appendChild(thead);
 
     const body = el('tbody');
-    visible.forEach((lead, position) => body.appendChild(leadRow(lead, position)));
+    drawn = 0;
+    const drawMore = (upTo) => {
+      const end = Math.min(visible.length, upTo);
+      const rows = document.createDocumentFragment();
+      for (; drawn < end; drawn += 1) rows.appendChild(leadRow(visible[drawn], drawn));
+      body.appendChild(rows);
+    };
+    drawMore(Math.max(ROWS_FIRST, keep?.count ?? 0));
     table.appendChild(body);
     wrap.appendChild(table);
+    if (drawn < visible.length && typeof window !== 'undefined') {
+      // Once a row some way before the last one drawn has come into view, or
+      // been scrolled past (a scrollbar drag jumps), the next rows are drawn.
+      // The list scrolls in its card on a desktop and with the page on a phone,
+      // so both are listened to.
+      let pending = false;
+      const check = () => {
+        pending = false;
+        if (!body.isConnected) { stop(); return; }
+        while (drawn < visible.length) {
+          const near = body.children[Math.max(0, drawn - ROWS_AHEAD)];
+          if (!near || near.getBoundingClientRect().top > window.innerHeight) break;
+          drawMore(drawn + ROWS_MORE);
+        }
+        if (drawn >= visible.length) stop();
+      };
+      const onScroll = () => { if (!pending) { pending = true; requestAnimationFrame(check); } };
+      const stop = () => {
+        wrap.removeEventListener('scroll', onScroll);
+        window.removeEventListener('scroll', onScroll);
+      };
+      wrap.addEventListener('scroll', onScroll, { passive: true });
+      window.addEventListener('scroll', onScroll, { passive: true });
+    } else {
+      drawMore(visible.length);
+    }
     tableCard.appendChild(wrap);
+    lastWrap = wrap;
     // The list scrolls inside its card; the filters above it stay put.
     fillViewport(wrap, { bottom: 110 }); // room for the key hints under it
+    if (keep) requestAnimationFrame(() => requestAnimationFrame(() => { wrap.scrollTop = keep.top; }));
 
     const hints = el('div', 'keyhints');
     for (const [key, what] of [['/', 'search'], ['j k', 'move'], ['↵', 'open'], ['1–8', 'stage'], ['s', 'star'], ['esc', 'close']]) {
@@ -771,7 +852,7 @@ export async function renderLeads(ctx) {
     const at = leads.findIndex((lead) => lead.uid === next.uid);
     if (at !== -1) leads[at] = next;
     paintSide();
-    paintRows();
+    paintRows({ keepPlace: true });
   }
 
   function openPopup(position) {
@@ -898,20 +979,19 @@ export async function renderLeads(ctx) {
       .slice(0, OPENS_SWEEP_LIMIT);
     if (!candidates.length) return;
 
-    let cursor = 0;
+    // One request for all of them (13 Nov); it used to be one per lead.
     let found = false;
-    const worker = async () => {
-      while (cursor < candidates.length && root.isConnected) {
-        const lead = candidates[cursor];
-        cursor += 1;
-        try {
-          const body = await apiFetch(`/api/leads/${lead.uid}`);
-          const timestamps = Array.isArray(body?.opens) ? body.opens : [];
-          if (timestamps.length) { opens[lead.uid] = timestamps; found = true; }
-        } catch { /* one lead's opens are never worth failing the screen for */ }
+    try {
+      const body = await apiFetch('/api/leads/opens', {
+        method: 'POST',
+        readOnly: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uids: candidates.map((lead) => lead.uid) }),
+      });
+      for (const [uid, timestamps] of Object.entries(body?.opens ?? {})) {
+        if (Array.isArray(timestamps) && timestamps.length) { opens[uid] = timestamps; found = true; }
       }
-    };
-    await Promise.all(Array.from({ length: OPENS_SWEEP_CONCURRENCY }, worker));
+    } catch { /* the opens are never worth failing the screen for */ }
     if (found && root.isConnected) { paintSide(); paintRows(); }
   }
 

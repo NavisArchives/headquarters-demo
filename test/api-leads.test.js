@@ -227,6 +227,31 @@ describe('GET /api/leads/<uid>', () => {
     const res = await call('GET', '/api/leads/ugc-brands-agencies/lingo', undefined, { DB: db });
     expect((await res.json()).opens).toEqual([]);
   });
+  it('answers the opens of many leads in one request (13 Nov)', async () => {
+    const sentAt = '2026-09-10T12:00:00.000Z';
+    const db = fakeDb([{ match: /FROM lead_state WHERE uid IN/, all: [{ uid: 'a/one', sent_at: sentAt }, { uid: 'a/two', sent_at: null }] }]);
+    const kv = fakeKv({
+      'opens:a/one': JSON.stringify(['2026-09-10T12:05:00.000Z', '2026-09-11T09:00:00.000Z']),
+      'opens:a/two': JSON.stringify([]),
+    });
+    const res = await call('POST', '/api/leads/opens', { uids: ['a/one', 'a/two', 'a/three', 'a/one'] }, { DB: db, OPENS: kv });
+    expect(res.status).toBe(200);
+    expect((await res.json()).opens).toEqual({ 'a/one': ['2026-09-11T09:00:00.000Z'] });
+    expect(db.calls).toHaveLength(1); // one query, whatever the count
+    expect(JSON.parse(db.calls[0].args[0])).toEqual(['a/one', 'a/two', 'a/three']);
+  });
+
+  it('refuses a GET, a missing list and more than 200 leads at once', async () => {
+    expect((await call('GET', '/api/leads/opens', undefined, { DB: fakeDb() })).status).toBe(405);
+    expect((await call('POST', '/api/leads/opens', {}, { DB: fakeDb() })).status).toBe(400);
+    const many = Array.from({ length: 201 }, (_, i) => `a/l${i}`);
+    expect((await call('POST', '/api/leads/opens', { uids: many }, { DB: fakeDb() })).status).toBe(400);
+  });
+
+  it('answers no opens when OPENS is not bound', async () => {
+    const res = await call('POST', '/api/leads/opens', { uids: ['a/one'] }, { DB: fakeDb() });
+    expect((await res.json()).opens).toEqual({});
+  });
 });
 
 describe('PATCH /api/leads/<uid>/state', () => {

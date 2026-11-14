@@ -50,4 +50,32 @@ describe('the read cache', () => {
     await apiFetch(url); answer = 5;
     expect(await apiFetch(url)).toEqual({ n: 1 });
   });
+
+  it('a lead-state write patches that row in the cached Leads list and forgets the rest', async () => {
+    const list = { leads: [{ uid: 'd/a', stage: 'new', payload: '{"evidence":"x"}' }, { uid: 'd/b', stage: 'new', payload: '{}' }] };
+    globalThis.fetch = async (url) => {
+      calls += 1;
+      if (url === '/api/leads') return new Response(JSON.stringify(list), { status: 200 });
+      if (url.endsWith('/state')) return new Response(JSON.stringify({ lead: { uid: 'd/a', stage: 'looked', payload: '{"pitch":"long"}' } }), { status: 200 });
+      return new Response(JSON.stringify({ n: answer }), { status: 200 });
+    };
+    await apiFetch('/api/leads');
+    await apiFetch('/api/missions');
+    await apiFetch('/api/leads/d/a/state', { method: 'PATCH', body: '{}' });
+    const before = calls;
+    const cached = await apiFetch('/api/leads');
+    expect(cached.leads[0]).toEqual({ uid: 'd/a', stage: 'looked', payload: '{"evidence":"x"}' }); // its trimmed payload stays
+    expect(cached.leads[1].stage).toBe('new');
+    await tick(); await tick();
+    answer = 7;
+    expect(await apiFetch('/api/missions')).toEqual({ n: 7 }); // the other reads were forgotten
+    expect(calls).toBeGreaterThan(before);
+  });
+
+  it('a read-only POST forgets nothing', async () => {
+    await apiFetch('/api/missions');
+    answer = 8;
+    await apiFetch('/api/leads/opens', { method: 'POST', readOnly: true, body: '{}' });
+    expect(await apiFetch('/api/missions')).toEqual({ n: 1 });
+  });
 });

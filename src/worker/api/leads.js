@@ -104,6 +104,25 @@ async function readOpens(env, uid, sentAt) {
   return discardAutoOpens(raw, sentAt);
 }
 
+/** The opens of many leads in one request (13 Nov): the Leads screen used to
+ *  fetch each sent lead's whole record to read its opens — up to 150 requests,
+ *  ~0.5 s each from Lima. One D1 query for the sent dates, then the KV reads in
+ *  parallel inside the Worker. Leads with no opens are left out of the answer. */
+const OPENS_BATCH_MAX = 200;
+async function handleOpensBatch(env, request) {
+  const body = await readJsonObject(request);
+  const uids = Array.isArray(body.uids) ? [...new Set(body.uids.filter((u) => typeof u === 'string' && u))] : null;
+  if (!uids) throw new ValidationError('uids must be a list', 'uids');
+  if (uids.length > OPENS_BATCH_MAX) throw new ValidationError(`at most ${OPENS_BATCH_MAX} leads at once`, 'uids');
+  if (!uids.length || !env.OPENS) return json({ opens: {} });
+  const { results } = await env.DB.prepare(
+    'SELECT uid, sent_at FROM lead_state WHERE uid IN (SELECT value FROM json_each(?))',
+  ).bind(JSON.stringify(uids)).all();
+  const sentAt = new Map((results ?? []).map((row) => [row.uid, row.sent_at]));
+  const pairs = await Promise.all(uids.map(async (uid) => [uid, await readOpens(env, uid, sentAt.get(uid) ?? null)]));
+  return json({ opens: Object.fromEntries(pairs.filter(([, list]) => list.length)) });
+}
+
 /** payload is the complete original scraped row (see migrations/0002_leads.sql);
  *  it carries fields outreach.js reads (pitch, research, evidence, openingLine)
  *  that never became their own columns. Lead facts still win over anything
@@ -138,6 +157,13 @@ async function handleList(env, url) {
   if (params.has('q')) filter.q = params.get('q');
   if (params.has('sort')) filter.sort = params.get('sort');
 
+  // ?only=uids: the screen's search asks which leads match words that the
+  // trimmed list no longer carries (pitch, research). ?full=1: whole records,
+  // for the CSV export.
+  if (params.get('only') === 'uids') {
+    return json({ uids: await listLeads(env.DB, { ...filter, shape: 'uids' }) });
+  }
+  if (params.get('full') === '1') filter.shape = 'full';
   return json({ leads: await listLeads(env.DB, filter) });
 }
 
@@ -382,6 +408,11 @@ export async function handleLeads(request, env, url) {
       if (request.method === 'GET') return await handleList(env, url);
       if (request.method === 'POST') return await handleLeadCreate(env, request);
       return json({ error: 'method not allowed' }, 405);
+    }
+
+    if (pathname === `${COLLECTION}/opens`) {
+      if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
+      return await handleOpensBatch(env, request);
     }
 
     // The approved batches (lead-batches.js): the log, and « Import now ».

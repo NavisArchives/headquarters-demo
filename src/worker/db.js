@@ -457,13 +457,19 @@ const LEAD_JOIN_SELECT = [
 
 const LEAD_JOIN_FROM = 'FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid';
 
-/** The list carries only the payload keys the screen reads (normalizeLead): the
- *  import's copies of the columns (name, email, website…) made up half of it.
- *  One lead (getLead) still gets the whole payload; search still reads all of it. */
-const LEAD_LIST_PAYLOAD = `CASE WHEN json_valid(l.payload) THEN json_object(${
-  ['scoreLabel', 'pitch', 'evidence', 'evidenceUrl', 'research', 'openingLine', 'contactAlt']
-    .map((k) => `'${k}', l.payload->>'$.${k}'`).join(', ')
-}, 'extra', json(COALESCE(l.payload->'$.extra', '{}'))) ELSE l.payload END AS payload`;
+/** The list carries only what the list and Quick personalization read; the pop-up
+ *  loads one lead's whole record when it opens (getLead), and search reads the
+ *  whole payload in SQL. Dropped from the list (13 Nov, ~6 s from Lima): the
+ *  import's copies of the columns, pitch, research, openingLine, and every extra
+ *  field but the five the screens use. The Travel list list keeps its full payload:
+ *  91 rows, and its culling reads more of it. */
+const LIST_EXTRA_KEYS = ['code', 'tier', 'Listing', 'sendable', 'sendRule'];
+// json_patch onto {} drops every key whose value is null (RFC 7396), so a lead
+// without, say, a sendRule sends nothing for it rather than "sendRule":null.
+const LEAD_LIST_PAYLOAD = `CASE WHEN NOT json_valid(l.payload) OR l.dataset = 'travel-volunteer-stays' THEN l.payload ELSE json_patch('{}', json_object(${
+  ['scoreLabel', 'evidence', 'evidenceUrl', 'contactAlt']
+    .map((k) => `'${k}', l.payload->'$.${k}'`).join(', ')
+}, 'extra', json_object(${LIST_EXTRA_KEYS.map((k) => `'${k}', l.payload->'$.extra.${k}'`).join(', ')}))) END AS payload`;
 // An address that unsubscribed or bounced, on any list (0027): the screens refuse to write to it.
 const SUPPRESSED = "EXISTS (SELECT 1 FROM email_suppression es WHERE es.email = lower(trim(l.email))) AS suppressed";
 const LEAD_LIST_SELECT = `${LEAD_JOIN_SELECT.replace(/\bl\.payload\b/, LEAD_LIST_PAYLOAD)}, ${SUPPRESSED}`;
@@ -616,11 +622,18 @@ export async function listLeads(db, filter = {}) {
     orderBy = LEAD_SORTS[filter.sort];
   }
 
-  const sql = `SELECT ${LEAD_LIST_SELECT} ${LEAD_JOIN_FROM}`
+  // shape: 'list' (default, the trimmed payload), 'full' (whole records, for
+  // the CSV export) or 'uids' (only the uids, for the screen's server search).
+  const shape = filter.shape ?? 'list';
+  const select = shape === 'uids' ? 'l.uid AS uid'
+    : shape === 'full' ? `${LEAD_JOIN_SELECT}, ${SUPPRESSED}`
+      : LEAD_LIST_SELECT;
+  const sql = `SELECT ${select} ${LEAD_JOIN_FROM}`
     + (where.length ? ` WHERE ${where.join(' AND ')}` : '')
     + ` ORDER BY ${orderBy}`;
 
   const { results } = await db.prepare(sql).bind(...args).all();
+  if (shape === 'uids') return (results ?? []).map((row) => row.uid);
   return (results ?? []).map(normalizeLeadRow);
 }
 
