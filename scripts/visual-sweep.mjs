@@ -166,7 +166,7 @@ const STATES = [
     label: 'missions · a new mission, the card in edit mode',
     path: '/missions',
     async setup(page) {
-      await page.locator('button', { hasText: /^\+ New mission$/ }).first().click();
+      await page.getByRole('button', { name: 'New mission', exact: true }).first().click();
       await page.waitForSelector('.ms-card.is-editing .ms-edit', { state: 'visible' });
       await page.waitForTimeout(300);
     },
@@ -460,6 +460,9 @@ const AUDIT = `(() => {
             && cs.pointerEvents !== 'none');
       for (let cur = carriesContent ? node.parentElement : null; cur && cur !== document.body; cur = cur.parentElement) {
         const o = getComputedStyle(cur);
+        // Inside a scroll container the content below the fold is reached by
+        // scrolling, not cut off (the phone frame's .scroll-region, P6).
+        if (/(auto|scroll)/.test(o.overflowY) || /(auto|scroll)/.test(o.overflowX)) break;
         const hiddenX = o.overflowX === 'hidden' || o.overflowX === 'clip';
         const hiddenY = o.overflowY === 'hidden' || o.overflowY === 'clip';
         if (!hiddenX && !hiddenY) continue;
@@ -562,7 +565,9 @@ const AFTER_ESCAPE = `(() => {
     .map((n) => n.tagName.toLowerCase() + '.' + (typeof n.className === 'string' ? n.className : ''));
   const body = getComputedStyle(document.body);
   const html = getComputedStyle(document.documentElement);
-  const locked = body.overflow === 'hidden' || html.overflow === 'hidden'
+  // A phone-frame screen holds the page still on purpose (P6): that is not a modal's lock left on.
+  const framed = !!document.querySelector('#main > .phone-frame') && innerWidth <= 760;
+  const locked = (!framed && (body.overflow === 'hidden' || html.overflow === 'hidden'))
     || body.position === 'fixed'
     || /(no-scroll|scroll-lock|modal-open|locked)/.test(document.body.className)
     || /(no-scroll|scroll-lock|modal-open|locked)/.test(document.documentElement.className);

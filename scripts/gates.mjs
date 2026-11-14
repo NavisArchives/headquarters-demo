@@ -1,6 +1,6 @@
 // The two browser gates, against the demo HQ and nothing else: starts
 // `npm run demo` (port 8790, fictional data, a local throwaway database) when
-// it is not already up, runs the overlap check and the visual sweep, and stops
+// it is not already up, runs the overlap check, the visual sweep and the phone frame check, and stops
 // only what it started. Each gate also refuses to run unless the server says
 // it is the demo (see gate-target.mjs). Dev-time only.
 import { spawn } from 'node:child_process';
@@ -32,6 +32,7 @@ try {
   if (!(await up())) throw new Error(`the demo HQ did not come up on ${DEMO_BASE}`);
   code = await run('scripts/overlap-check.mjs');
   if (code === 0) code = await run('scripts/visual-sweep.mjs');
+  if (code === 0) code = await run('scripts/phone-frame-check.mjs');
 } catch (error) {
   console.error(`gates: ${error.message}`);
 } finally {
