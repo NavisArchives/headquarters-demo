@@ -123,7 +123,8 @@ describe('the project page keeps registry notes apart from the owner’s notes',
     expect(out).toContain('Session note from the project');
 
     expect(out).toContain('Your notes');
-    expect(out).toContain('<textarea class="text-input">');
+    // The editable box has its own accessible name (axe, 14 Nov).
+    expect(out).toMatch(/<textarea class="text-input"[^>]*aria-label="Your notes"[^>]*>/);
     // The old label is gone, so no two blocks read as the same thing.
     expect(out).not.toContain('Project notes');
   });

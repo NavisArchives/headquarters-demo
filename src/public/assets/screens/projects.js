@@ -14,7 +14,7 @@ import { openLocal, labLinks, serviceFor, serviceState, lanUrl } from '../local-
 import { moneyBlock } from './finance.js';
 import { orderCard } from './orders.js';
 import {
-  el, clear, hero, emptyState, tag,
+  el, clear, hero, emptyState, tag, phoneFrame,
 } from '../dom.js';
 
 const TAG_CLASS_FOR_KIND = {
@@ -293,13 +293,18 @@ function metaLine(project) {
 }
 
 function projectCard(project, navigate) {
+  // The title is the link (keyboard and screen readers); the whole card still
+  // opens it for a pointer. A card that was itself a « button » held the Live /
+  // Admin links inside it: nested controls (axe, 14 Nov).
   const card = el('div', `pcard${project.state?.kind === 'none' ? ' empty' : ''}`);
-  card.tabIndex = 0;
-  card.setAttribute('role', 'button');
-  card.setAttribute('aria-label', `Open ${project.name}`);
 
   const top = el('div', 'top');
-  top.appendChild(el('h3', null, project.name));
+  const title = el('h3');
+  const open = el('a', 'pcard__open', project.name);
+  open.href = `/p/${project.slug}`;
+  open.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); navigate(`/p/${project.slug}`); });
+  title.appendChild(open);
+  top.appendChild(title);
   const tags = el('div', 'rx-line');
   tags.appendChild(tag(tagFor(project.state)));
   for (const extra of project.state?.extra ?? []) tags.appendChild(tag(tagFor(extra)));
@@ -313,10 +318,9 @@ function projectCard(project, navigate) {
   links.appendChild(reachPills(project, navigate));
   card.appendChild(links);
 
-  const go = () => navigate(`/p/${project.slug}`);
-  card.addEventListener('click', go);
-  card.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
+  card.addEventListener('click', (e) => {
+    if (e.target.closest('a, button')) return;
+    navigate(`/p/${project.slug}`);
   });
 
   return card;
@@ -384,7 +388,10 @@ export function renderProjectsList(ctx) {
     fragment.appendChild(grid);
   }
 
-  return fragment;
+  // On a phone the page stays still and the cards scroll (P6 block 5).
+  const root = el('div');
+  root.appendChild(fragment);
+  return phoneFrame(root, 1, { wrapper: true });
 }
 
 /* ------------------------------------------------- where to reach it --- */
@@ -440,6 +447,7 @@ function localValue(project, live = null) {
   const hint = localHint(project, live);
   const dot = el('i', `dot ${HINT_DOT[hint.state] ?? 'd-idle'}`);
   dot.title = hint.title;
+  dot.setAttribute('role', 'img'); // a label needs a role (axe, 14 Nov)
   dot.setAttribute('aria-label', hint.title);
   const localA = localLink(project, local.url, 'Local');
   localA.className = `${localA.className} mac-only`;
@@ -876,6 +884,7 @@ export async function renderProjectDetail(ctx, slug) {
   const notesCard = el('section', 'card');
   notesCard.appendChild(el('p', 'eyebrow', 'Your notes'));
   const notes = input('', meta.notes, 'textarea');
+  notes.control.setAttribute('aria-label', 'Your notes'); // the card's eyebrow says it; the field needs it too (axe)
   // Notes not yet saved stay on this device (offline, a failed save, another
   // screen) and come back here (audit D15, P1).
   const notesDraft = keepDraft(notes.control, `project-notes:${slug}`, { serverValue: meta.notes || '' });
@@ -931,6 +940,8 @@ export async function renderProjectDetail(ctx, slug) {
   if (!left.children.length) left.appendChild(missionCard);
   grid.appendChild(right);
   page.appendChild(grid);
+  // On a phone the title stays and the rest scrolls (P6 block 5).
+  phoneFrame(page);
 
   return fragment;
 }

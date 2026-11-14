@@ -122,6 +122,14 @@ const LEADS_COUNTS = `(() => {
   return out;
 })()`;
 
+// Pipeline: the picked stage says the count its column shows.
+const PIPELINE_COUNTS = `(() => {
+  const opt = document.querySelector('.pl-stagepick')?.selectedOptions?.[0];
+  const said = Number((opt?.textContent || '').match(/(\\d+)\\s*$/)?.[1]);
+  const shown = document.querySelectorAll('.pl-col.is-on .pl-col__list > .pl-card').length;
+  return [{ seg: 'stage ' + (opt?.value || '?'), said, shown }];
+})()`;
+
 const browser = await chromium.launch();
 assertDemoConfigIsLocal(root);
 const cookie = await sessionCookie();
@@ -147,7 +155,7 @@ for (const route of FRAMED) {
       }
       const where = `${route} @${size.width}×${size.height}${i === null ? '' : ` segment ${i + 1}`}`;
       const problems = await page.evaluate(AUDIT);
-      const COUNTS = { '/missions': MISSIONS_COUNTS, '/': HOME_COUNTS, '/leads': LEADS_COUNTS }[route];
+      const COUNTS = { '/missions': MISSIONS_COUNTS, '/': HOME_COUNTS, '/leads': LEADS_COUNTS, '/pipeline': PIPELINE_COUNTS }[route];
       if (COUNTS) {
         for (const c of await page.evaluate(COUNTS)) {
           if (c.said !== c.shown) problems.push(`segment « ${c.seg} » says ${c.said}, its pane shows ${c.shown}`);

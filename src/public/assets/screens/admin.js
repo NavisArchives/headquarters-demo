@@ -1,7 +1,7 @@
 // Admin — the connected-tools board, driven entirely by /api/status.
 
 import { relativeTime } from '../lib.js';
-import { el, hero } from '../dom.js';
+import { el, hero, phoneFrame } from '../dom.js';
 
 function dotFor(kind) {
   if (kind === 'up' || kind === 'running') return 'd-ok';
@@ -69,5 +69,8 @@ export function renderAdmin(ctx) {
       + 'time it was fetched, because a number with no timestamp is a number you cannot trust.',
   ));
 
-  return fragment;
+  // On a phone the page stays still and the tools scroll (P6 block 5).
+  const root = el('div');
+  root.appendChild(fragment);
+  return phoneFrame(root, 1, { wrapper: true });
 }

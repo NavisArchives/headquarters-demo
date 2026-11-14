@@ -124,3 +124,21 @@ export function fillViewport(node, { bottom = 24, min = 220 } = {}) {
   window.addEventListener('resize', fit);
   requestAnimationFrame(() => requestAnimationFrame(fit));
 }
+
+/** The phone frame for a page of cards (P6 block 5): its first `keep` blocks
+ *  (the title) stay on top and the rest go into one body, the one region that
+ *  scrolls on a phone. On a desktop both wrappers are display: contents
+ *  (phone.css), so the page lays out exactly as before. */
+export function phoneFrame(root, keep = 1, { wrapper = false } = {}) {
+  root.classList.add('phone-frame', 'page-frame');
+  // A wrapper added only for the frame vanishes on a desktop; a real root (a grid) stays.
+  if (wrapper) root.classList.add('page-frame--plain');
+  const body = el('div', 'page-body scroll-region');
+  // A region that scrolls is reachable from the keyboard, even with nothing to focus inside (axe).
+  body.tabIndex = 0;
+  body.setAttribute('role', 'region');
+  body.setAttribute('aria-label', root.querySelector('h1')?.textContent?.trim() || 'Content');
+  for (const node of [...root.children].slice(keep)) body.appendChild(node);
+  root.appendChild(body);
+  return root;
+}

@@ -241,7 +241,9 @@ export async function renderPipeline(ctx = {}) {
   // The deals only: a client's onboarding lives on the client's project page (0021).
   const { prospects } = await apiFetch('/api/prospects?for=pipeline');
 
-  const root = el('div', 'pl');
+  // On a phone (P6 block 5): one stage at a time, picked in a native picker that
+  // carries each stage's count; that column's list is the one region that scrolls.
+  const root = el('div', 'pl phone-frame pl-screen');
   const head = el('div', 'pl-head');
   const left = el('div');
   left.appendChild(el('h1', null, 'Pipeline'));
@@ -253,6 +255,19 @@ export async function renderPipeline(ctx = {}) {
   add.addEventListener('click', () => newProspectModal((p) => navigate?.(`/pipeline/${p.id}`)));
   head.appendChild(add);
   root.appendChild(head);
+
+  const stagePick = el('select', 'sortsel pl-stagepick');
+  stagePick.setAttribute('aria-label', 'Stage');
+  let shownStage = null;
+  stagePick.addEventListener('change', () => { shownStage = stagePick.value; showStage(); });
+  root.appendChild(stagePick);
+  function showStage() {
+    for (const col of board.children) {
+      const on = col.dataset.stage === shownStage;
+      col.classList.toggle('is-on', on);
+      col.querySelector('.pl-col__list')?.classList.toggle('scroll-region', on);
+    }
+  }
 
   // The board: every stage, in order, as a column that takes a dropped card.
   const board = el('div', 'pl-board');
@@ -294,6 +309,16 @@ export async function renderPipeline(ctx = {}) {
       board.appendChild(col);
     }
     sub.textContent = `Potential clients, from first contact to a signed contract · ${prospects.filter((p) => OPEN.includes(p.stage)).length} open`;
+    // The phone's picker: each stage with the count its column shows.
+    shownStage ??= (STAGES.find((st) => prospects.some((p) => p.stage === st.id)) ?? STAGES[0]).id;
+    stagePick.replaceChildren();
+    for (const stage of STAGES) {
+      const option = el('option', null, `${stage.label} · ${prospects.filter((p) => p.stage === stage.id).length}`);
+      option.value = stage.id;
+      if (stage.id === shownStage) option.selected = true;
+      stagePick.appendChild(option);
+    }
+    showStage();
   }
 
   // Move at once on screen, then save; put it back if the save fails.

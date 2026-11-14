@@ -176,3 +176,21 @@ a.pl-row__v:hover { text-decoration: underline; }
 .pl-sum__at { display: block; color: var(--muted); font-size: var(--micro); }
 .pl-sum__at.is-client { color: var(--green); }
 @media (max-width: 700px) { .pl-setup__add { grid-template-columns: minmax(0, 1fr) auto; } }
+
+/* ---- the phone (P6 block 5, 14 Nov) ----
+   phone.css draws the frame. One line of head, the stage picker (each stage
+   with its count), and the picked column: its list is the one region that
+   scrolls. The board's sideways scroll is gone on a phone. */
+.pl-stagepick { display: none; }
+@media (max-width: 760px) {
+  .pl-screen > .pl-head { flex-wrap: nowrap; align-items: center; gap: 10px; padding-top: 6px; }
+  .pl-screen > .pl-head h1 { font-size: 30px; margin: 0; }
+  .pl-screen > .pl-head .pl-sub { display: none; }
+  .pl-screen > .pl-head > .btn { flex: 0 0 auto; }
+  .pl-stagepick { display: block; flex: none; width: 100%; height: 44px; min-height: 44px; }
+  .pl-screen > .pl-board { display: flex; flex-direction: column; overflow: visible; flex: 1 1 auto; min-height: 0; padding: 0; }
+  .pl-screen .pl-col { display: none; }
+  .pl-screen .pl-col.is-on { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .pl-screen .pl-col.is-on > .pl-col__head { display: none; }
+  .pl-screen .pl-col__list { min-height: 0; }
+}

@@ -145,3 +145,17 @@ nav.pills .lens { display: none; }
 @media (prefers-reduced-motion: reduce) {
   header .topbar-inner > nav.pills::before, nav.pills .lens, nav.pills button .s, nav.pills button .i { transition: none; }
 }
+
+/* ---- a page of cards in the frame (P6 block 5: Projects, a project, Admin) ----
+   phoneFrame() (dom.js) keeps the title on top and puts the rest in one body.
+   On a desktop both wrappers vanish from the layout. */
+.page-frame--plain, .page-frame > .page-body { display: contents; }
+@media (max-width: 760px) {
+  #main > .page-frame { display: flex; }
+  .page-frame > .page-body { display: flex; flex-direction: column; gap: var(--gap); }
+  /* the body scrolls; its cards keep their own height (a squeezed card overlapped its insides) */
+  .page-frame > .page-body > * { flex-shrink: 0; }
+  .page-frame > .hero { padding-block: 6px 0; }
+  .page-frame > .hero h1 { font-size: 30px; }
+  .page-frame > .hero .sub { display: none; }
+}
