@@ -62,7 +62,7 @@ export function versionId(output) {
 
 /** The main checkout: the one whose worktree list entry is first. */
 function mainCheckout(sh) {
-  const list = sh('git', ['worktree', 'list', '--porcelain'], { cwd: HERE }).stdout;
+  const list = sh('git', ['worktree', 'list', '--porcelain'], { cwd: HERE, quiet: true }).stdout;
   return /^worktree (.+)$/m.exec(list)?.[1] ?? HERE;
 }
 
