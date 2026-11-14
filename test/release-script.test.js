@@ -29,6 +29,7 @@ function fakeShell(over = {}) {
     'npx wrangler d1 migrations list hq --remote': '✅ No migrations to apply!\n',
     'git merge --ff-only': '',
     'git push origin hq-dashboard': '',
+    'node scripts/sw-manifest.mjs': 'sw-manifest: 72 files, version 612ce473efab0b76\n',
     'npx wrangler deploy': 'Uploaded hq\nCurrent Version ID: 22222222-2222-4222-8222-222222222222\n',
     ...over,
   };
@@ -156,6 +157,31 @@ describe('the release', () => {
     const asked = [];
     const { sh } = fakeShell();
     await release(['c84501b'], { sh, fetchImpl: async (url) => { asked.push(url); return { status: 200 }; }, log: quiet });
-    expect(asked).toEqual(['https://hq.example.com/login', 'https://hq.example.com/assets/fonts/fonts.css']);
+    // /sw.js is public by design (the kill switch must reach a signed-out phone).
+    expect(asked).toEqual(['https://hq.example.com/login', 'https://hq.example.com/assets/fonts/fonts.css', 'https://hq.example.com/sw.js']);
+  });
+});
+
+describe('the service worker (14 Nov)', () => {
+  it('writes the manifest in the release worktree right before the deploy, and says its release', async () => {
+    const { sh, calls } = fakeShell();
+    const lines = [];
+    await release(['c84501b'], { sh, fetchImpl: ok200, log: (s) => lines.push(s) });
+    const manifest = calls.findIndex((c) => c === 'node scripts/sw-manifest.mjs');
+    const deploy = calls.findIndex((c) => c === 'npx wrangler deploy');
+    expect(manifest).toBeGreaterThan(-1);
+    expect(manifest).toBe(deploy - 1);
+    expect(lines.join('\n')).toMatch(/service-worker manifest: release 612ce473efab0b76/);
+  });
+  it('never deploys when the manifest cannot be written', async () => {
+    const { sh, calls } = fakeShell({ 'node scripts/sw-manifest.mjs': { status: 1, stdout: '' } });
+    await expect(release(['c84501b'], { sh, fetchImpl: ok200, log: quiet })).rejects.toThrow(/service-worker manifest/);
+    expect(calls.some((c) => c === 'npx wrangler deploy')).toBe(false);
+  });
+  it('shows the manifest step in the dry run', async () => {
+    const { sh } = fakeShell();
+    const lines = [];
+    await release(['c84501b', '--dry-run'], { sh, fetchImpl: ok200, log: (s) => lines.push(s) });
+    expect(lines.join('\n')).toMatch(/service-worker manifest \(node scripts\/sw-manifest\.mjs\)/);
   });
 });

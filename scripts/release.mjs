@@ -119,8 +119,8 @@ export async function release(argv, { sh = defaultSh, fetchImpl = fetch, log = c
     `2. a clean worktree at ${short}`,
     '3. migrations: list what is pending on live D1; if any, back up first, then apply',
     `4. git merge --ff-only ${short} on ${BRANCH}, then git push origin ${BRANCH}`,
-    `5. npx wrangler deploy from that worktree, keeping the Version ID`,
-    `6. smoke: ${LIVE}/login and ${LIVE}/assets/fonts/fonts.css`,
+    `5. the service-worker manifest (node scripts/sw-manifest.mjs) written in that worktree, then npx wrangler deploy from it, keeping the Version ID`,
+    `6. smoke: ${LIVE}/login, ${LIVE}/assets/fonts/fonts.css, and ${LIVE}/sw.js carrying this release's manifest version`,
     ...(sqlFiles.length ? [`7. back up, then run on live D1: ${sqlFiles.join(', ')}`] : []),
   ];
   say(plan.join('\n'));
@@ -160,7 +160,12 @@ export async function release(argv, { sh = defaultSh, fetchImpl = fetch, log = c
   must(git(['push', 'origin', BRANCH], main, { quiet: false }), 'git push');
   say(`4. ${BRANCH} = ${short}, pushed`);
 
-  // 5. deploy
+  // 5. the service worker's manifest (one release, one cache), then deploy.
+  // Written in the release worktree only: never committed, always this commit's files.
+  const manifestRun = must(sh('node', ['scripts/sw-manifest.mjs'], { cwd: tree }), 'service-worker manifest');
+  const swVersion = /version ([0-9a-f]{16})/.exec(manifestRun.stdout)?.[1];
+  if (!swVersion) throw new Stop('the service-worker manifest did not say its version: nothing was deployed');
+  say(`5. service-worker manifest: release ${swVersion}`);
   const deployed = must(sh('npx', ['wrangler', 'deploy'], { cwd: tree }), 'wrangler deploy');
   const version = versionId(deployed.stdout + deployed.stderr);
   if (!version) throw new Stop('deployed, but no Version ID in the output: check wrangler');
@@ -173,6 +178,11 @@ export async function release(argv, { sh = defaultSh, fetchImpl = fetch, log = c
     try { status = (await fetchImpl(`${LIVE}${path}`, { redirect: 'manual' })).status; } catch { status = 0; }
     if (status !== 200) throw new Stop(`smoke ${path} answered ${status}; roll back with: npx wrangler rollback ${before ?? '<previous id>'}`);
   }
+  // The service worker answers, and it is this release's (or the kill switch, when SW_OFF is set).
+  let swRelease = null;
+  try { swRelease = (await fetchImpl(`${LIVE}/sw.js`, { redirect: 'manual' })).headers?.get?.('x-hq-release') ?? null; } catch { swRelease = null; }
+  if (swRelease !== swVersion) say(`   note: /sw.js reports release ${swRelease ?? 'none'} (expected ${swVersion}); fine only if SW_OFF is set`);
+  else say(`   /sw.js: release ${swRelease}`);
   say('6. smoke: /login 200, /assets/fonts/fonts.css 200');
 
   // 7. D1 write files, after their own backup
