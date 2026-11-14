@@ -94,6 +94,18 @@ describe('issuer profiles', () => {
     await expect(db.setInvoiceIssuerProfile(database, invoice.id, 'ge')).rejects.toThrow(/already sent/);
   }));
 
+  it('a no-VAT issuer never carries a VAT-charging treatment', () => withDatabase(async (database) => {
+    const { invoice } = await seeded(database);
+    await db.setIssuerProfile(database, 'ge', { no_vat: true });
+    await expect(db.updateInvoice(database, invoice.id, { issuer_profile: 'ge', vat_treatment: 'standard' })).rejects.toThrow(/VAT not applicable/);
+    const ok = await db.updateInvoice(database, invoice.id, { issuer_profile: 'ge' });
+    expect(JSON.parse(ok.issuer_snapshot).no_vat).toBe(true);
+    await expect(db.updateInvoice(database, invoice.id, { vat_treatment: 'standard' })).rejects.toThrow(/VAT not applicable/);
+    await expect(db.setIssuerProfile(database, 'ge', { no_vat: 'yes' })).rejects.toThrow(/true or false/);
+    // The Belgium profile has no such line, and keeps any treatment.
+    expect((await db.updateInvoice(database, invoice.id, { issuer_profile: 'be', vat_treatment: 'standard' })).issuer_profile).toBe('be');
+  }));
+
   it('a profile date must be a date', () => withDatabase(async (database) => {
     await expect(db.setIssuerProfile(database, 'ge', { registered_on: '24/06/2025' })).rejects.toThrow(/YYYY-MM-DD/);
     await expect(db.setIssuerProfile(database, 'xx', { name: 'x' })).rejects.toThrow(/no issuer profile/);
@@ -125,6 +137,14 @@ describe('the paper', () => {
     expect(page).toContain('BE00 0000 0000 0001');
     expect(page).not.toContain('GE00');
     expect(page).not.toContain('Changed since');
+    expect(page).not.toContain('VAT not applicable');
+    expect(html(paperDoc({ ...invoice, issuer_snapshot: JSON.stringify({ ...geSnap, no_vat: true }) }, details))).toContain('VAT not applicable');
+  });
+
+  it('an empty tax ID prints no label at all', () => {
+    const page = html(paperDoc({ ...invoice, issuer_snapshot: JSON.stringify({ ...geSnap, tax_id_label: 'VAT', vat_number: '' }) }, details));
+    expect(page).not.toMatch(/>VAT\s*</);
+    expect(page).not.toContain('ID 123456789');
   });
 
   it('a broken snapshot falls back to Your invoice details', () => {

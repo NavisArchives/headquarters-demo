@@ -1003,6 +1003,11 @@ export async function setIssuerProfile(db, id, input = {}) {
     if (typeof input[field] !== 'string') throw new ValidationError(`${field} must be text`, field);
     next[field] = input[field].trim();
   }
+  // « No VAT » (Andy, 14 Nov, Abroad IE): the invoice prints « VAT not applicable ».
+  if (input.no_vat !== undefined) {
+    if (typeof input.no_vat !== 'boolean') throw new ValidationError('no_vat must be true or false', 'no_vat');
+    next.no_vat = input.no_vat;
+  }
   if (next.registered_on && !/^\d{4}-\d{2}-\d{2}$/.test(next.registered_on)) {
     throw new ValidationError('registered_on must be a date (YYYY-MM-DD)', 'registered_on');
   }
@@ -1024,7 +1029,7 @@ async function issuerSnapshot(db, profileId) {
   if (!wise?.iban || wise.closed) throw new ValidationError('the Wise account has no IBAN in Your invoice details', 'bank_account');
   const printed = Object.fromEntries(PROFILE_FIELDS.map((f) => [f, profile[f] ?? '']));
   return {
-    profile: profile.id, label: profile.label, ...printed,
+    profile: profile.id, label: profile.label, ...printed, no_vat: profile.no_vat === true,
     brand: issuer.name ?? '', tagline: issuer.tagline ?? '', payment_terms_days: issuer.payment_terms_days ?? 30,
     payment: { payment_name: wise.payment_name ?? '', iban: wise.iban, bic: wise.bic ?? '' },
   };
@@ -1032,15 +1037,26 @@ async function issuerSnapshot(db, profileId) {
 
 /** The issuer half of an edit, resolved before the synchronous header sets: a profile
  *  brings its snapshot and the Wise account; null goes back to Your invoice details. */
+const NO_VAT_REFUSAL = 'this issuer prints « VAT not applicable »: choose a VAT treatment without VAT';
+const keptSnapshot = (text) => { try { return JSON.parse(text ?? 'null'); } catch { return null; } };
+
 async function issuerProfileSets(db, patch, current) {
   const chosen = patch.issuer_profile === undefined ? current?.issuer_profile ?? null : patch.issuer_profile;
   if (chosen && patch.bank_account !== undefined && patch.bank_account !== PAY_ACCOUNT) {
     throw new ValidationError('an invoice with an issuer profile is always paid into Wise', 'bank_account');
   }
-  if (patch.issuer_profile === undefined) return { sets: [], args: [] };
+  const treatment = patch.vat_treatment ?? current?.vat_treatment;
+  if (patch.issuer_profile === undefined) {
+    // A kept no-VAT issuer and a treatment that charges VAT would contradict each other on paper.
+    if (chosen && keptSnapshot(current?.issuer_snapshot)?.no_vat && VAT_TREATMENTS[treatment]?.rate > 0) {
+      throw new ValidationError(NO_VAT_REFUSAL, 'vat_treatment');
+    }
+    return { sets: [], args: [] };
+  }
   if (patch.issuer_profile === null) return { sets: ['issuer_profile = NULL', 'issuer_snapshot = NULL'], args: [] };
   if (typeof patch.issuer_profile !== 'string') throw new ValidationError('issuer_profile must be a profile id', 'issuer_profile');
   const snapshot = await issuerSnapshot(db, patch.issuer_profile);
+  if (snapshot.no_vat && VAT_TREATMENTS[treatment]?.rate > 0) throw new ValidationError(NO_VAT_REFUSAL, 'vat_treatment');
   const sets = ['issuer_profile = ?', 'issuer_snapshot = ?'];
   const args = [snapshot.profile, JSON.stringify(snapshot)];
   if (patch.bank_account === undefined) { sets.push('bank_account = ?'); args.push(PAY_ACCOUNT); }
@@ -1051,7 +1067,7 @@ async function issuerProfileSets(db, patch, current) {
 export async function setInvoiceIssuerProfile(db, id, profileId) {
   assertId(id);
   if (profileId === undefined) throw new ValidationError('issuer_profile is required', 'issuer_profile');
-  const current = await db.prepare('SELECT id, sent_on, status, series, issuer_profile FROM invoices WHERE id = ?').bind(id).first();
+  const current = await db.prepare('SELECT id, sent_on, status, series, issuer_profile, issuer_snapshot, vat_treatment FROM invoices WHERE id = ?').bind(id).first();
   if (!current) return null;
   if (current.series === ARCHIVE_SERIES) throw new ValidationError(ARCHIVE_READ_ONLY, 'issuer_profile');
   if (current.sent_on) throw new ValidationError('this invoice was already sent with its issuer on it', 'issuer_profile');
@@ -1611,7 +1627,7 @@ function invoiceHeaderSets(patch, current) {
 export async function updateInvoice(db, id, patch = {}) {
   assertId(id);
 
-  const current = await db.prepare('SELECT id, number, kind, request_cents, issuer_profile FROM invoices WHERE id = ?').bind(id).first();
+  const current = await db.prepare('SELECT id, number, kind, request_cents, vat_treatment, issuer_profile, issuer_snapshot FROM invoices WHERE id = ?').bind(id).first();
   if (!current) return null;
   if (current.number !== null) throw new ValidationError('only a draft invoice can be edited', 'status');
   await assertBankAccountKnown(db, patch.bank_account);
@@ -1819,7 +1835,7 @@ export async function saveInvoice(db, id, patch = {}, lines) {
   if (!Array.isArray(lines) || !lines.length) throw new ValidationError('at least one line is required', 'lines');
 
   const current = await db.prepare(
-    'SELECT id, number, kind, request_cents, vat_treatment, issuer_profile FROM invoices WHERE id = ?',
+    'SELECT id, number, kind, request_cents, vat_treatment, issuer_profile, issuer_snapshot FROM invoices WHERE id = ?',
   ).bind(id).first();
   if (!current) return null;
   if (current.number !== null) throw new ValidationError('only a draft invoice can be edited', 'status');

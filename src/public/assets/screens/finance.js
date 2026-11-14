@@ -291,13 +291,19 @@ export function issuerSnapshot(invoice) {
   return snap && typeof snap === 'object' && snap.name ? snap : null;
 }
 
-/** The « From » lines of a profile: address, tax ID, registration date, phone. */
-function profileLines(snap) {
+/** « No VAT » (Andy, 14 Nov, Abroad IE), in each language an invoice may be written in.
+ *  The paper is English today; FR and NL are ready for when an invoice carries a language. */
+export const NO_VAT_NOTE = Object.freeze({ EN: 'VAT not applicable', FR: 'TVA non applicable', NL: 'Btw niet van toepassing' });
+
+/** The « From » lines of a profile: address, tax ID, registration date, phone, and the
+ *  no-VAT line. An empty field prints nothing, label included. */
+function profileLines(snap, lang = 'EN') {
   return [
     ...String(snap.address ?? '').split('\n').map((line) => line.trim()).filter(Boolean),
     snap.vat_number ? `${snap.tax_id_label || 'Tax ID'} ${snap.vat_number}` : '',
     snap.registered_on ? `Registered ${formatDate(snap.registered_on)}` : '',
     snap.phone ? `Tel. ${snap.phone}` : '',
+    snap.no_vat ? NO_VAT_NOTE[lang] ?? NO_VAT_NOTE.EN : '',
   ];
 }
 
@@ -715,10 +721,14 @@ function profileEditor(profile) {
     fields[key] = input(labels[key], profile[key] ?? '', key === 'address' ? 'textarea' : key === 'registered_on' ? 'date' : 'text');
     dialog.append(fields[key].wrap);
   }
+  const vatLine = select('VAT line', [['', 'None'], ['no_vat', NO_VAT_NOTE.EN]], profile.no_vat ? 'no_vat' : '');
+  dialog.append(vatLine.wrap);
   dialog.append(el('p', 'hint', 'Payment details are always the Wise account.'));
   dialog.append(action('Save profile', async () => {
-    await send(`${base}/issuer/profiles/${profile.id}`, 'PUT',
-      Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.control.value])));
+    await send(`${base}/issuer/profiles/${profile.id}`, 'PUT', {
+      ...Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.control.value])),
+      no_vat: vatLine.control.value === 'no_vat',
+    });
     toast(`${profile.label} profile saved`);
     dialog.close();
   }, { cls: 'btn primary', parent: dialog, fields }));
