@@ -1,4 +1,5 @@
 import { scrubForDemo } from './demo-scrub.js';
+import { handleServiceWorker } from './sw.js';
 import fileRegistry from '../../projects.json';
 import demoRegistry from '../../demo/registry.json';
 import { identityFrom, demoStatus } from '../shared/identity.js';
@@ -89,6 +90,11 @@ const hq = {
     // POST /api/intake, and GET /api/missions when a bearer token is sent.
     const intake = await handleIntake(request, env, url);
     if (intake) return intake;
+
+    // The service worker script is public: the kill switch must reach a phone
+    // that is signed out, and it holds code and file names only (src/worker/sw.js).
+    const serviceWorker = await handleServiceWorker(request, env, url);
+    if (serviceWorker) return serviceWorker;
 
     // The install manifest and its icons are public by design: Chrome fetches
     // them without cookies when it offers "Install Headquarters". They carry

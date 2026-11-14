@@ -14,3 +14,6 @@ modules/leads/deploy/.hq-secret
 modules/leads/deploy/.wrangler/
 tools/desktop/build/
 .secrets/
+
+# the service worker manifest: written per release, never committed
+src/public/asset-manifest.json

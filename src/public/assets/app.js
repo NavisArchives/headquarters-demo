@@ -4,6 +4,7 @@
 import { merge, macOnline } from './lib.js';
 import { el, clear, emptyState } from './dom.js';
 import { placeLens, watchBarScroll } from './tabbar.js';
+import { registerServiceWorker, forgetOfflineData } from './sw-client.js';
 import { apiFetch, enableApiCache } from './api.js';
 import { watchLeadBatches } from './lead-batches-ui.js';
 import { closeAllModals, toast } from './leads-ui.js';
@@ -60,6 +61,11 @@ function renderUserMenu() {
     // Behind Access the session is Access's; locally it is the password cookie.
     out.href = store.email ? '/cdn-cgi/access/logout' : '/logout';
     out.setAttribute('role', 'menuitem');
+    // Signing out empties the offline copy of Home's data on this device first.
+    out.addEventListener('click', (event) => {
+      event.preventDefault();
+      forgetOfflineData().finally(() => { window.location.href = out.href; });
+    });
     list.appendChild(out);
   };
   const toggle = (open) => { list.hidden = !open; avatar.setAttribute('aria-expanded', String(open)); };
@@ -198,6 +204,8 @@ function initials(email) {
 }
 
 watchBarScroll();
+// Offline reloads (design approved 14 Nov): on the live HQ only, after the first paint.
+if (typeof window !== 'undefined') window.addEventListener('load', () => { registerServiceWorker({ toast }); });
 
 function renderNav(route) {
   const nav = document.getElementById('nav');

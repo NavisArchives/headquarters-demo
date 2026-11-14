@@ -4,6 +4,7 @@
 // or 403 means the session ended (Access or the password-mode cookie expired
 // mid-use) — there is nothing a screen can usefully do about that itself, so
 // this fires a global event and lets app.js take over the whole page.
+import { noteOfflineCopy } from './sw-client.js';
 
 export class ApiError extends Error {
   constructor(message, { status = 0, field = null } = {}) {
@@ -111,6 +112,8 @@ async function request(url, options, onRaw) {
   } finally {
     if (timer) clearTimeout(timer);
   }
+
+  noteOfflineCopy(response);
 
   if (response.status === 401 || response.status === 403) {
     window.dispatchEvent(new CustomEvent('hq:session-ended'));
