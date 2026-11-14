@@ -1,0 +1,137 @@
+// GET /api/intake/send-list: what MARKETING may send next, read-only, LEADS token
+// only (Andy, 14 Nov: yes to Monday's surgeon follow-up batch).
+import { describe, it, expect } from 'vitest';
+import { Miniflare } from 'miniflare';
+import { readFileSync, readdirSync } from 'node:fs';
+import { sqlStatements } from '../scripts/sql-statements.mjs';
+import * as db from '../src/worker/db.js';
+import { handleIntake } from '../src/worker/intake.js';
+import { messageIdFrom, parseStages } from '../src/worker/send-list.js';
+
+const MIGRATIONS = new URL('../migrations/', import.meta.url);
+const TOKENS = {
+  INTAKE_TOKEN_NIRMATA: 'n'.repeat(40),
+  INTAKE_TOKEN_SHORTCUT: 's'.repeat(40),
+  INTAKE_TOKEN_EMAIL: 'e'.repeat(40),
+  INTAKE_TOKEN_LEADS: 'l'.repeat(40),
+};
+
+async function withEnv(fn) {
+  const mf = new Miniflare({
+    workers: [{ config: { name: 'hq-send-list-test', type: 'worker', compatibilityDate: '2025-07-18',
+      manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } },
+      env: { DB: { type: 'd1', id: 'DB' } } } }],
+  });
+  try {
+    const database = await mf.getD1Database('DB');
+    for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
+      // eslint-disable-next-line no-await-in-loop -- migrations are ordered
+      for (const statement of sqlStatements(readFileSync(new URL(file, MIGRATIONS), 'utf8'))) await database.prepare(statement).run();
+    }
+    await fn({ DB: database, ...TOKENS }, database);
+  } finally { await mf.dispose(); }
+}
+
+const get = (env, query, { token = TOKENS.INTAKE_TOKEN_LEADS, method = 'GET' } = {}) => handleIntake(
+  new Request(`https://hq.example/api/intake/send-list${query}`, { method, headers: token ? { Authorization: `Bearer ${token}` } : {} }),
+  env, new URL(`https://hq.example/api/intake/send-list${query}`),
+);
+
+async function seed(database) {
+  const run = (sql, ...args) => database.prepare(sql).bind(...args).run();
+  await run("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('plastic-surgeons-belgium', 'Plastic surgeons', 'BE', 70, 50, 'x')");
+  await run("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('travel-volunteer-stays', 'Travel list', 'Travel', 70, 50, 'x')");
+  const lead = (id, email, payload = '{}', languages = '["FR","NL"]', score = 80) => run(
+    `INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, languages, imported_at)
+     VALUES (?, 'plastic-surgeons-belgium', ?, 'Plastic surgeons', ?, '', 'Own practice site', 'Belgium', ?, ?, 'Hot', ?, ?, 'x')`,
+    `plastic-surgeons-belgium/${id}`, id, `Dr ${id}`, email, score, payload, languages,
+  );
+  await lead('a', 'A@Clinic.be', JSON.stringify({ pitch: 'secret research', extra: { hook: 'your rhinoplasty page', code: 'S1' } }), '["FR"]', 90);
+  await lead('b', 'b@clinic.be');
+  await lead('c', 'c@clinic.be');
+  await lead('d', 'gone@clinic.be');
+  await db.patchLeadState(database, 'plastic-surgeons-belgium/a', { stage: 'sent' });
+  await run("INSERT INTO lead_events (uid, kind, detail, at) VALUES ('plastic-surgeons-belgium/a', 'sent', 'batch 2026-11-03 · template v3 · to a@clinic.be · message <CA+abc123@mail.gmail.com>', '2026-11-03T08:00:00Z')");
+  await db.patchLeadState(database, 'plastic-surgeons-belgium/b', { stage: 'sent' });
+  await run("INSERT INTO lead_events (uid, kind, detail, at) VALUES ('plastic-surgeons-belgium/b', 'sent', 'batch 1', '2026-10-20T08:00:00Z')");
+  await run("INSERT INTO lead_events (uid, kind, detail, at) VALUES ('plastic-surgeons-belgium/b', 'sent', 'follow-up', '2026-10-27T08:00:00Z')");
+  await db.patchLeadState(database, 'plastic-surgeons-belgium/c', { stage: 'replied' });
+  await run("INSERT INTO reply_reviews (uid, message_id, thread_id, from_email, subject, received_at, body_excerpt, intent, summary, asks, language, reviewed_at, status) VALUES ('plastic-surgeons-belgium/c', 'm1', 't-777', 'c@clinic.be', 'Re', '2026-11-05T10:00:00Z', '', 'wants_info', '', '[]', 'fr', '2026-11-05T10:00:00Z', 'open')");
+  await run("INSERT INTO email_suppression (email, reason, source, at) VALUES ('gone@clinic.be', 'hard_bounce', 'brevo:blocklist', '2026-10-09T00:00:00Z')");
+}
+
+describe('the send list', () => {
+  it('gives LEADS every row of one list, with what a batch needs, and counts', async () => {
+    await withEnv(async (env, database) => {
+      await seed(database);
+      const res = await get(env, '?dataset=plastic-surgeons-belgium');
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.counts).toMatchObject({ in_list: 4, matching: 4, with_email: 4, suppressed: 1, sent: 2, has_followup: 1, replied: 1, with_hook: 1 });
+      expect(body.counts.by_stage).toMatchObject({ new: 1, sent: 2, replied: 1 });
+      const a = body.leads.find((l) => l.uid.endsWith('/a'));
+      expect(a).toMatchObject({
+        email: 'a@clinic.be', name: 'Dr a', lang: 'FR', stage: 'sent', hook: 'your rhinoplasty page', code: 'S1',
+        sends: 1, has_followup: false, replied: false, suppressed: false, sent_message_id: '<CA+abc123@mail.gmail.com>',
+      });
+      expect(JSON.stringify(body)).not.toContain('secret research');
+      expect(body.leads.find((l) => l.uid.endsWith('/b'))).toMatchObject({ sends: 2, has_followup: true, lang: 'NL' }); // HQ's own rule: NL first in Belgium when they speak it
+
+      expect(body.leads.find((l) => l.uid.endsWith('/c'))).toMatchObject({ replied: true, reply_thread_id: 't-777' });
+      expect(body.leads.find((l) => l.uid.endsWith('/d'))).toMatchObject({ suppressed: true });
+    });
+  }, 60000);
+
+  it('filters by stage, and counts what the filter keeps', async () => {
+    await withEnv(async (env, database) => {
+      await seed(database);
+      const body = await (await get(env, '?dataset=plastic-surgeons-belgium&stage=sent')).json();
+      expect(body.leads.map((l) => l.uid.split('/')[1]).sort()).toEqual(['a', 'b']);
+      expect(body.counts).toMatchObject({ in_list: 4, matching: 2, has_followup: 1 });
+      expect((await get(env, '?dataset=plastic-surgeons-belgium&stage=nope')).status).toBe(400);
+    });
+  }, 60000);
+
+  it('is LEADS only: NIRMATA, the Shortcut, email and no token are refused', async () => {
+    await withEnv(async (env, database) => {
+      await seed(database);
+      for (const token of [TOKENS.INTAKE_TOKEN_NIRMATA, TOKENS.INTAKE_TOKEN_SHORTCUT, TOKENS.INTAKE_TOKEN_EMAIL]) {
+        // eslint-disable-next-line no-await-in-loop -- one by one
+        expect((await get(env, '?dataset=plastic-surgeons-belgium', { token })).status).toBe(403);
+      }
+      expect((await get(env, '?dataset=plastic-surgeons-belgium', { token: null })).status).toBe(401);
+      expect((await get(env, '?dataset=plastic-surgeons-belgium', { token: 'x'.repeat(40) })).status).toBe(401);
+    });
+  }, 60000);
+
+  it('has no write path: anything but GET is refused, and nothing changes', async () => {
+    await withEnv(async (env, database) => {
+      await seed(database);
+      const snapshot = async () => JSON.stringify(await Promise.all(['leads', 'lead_state', 'lead_events', 'email_suppression', 'reply_reviews', 'intake_requests']
+        .map((t) => database.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all().then((r) => r.results))));
+      const before = await snapshot();
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+        // eslint-disable-next-line no-await-in-loop -- one by one
+        expect((await get(env, '?dataset=plastic-surgeons-belgium', { method })).status).toBe(405);
+      }
+      await get(env, '?dataset=plastic-surgeons-belgium');
+      expect(await snapshot()).toBe(before);
+    });
+  }, 60000);
+
+  it('never serves the Travel list, an unknown list, or no list', async () => {
+    await withEnv(async (env, database) => {
+      await seed(database);
+      expect((await get(env, '?dataset=travel-volunteer-stays')).status).toBe(400);
+      expect((await get(env, '?dataset=nope')).status).toBe(400);
+      expect((await get(env, '')).status).toBe(400);
+    });
+  }, 60000);
+
+  it('reads the parts it parses', () => {
+    expect(messageIdFrom('batch b · template t · to a@b.c · message <x@y>')).toBe('<x@y>');
+    expect(messageIdFrom('first email · sent by Andy from HQ')).toBeNull();
+    expect(parseStages('sent, replied,sent')).toEqual(['sent', 'replied']);
+    expect(parseStages('')).toBeNull();
+  });
+});

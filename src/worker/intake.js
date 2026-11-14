@@ -30,6 +30,7 @@ import { validateClassification, ClassifierError } from './replies-classify.js';
 import { uidForAddress, movesForward } from './api/gmail.js';
 import { addDays } from '../public/assets/dates.js';
 import { receiveBatch, approveBatch, listBatches, sha256Hex } from './lead-batches.js';
+import { readSendList } from './send-list.js';
 import { isPersonalUid, PERSONAL_REFUSAL } from '../public/assets/personal-lists.js';
 
 /** Who may call, and the secret that proves it. */
@@ -530,6 +531,8 @@ const BATCH_ROUTES = Object.freeze({
   '/api/intake/lead-batch': { method: 'POST', sources: ['leads'] },
   '/api/intake/lead-approval': { method: 'POST', sources: ['nirmata'] },
   '/api/intake/lead-batches': { method: 'GET', sources: ['leads', 'nirmata'] },
+  // What MARKETING may send next: read-only, LEADS only (send-list.js; Andy, 14 Nov).
+  '/api/intake/send-list': { method: 'GET', sources: ['leads'] },
 });
 
 async function handleBatchRoute(route, request, env, url, source) {
@@ -537,6 +540,9 @@ async function handleBatchRoute(route, request, env, url, source) {
   if (!route.sources.includes(source)) return json({ error: `${source} may not call ${url.pathname}` }, 403);
   try {
     if (url.pathname === '/api/intake/lead-batches') return json({ batches: await listBatches(env.DB) });
+    if (url.pathname === '/api/intake/send-list') {
+      return json(await readSendList(env.DB, { dataset: url.searchParams.get('dataset'), stage: url.searchParams.get('stage') }));
+    }
     const raw = await request.text();
     if (url.pathname === '/api/intake/lead-batch') {
       return json(await receiveBatch(env.DB, source, url.searchParams.get('key'), raw), 201);

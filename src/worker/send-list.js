@@ -1,0 +1,101 @@
+// What MARKETING may send next, read-only (Andy, 14 Nov: yes to Monday's surgeon
+// follow-up batch). MARKETING cannot read D1; this gives it the rows of one list
+// with everything it needs to pick a batch, and nothing it does not.
+//
+//   GET /api/intake/send-list?dataset=<key>[&stage=sent,replied]   (LEADS token only)
+//
+// Read only: one SELECT, no write path. Never the Travel list list, never a lead
+// whose business is Agencies, never the research text (pitch, notes).
+import { ValidationError } from './db.js';
+import { langsFor } from '../shared/outreach.js';
+import { isPersonalDataset } from '../public/assets/personal-lists.js';
+
+const STAGES = ['new', 'looked', 'shortlist', 'sent', 'replied', 'talks', 'won', 'passed'];
+const MAX_ROWS = 2000;
+
+/** « sent,replied » -> ['sent', 'replied'], or every stage when empty. */
+export function parseStages(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  const list = [...new Set(String(value).split(',').map((s) => s.trim().toLowerCase()).filter(Boolean))];
+  const bad = list.filter((s) => !STAGES.includes(s));
+  if (bad.length) throw new ValidationError(`stage must be among ${STAGES.join(', ')}`, 'stage');
+  return list;
+}
+
+/** The Gmail message id an outreach_sent log carried (« … · message <id> »). */
+export function messageIdFrom(detail) {
+  return /(?:^|·\s*)message\s+(\S+)/.exec(String(detail ?? ''))?.[1] ?? null;
+}
+
+export async function readSendList(db, { dataset, stage } = {}) {
+  const key = typeof dataset === 'string' ? dataset.trim() : '';
+  if (!key) throw new ValidationError('which list? ?dataset=<key>', 'dataset');
+  if (isPersonalDataset(key)) throw new ValidationError('that list is personal, never outreach', 'dataset');
+  const stages = parseStages(stage);
+
+  const known = await db.prepare('SELECT key, business FROM datasets WHERE key = ?').bind(key).first();
+  if (!known) throw new ValidationError('no such list', 'dataset');
+
+  const { results } = await db.prepare(
+    `SELECT l.uid, lower(trim(l.email)) AS email, l.name, l.languages, l.country, l.business,
+            CASE WHEN json_valid(l.payload) THEN l.payload->>'$.extra.hook' END AS hook,
+            CASE WHEN json_valid(l.payload) THEN l.payload->>'$.extra.code' END AS code,
+            COALESCE(s.stage, 'new') AS stage, s.sent_at, s.last_sent_at, s.last_reply_at, s.follow_up,
+            (SELECT COUNT(*) FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'sent') AS sends,
+            (SELECT e.detail FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'sent' ORDER BY e.at DESC, e.id DESC LIMIT 1) AS last_sent_detail,
+            (SELECT r.thread_id FROM reply_reviews r WHERE r.uid = l.uid ORDER BY r.received_at DESC, r.id DESC LIMIT 1) AS reply_thread_id,
+            EXISTS (SELECT 1 FROM email_suppression es WHERE es.email = lower(trim(l.email))) AS suppressed
+     FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid
+     WHERE l.dataset = ? AND l.business <> 'Agencies'
+     ORDER BY l.score DESC, l.uid`,
+  ).bind(key).all();
+
+  const all = (results ?? []).map((r) => {
+    let languages = [];
+    try { languages = JSON.parse(r.languages ?? '[]'); } catch { /* none */ }
+    const sends = Number(r.sends ?? 0);
+    return {
+      uid: r.uid,
+      email: r.email || null,
+      name: r.name,
+      lang: langsFor({ languages, country: r.country })[0] ?? null,
+      country: r.country,
+      stage: r.stage,
+      hook: r.hook ?? null,
+      code: r.code ?? null,
+      sent_at: r.sent_at ?? null,
+      last_sent_at: r.last_sent_at ?? null,
+      follow_up: r.follow_up ?? null,
+      sends,
+      has_followup: sends >= 2,
+      replied: Boolean(r.last_reply_at) || ['replied', 'talks', 'won'].includes(r.stage),
+      suppressed: Number(r.suppressed) === 1,
+      sent_message_id: messageIdFrom(r.last_sent_detail),
+      reply_thread_id: r.reply_thread_id ?? null,
+    };
+  });
+
+  const byStage = Object.fromEntries(STAGES.map((s) => [s, 0]));
+  for (const row of all) byStage[row.stage] = (byStage[row.stage] ?? 0) + 1;
+  const picked = stages ? all.filter((r) => stages.includes(r.stage)) : all;
+  const count = (fn) => picked.filter(fn).length;
+
+  return {
+    dataset: key,
+    business: known.business,
+    stages: stages ?? STAGES,
+    counts: {
+      in_list: all.length,
+      by_stage: byStage,
+      matching: picked.length,
+      with_email: count((r) => r.email),
+      suppressed: count((r) => r.suppressed),
+      sent: count((r) => r.sends > 0),
+      has_followup: count((r) => r.has_followup),
+      replied: count((r) => r.replied),
+      with_hook: count((r) => r.hook),
+    },
+    truncated: picked.length > MAX_ROWS,
+    leads: picked.slice(0, MAX_ROWS),
+  };
+}
