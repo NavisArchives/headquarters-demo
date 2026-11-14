@@ -367,6 +367,53 @@ describe('reply (a reply a chat session read; no AI in HQ)', () => {
     });
   });
 
+  it('a reply that fails half-way leaves nothing half-filed, and the retry completes it (audit 7)', async () => {
+    await withEnv(async (env, database) => {
+      await aLead(database, { stage: 'sent' });
+      // The proposals cannot be written: the review must not be written either.
+      await database.prepare('ALTER TABLE missions RENAME TO missions_away').run();
+      const failed = await call(env, { body: reply() }).catch((error) => error);
+      expect(failed instanceof Error || failed.status >= 500).toBe(true);
+      expect((await database.prepare('SELECT COUNT(*) AS n FROM reply_reviews').first()).n).toBe(0);
+      expect((await database.prepare('SELECT COUNT(*) AS n FROM intake_requests').first()).n).toBe(0); // key freed
+      await database.prepare('ALTER TABLE missions_away RENAME TO missions').run();
+
+      const retry = await call(env, { body: reply() });
+      expect(retry.status).toBe(201);
+      expect(await retry.json()).toMatchObject({ duplicate: false, proposed: 1 });
+      expect((await database.prepare("SELECT COUNT(*) AS n FROM missions WHERE status = 'proposed' AND source_review_id IS NOT NULL").first()).n).toBe(1);
+      expect(await db.getLeadStage(database, 'clinics/morel')).toBe('replied');
+    });
+  });
+
+  it('a reply claim left unfinished by a dead Worker is filed on the retry', async () => {
+    await withEnv(async (env, database) => {
+      await aLead(database, { stage: 'sent' });
+      await call(env, { body: mission('m1') });
+      const { source } = await database.prepare('SELECT source FROM intake_requests LIMIT 1').first();
+      await database.prepare("INSERT INTO intake_requests (source, idempotency_key, kind, mission_id, received_at) VALUES (?, 'reply:18c0ffee', 'reply', NULL, '2026-10-28T09:16:00Z')").bind(source).run();
+      const res = await call(env, { body: reply() });
+      expect(res.status).toBe(201);
+      expect(await res.json()).toMatchObject({ duplicate: false, proposed: 1 });
+      // Finished now: the same key again is a plain duplicate.
+      const again = await call(env, { body: reply() });
+      expect(await again.json()).toMatchObject({ duplicate: true });
+      expect((await database.prepare('SELECT COUNT(*) AS n FROM reply_reviews').first()).n).toBe(1);
+    });
+  });
+
+  it('an outreach claim left unfinished is not filed twice (it would add a second « sent »)', async () => {
+    await withEnv(async (env, database) => {
+      await aLead(database, { stage: 'new' });
+      await call(env, { body: mission('m1') });
+      const { source } = await database.prepare('SELECT source FROM intake_requests LIMIT 1').first();
+      await database.prepare("INSERT INTO intake_requests (source, idempotency_key, kind, mission_id, received_at) VALUES (?, 'sent:clinics/morel:b1', 'outreach_sent', NULL, '2026-10-28T09:16:00Z')").bind(source).run();
+      const res = await call(env, { body: { kind: 'outreach_sent', lead_uid: 'clinics/morel', batch: 'b1' } });
+      expect(await res.json()).toMatchObject({ duplicate: true });
+      expect((await database.prepare("SELECT COUNT(*) AS n FROM lead_events WHERE kind = 'sent'").first()).n).toBe(0);
+    });
+  });
+
   it('refuses a reading that is not one, and never moves a lead back', async () => {
     await withEnv(async (env, database) => {
       await aLead(database, { stage: 'talks' });

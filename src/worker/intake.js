@@ -25,7 +25,7 @@ import { constantTimeEqual } from './auth.js';
 import {
   ValidationError, nowIso, hqToday, getMission, listMissions, getLeadStage, patchLeadState, recordMailTimes,
 } from './db.js';
-import { insertReview, getReviewByMessageId, createProposedMission, proposalsFor } from './db-replies.js';
+import { getReviewByMessageId, fileReviewWithProposals, proposalsFor } from './db-replies.js';
 import { validateClassification, ClassifierError } from './replies-classify.js';
 import { uidForAddress, movesForward } from './api/gmail.js';
 import { addDays } from '../public/assets/dates.js';
@@ -332,7 +332,18 @@ async function fileReply(db, input, now) {
     uid = await uidForAddress(db, input.from);
   }
   const lead = uid ? await db.prepare('SELECT name FROM leads WHERE uid = ?').bind(uid).first() : null;
-  const review = await insertReview(db, {
+
+  // The lead's side first: moving forward and recording the time are both safe
+  // to repeat, so a retry after a failure further down just does them again.
+  let moved = false;
+  if (uid && input.reading.intent !== 'auto_reply') {
+    const at = input.received_at ?? now.toISOString();
+    moved = await forward(db, uid, 'replied', at);
+    await recordMailTimes(db, uid, { repliedAt: at });
+  }
+  // Then the review and its proposals, in one transaction (audit item 7): a
+  // retry never meets a review whose missions were never filed.
+  const filed = await fileReviewWithProposals(db, {
     uid,
     message_id: input.message_id,
     thread_id: input.thread_id,
@@ -345,18 +356,11 @@ async function fileReply(db, input, now) {
     asks: input.reading.asks,
     language: input.reading.language,
     status: input.reading.intent === 'auto_reply' ? 'handled' : 'open',
-  });
-  let proposed = 0;
-  for (const proposal of proposalsFor(input.reading, { who: lead?.name || input.from })) {
-    // eslint-disable-next-line no-await-in-loop -- a handful at most (ASKS_MAX)
-    await createProposedMission(db, { ...proposal, reviewId: review.id });
-    proposed += 1;
-  }
-  let moved = false;
-  if (uid && input.reading.intent !== 'auto_reply') {
-    const at = input.received_at ?? now.toISOString();
-    moved = await forward(db, uid, 'replied', at);
-    await recordMailTimes(db, uid, { repliedAt: at });
+  }, proposalsFor(input.reading, { who: lead?.name || input.from }));
+  const review = filed.review;
+  const proposed = filed.proposed;
+  if (!filed.created) {
+    return { ref: String(review.id), result: { review_id: review.id, lead_uid: review.uid ?? null, proposed: 0 }, existed: true };
   }
   return { ref: String(review.id), result: { review_id: review.id, lead_uid: uid, proposed, moved }, existed: false };
 }
@@ -397,9 +401,16 @@ export async function fileIntake(db, source, body, now = new Date()) {
     const earlier = await db.prepare(
       'SELECT mission_id, kind, ref FROM intake_requests WHERE source = ? AND idempotency_key = ?',
     ).bind(source, input.key).first();
-    if (mailKind) return { status: 200, body: { duplicate: true, kind: input.kind, ref: earlier?.ref ?? null } };
-    const mission = earlier?.mission_id ? await getMission(db, earlier.mission_id) : null;
-    return { status: 200, body: { duplicate: true, mission } };
+    // A reply claim with nothing recorded is one that died half-way (the Worker
+    // stopped before it could free the key). Filing a reply is safe to repeat,
+    // so it simply goes through again. (Not an outreach: each run would add a
+    // « sent » event, and the follow-up rhythm counts those.)
+    const unfinished = input.kind === 'reply' && earlier && earlier.ref == null && earlier.mission_id == null;
+    if (mailKind && !unfinished) return { status: 200, body: { duplicate: true, kind: input.kind, ref: earlier?.ref ?? null } };
+    if (!unfinished) {
+      const mission = earlier?.mission_id ? await getMission(db, earlier.mission_id) : null;
+      return { status: 200, body: { duplicate: true, mission } };
+    }
   }
 
   try {

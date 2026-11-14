@@ -90,6 +90,68 @@ export async function insertReview(db, input = {}) {
   return shapeReview(row) ?? getReviewByMessageId(db, messageId);
 }
 
+/**
+ * A review and its proposed missions in one transaction (audit item 7, 13 Nov).
+ * Before, the review was written first and each proposal after it: a failure
+ * in between left a review that every retry saw as « known », so the rest was
+ * never filed. Now both are filed or neither is. If the message was filed
+ * already (by an earlier call or a parallel one), nothing is written, and the
+ * existing review comes back with created: false.
+ */
+export async function fileReviewWithProposals(db, input = {}, proposals = []) {
+  const messageId = typeof input.message_id === 'string' ? input.message_id.trim() : '';
+  if (!messageId) throw new ValidationError('a review needs the message it came from', 'message_id');
+  if (typeof input.intent !== 'string' || !input.intent) {
+    throw new ValidationError('a review needs an intent', 'intent');
+  }
+  const titled = proposals.map((p) => ({ ...p, title: String(p?.title ?? '').trim() }));
+  if (titled.some((p) => !p.title)) throw new ValidationError('a proposal needs a title', 'title');
+
+  const existing = await getReviewByMessageId(db, messageId);
+  if (existing) return { review: existing, created: false, proposed: 0 };
+
+  const at = nowIso();
+  const reviewId = '(SELECT filed.id FROM reply_reviews AS filed WHERE filed.message_id = ?)';
+  const statements = [
+    db.prepare(
+      `INSERT INTO reply_reviews
+         (uid, message_id, thread_id, from_email, subject, received_at,
+          body_excerpt, intent, summary, asks, language, reviewed_at, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(
+      input.uid ?? null,
+      messageId,
+      input.thread_id ?? null,
+      clamp(input.from_email, 320),
+      clamp(input.subject, 500),
+      input.received_at ?? null,
+      clamp(input.body_excerpt, BODY_EXCERPT_MAX),
+      input.intent,
+      clamp(input.summary, 200),
+      JSON.stringify(Array.isArray(input.asks) ? input.asks : []),
+      typeof input.language === 'string' ? input.language : 'other',
+      at,
+      REVIEW_STATUSES.includes(input.status) ? input.status : 'open',
+    ),
+    ...titled.map((p) => db.prepare(
+      `INSERT INTO missions
+         (title, detail, slug, status, blocked_on, due, position, created_at, updated_at, done_at, source_review_id, source, source_ref)
+       VALUES (?, ?, ?, 'proposed', NULL, ?, 0, ?, ?, NULL, ${reviewId}, 'reply', CAST(${reviewId} AS TEXT))`,
+    ).bind(p.title.slice(0, TITLE_MAX), String(p.detail ?? ''), p.slug ?? null, p.due ?? null, at, at, messageId, messageId)),
+  ];
+  try {
+    await db.batch(statements);
+  } catch (error) {
+    // Filed by a parallel call between the check and the write: the batch
+    // rolled back as a whole, and the review already there is the truth.
+    if (!/UNIQUE/i.test(String(error?.message ?? error))) throw error;
+    const filed = await getReviewByMessageId(db, messageId);
+    if (!filed) throw error;
+    return { review: filed, created: false, proposed: 0 };
+  }
+  return { review: await getReviewByMessageId(db, messageId), created: true, proposed: titled.length };
+}
+
 export async function setReviewStatus(db, id, status) {
   if (!REVIEW_STATUSES.includes(status)) {
     throw new ValidationError(`status must be one of ${REVIEW_STATUSES.join(', ')}`, 'status');

@@ -22,8 +22,8 @@ import {
   apiKeyOf, ClassifierError, BODY_EXCERPT_MAX,
 } from '../replies-classify.js';
 import {
-  insertReview, getReviewByMessageId, listReviews, setReviewStatus,
-  createProposedMission, proposalsFor,
+  getReviewByMessageId, listReviews, setReviewStatus,
+  fileReviewWithProposals, proposalsFor,
 } from '../db-replies.js';
 
 const COLLECTION = '/api/replies';
@@ -164,8 +164,18 @@ async function scan(env, deps) {
     // eslint-disable-next-line no-await-in-loop -- see above
     const lead = uid ? await db.prepare('SELECT name FROM leads WHERE uid = ?').bind(uid).first() : null;
 
+    const who = lead?.name || item.from_email;
+    const proposals = unreadable
+      ? [{
+        title: `Read this reply yourself — ${who}`,
+        detail: `HQ could not read this reply. Open it in Gmail and decide. From: ${item.from_email}`,
+      }]
+      : proposalsFor(classification, { who });
+
+    // The review and its proposals in one transaction (audit item 7): never a
+    // review whose missions went missing, which no later scan would refile.
     // eslint-disable-next-line no-await-in-loop -- see above
-    const review = await insertReview(db, {
+    const filed = await fileReviewWithProposals(db, {
       uid,
       message_id: item.message_id,
       thread_id: item.thread_id,
@@ -179,27 +189,9 @@ async function scan(env, deps) {
       language: classification.language,
       // An autoresponder needs nothing from anybody, so it is filed, not queued.
       status: classification.intent === 'auto_reply' ? 'handled' : 'open',
-    });
+    }, proposals);
     read += 1;
-    if (!review) continue;
-
-    const who = lead?.name || item.from_email;
-    if (unreadable) {
-      // eslint-disable-next-line no-await-in-loop -- see above
-      await createProposedMission(db, {
-        title: `Read this reply yourself — ${who}`,
-        detail: `HQ could not read this reply. Open it in Gmail and decide. From: ${item.from_email}`,
-        reviewId: review.id,
-      });
-      proposed += 1;
-      continue;
-    }
-
-    for (const proposal of proposalsFor(classification, { who })) {
-      // eslint-disable-next-line no-await-in-loop -- see above
-      await createProposedMission(db, { ...proposal, reviewId: review.id });
-      proposed += 1;
-    }
+    proposed += filed.proposed;
   }
 
   return json({ read, known, proposed, failed, reviews: await listReviews(db) });
