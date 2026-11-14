@@ -604,7 +604,7 @@ export async function renderMissions(ctx = {}) {
    *  there. Disabled with the Worker's own reason, never with an error. */
   function scanBar() {
     const bar = el('div', 'ms-scan');
-    const button = el('button', 'btn quiet small', 'Scan replies');
+    const button = el('button', 'btn quiet small mac-only', 'Scan replies'); // needs the Mac: hidden on a phone (audit D17)
     button.type = 'button';
     const note = el('p', 'ms-empty', state.scanNote || (state.canRead ? '' : state.readNote));
     note.hidden = !note.textContent;

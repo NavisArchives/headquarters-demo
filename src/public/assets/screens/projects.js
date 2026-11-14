@@ -254,7 +254,8 @@ export function reachPills(project, navigate) {
     const label = adminEntries(project).length > 1 && admin.label ? admin.label : 'Admin';
     wrap.appendChild(anyLink(admin.url, label, navigate, 'rx-pill'));
   }
-  if (links.local?.url) wrap.appendChild(localLink(project, links.local.url, 'Local', 'rx-pill'));
+  // Mac-only: a phone hides it (audit D17, P12).
+  if (links.local?.url) { const l = localLink(project, links.local.url, 'Local', 'rx-pill'); l.className = `${l.className} mac-only`; wrap.appendChild(l); }
 
   if (!wrap.childElementCount) {
     wrap.appendChild(el('span', 'rx-pill rx-ghost', project.stage === 'not_started' ? 'Not started' : 'Nothing to open yet'));
@@ -441,6 +442,7 @@ function localValue(project, live = null) {
   dot.title = hint.title;
   dot.setAttribute('aria-label', hint.title);
   const localA = localLink(project, local.url, 'Local');
+  localA.className = `${localA.className} mac-only`;
   titled(localA, local.url, localA.title);
   // The command stays where HQ cannot start it itself: no service for this
   // port, or no Mac to ask. It folds behind « ? » with the note.

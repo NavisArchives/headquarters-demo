@@ -1075,6 +1075,18 @@
   .screen-loading span:last-child { height: 220px; }
   @keyframes screen-loading { from { background-position: 100% 0; } to { background-position: -100% 0; } }
   @media (prefers-reduced-motion: reduce) { .screen-loading span { animation: none; background: var(--card); } }
+
+  /* A phone (audit D17, P10, P12): no control that only works on the Mac;
+     fields at 16 px so iOS does not zoom on focus; every tap target 44 px. */
+  /* !important on purpose: the screens' own sheets load later and set 40 px
+     buttons and 13–14 px fields; on a phone these rules must win. */
+  @media (max-width: 760px) {
+    .mac-only { display: none !important; }
+    input:not([type=checkbox]):not([type=radio]), select, textarea, .text-input { font-size: 16px !important; }
+    #main button, #main .btn, #nav button, .modal button, .modal .btn { min-height: 44px !important; }
+    .td-check { min-width: 44px !important; }
+    .card .eyebrow a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
+  }
 </style>
 <link rel="stylesheet" href="/assets/working.css">
 <link rel="stylesheet" href="/assets/myinfo.css">

@@ -183,7 +183,7 @@ export async function renderLeads(ctx) {
 
   const actions = el('div', 'leads-head');
 
-  const syncBtn = el('button', 'chip-btn', 'Sync mailbox');
+  const syncBtn = el('button', 'chip-btn mac-only', 'Sync mailbox'); // the Mac reads the mailbox: hidden on a phone (audit D17, P12)
   syncBtn.type = 'button';
   syncBtn.title = gmailInfo.connected
     ? 'Read your Sent and Inbox and move the leads it recognises'
@@ -238,7 +238,7 @@ export async function renderLeads(ctx) {
   // read (an API key, or Claude Code on that same Mac). Whatever is missing
   // is a state the button wears, in the Worker's own words — never an error,
   // and never "needs an API key" when a key is not what is missing.
-  const scanBtn = el('button', 'chip-btn', 'Scan replies');
+  const scanBtn = el('button', 'chip-btn mac-only', 'Scan replies');
   scanBtn.type = 'button';
   scanBtn.title = 'Read the replies that came in and propose what to do about them';
   scanBtn.addEventListener('click', async () => {

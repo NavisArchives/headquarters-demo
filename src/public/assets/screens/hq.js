@@ -241,7 +241,12 @@ function siteCard(store, navigate) {
       facts.appendChild(fact('d-idle', 'No admin', 'content lives in the repo'));
     }
     const local = current.links?.local;
-    if (local?.url) facts.appendChild(fact('d-idle', 'Local', local.url.replace(/^https?:\/\//, ''), () => navigate(`/p/${current.slug}`)));
+    // Mac-only (audit D17, P12): a phone hides it.
+    if (local?.url) {
+      const localFact = fact('d-idle', 'Local', local.url.replace(/^https?:\/\//, ''), () => navigate(`/p/${current.slug}`));
+      localFact.className = `${localFact.className} mac-only`;
+      facts.appendChild(localFact);
+    }
     else facts.appendChild(fact('d-idle', 'Hosted', current.hosted ? String(current.hosted).split(' — ')[0] : 'no local server'));
   }
   paint();
@@ -457,7 +462,8 @@ function moneyCard(home, navigate) {
 
 /* ---------- leads: the pipeline figures and what happened last ---------- */
 function leadsCard(home, navigate) {
-  const c = card('Leads', { link: 'Pipeline →', linkTo: '/leads', navigate });
+  // It opens Leads, so it says Leads; « Pipeline » is the deals board (audit M10).
+  const c = card('Leads', { link: 'Leads →', linkTo: '/leads', navigate });
   const leads = home.overview?.leads;
   const stats = el('div', 'stats');
   if (home.overviewOk) {
@@ -493,12 +499,16 @@ export async function renderHQ(ctx) {
   // The morning briefing: by itself on the first visit of the day, and here on demand.
   const again = el('button', 'home-briefing', 'Briefing');
   again.type = 'button';
-  again.title = 'Good morning: the leads, the Travel list, the emails and the changes since yesterday';
+  again.title = "Today's money first, then the pipeline, the leads, the emails and the changes since yesterday";
   again.addEventListener('click', () => openBriefing(ctx, { name }));
   const subLine = heroNode.querySelector('.sub');
   if (subLine) subLine.append(' · ', again); else heroNode.appendChild(again);
   top.appendChild(heroNode);
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && firstVisitToday()) {
+  // On a phone it never opens by itself: a splash and a panel to close before
+  // Home can be touched cost Andy every first visit (audit D17, P4). The
+  // Briefing button above opens it when he wants it.
+  const phone = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches;
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !phone && firstVisitToday()) {
     ensureBriefingCss();
     setTimeout(() => { if (root.isConnected) openBriefing(ctx, { name }); }, 300);
   }
