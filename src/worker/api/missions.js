@@ -1,6 +1,7 @@
 import {
   listMissions, getMission, createMission, updateMission, deleteMission, ValidationError,
 } from '../db.js';
+import { isReadLimit, readLimitResponse } from '../d1-limit.js';
 
 const COLLECTION = '/api/missions';
 const ITEM = /^\/api\/missions\/([^/]+)$/;
@@ -18,6 +19,7 @@ function badRequest(error) {
 
 /** A database error can carry fragments of the query. That is for the logs. */
 function serverError(error) {
+  if (isReadLimit(error)) return readLimitResponse();
   console.error('missions api:', error);
   return json({ error: 'something went wrong' }, 500);
 }

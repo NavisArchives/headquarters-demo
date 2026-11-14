@@ -25,6 +25,7 @@ import {
   getReviewByMessageId, listReviews, setReviewStatus,
   fileReviewWithProposals, proposalsFor,
 } from '../db-replies.js';
+import { isReadLimit, readLimitResponse } from '../d1-limit.js';
 
 const COLLECTION = '/api/replies';
 const SCAN = '/api/replies/scan';
@@ -231,6 +232,7 @@ export async function handleReplies(request, env, url, deps = {}) {
     return json({ error: 'not found' }, 404);
   } catch (error) {
     if (error instanceof ValidationError) return json({ error: error.message, field: error.field ?? null }, 400);
+    if (isReadLimit(error)) return readLimitResponse();
     console.error('replies api:', error);
     return json({ error: 'something went wrong' }, 500);
   }

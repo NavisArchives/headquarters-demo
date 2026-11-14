@@ -32,6 +32,7 @@ import { addDays } from '../public/assets/dates.js';
 import { receiveBatch, approveBatch, listBatches, sha256Hex } from './lead-batches.js';
 import { readSendList } from './send-list.js';
 import { isPersonalUid, PERSONAL_REFUSAL } from '../public/assets/personal-lists.js';
+import { isReadLimit, readLimitResponse } from './d1-limit.js';
 
 /** Who may call, and the secret that proves it. */
 export const INTAKE_SOURCES = Object.freeze({
@@ -584,6 +585,7 @@ async function handleBatchRoute(route, request, env, url, source) {
     return json(await approveBatch(env.DB, source, body), 201);
   } catch (error) {
     if (error instanceof ValidationError) return json({ error: error.message, field: error.field }, 400);
+    if (isReadLimit(error)) return readLimitResponse();
     throw error;
   }
 }

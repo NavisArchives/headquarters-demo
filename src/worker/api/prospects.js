@@ -4,6 +4,7 @@ import {
   ensureLiveLink, revokeLiveLink, listTemplates, saveTemplate,
 } from '../prospects-db.js';
 import { liveUrl } from '../live.js';
+import { isReadLimit, readLimitResponse } from '../d1-limit.js';
 
 const COLLECTION = '/api/prospects';
 const TEMPLATES = '/api/onboarding-templates';
@@ -20,6 +21,7 @@ function json(body, status = 200) {
 
 /** A database error can carry fragments of the query. That is for the logs. */
 function serverError(error) {
+  if (isReadLimit(error)) return readLimitResponse();
   console.error('prospects api:', error);
   return json({ error: 'something went wrong' }, 500);
 }

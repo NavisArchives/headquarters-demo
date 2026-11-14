@@ -13,6 +13,7 @@
 // Behind authenticate(): only Andy reads or writes it.
 
 import { getSetting, setSetting, nowIso, listInvoices, listMissions, hqToday } from './db.js';
+import { isReadLimit, readLimitResponse } from './d1-limit.js';
 
 export const BRIEFING_KEY = 'morning_briefing';
 export const TRAVEL_DATASET = 'travel-volunteer-stays';
@@ -274,6 +275,7 @@ export async function handleBriefing(request, env, url) {
     }
     return json({ error: 'method not allowed' }, 405);
   } catch (error) {
+    if (isReadLimit(error)) return readLimitResponse();
     console.error('briefing api:', error);
     return json({ error: 'something went wrong' }, 500);
   }

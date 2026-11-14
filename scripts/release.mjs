@@ -221,6 +221,10 @@ export async function release(argv, {
   say('6. smoke: /login 200, /assets/fonts/fonts.css 200');
 
   // 7. D1 write files, after their own backup
+  // Read cost (14 Nov: the account hit D1's free daily row-read limit, 5 M rows). Every backup
+  // exports every table, and a check file that joins lead_events on « detail LIKE '%message …' »
+  // reads the whole table once per id, three times per release (check, write, check). Keep check
+  // files to counts on indexed columns (uid, kind, sent_to) where a LIKE scan is avoidable.
   if (sqlFiles.length) {
     must(sh('npm', ['run', '-s', 'backup', '--', '--reason', 'pre-sql'], { cwd: tree }), 'pre-SQL backup');
     for (const f of sqlFiles) {

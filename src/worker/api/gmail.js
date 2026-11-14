@@ -3,6 +3,7 @@ import {
   STATE_STAGES, nowIso, ValidationError,
 } from '../db.js';
 import { outreachRefusal, SUPPRESSED_REFUSAL } from '../../public/assets/personal-lists.js';
+import { isReadLimit, readLimitResponse } from '../d1-limit.js';
 
 /* ------------------------------------------------------------------------
  * Gmail, through the Mac.
@@ -327,6 +328,7 @@ export async function handleGmail(request, env, url, { fetchImpl = fetch, timeou
     return await proxyRoute(base, route, request, { fetchImpl, timeoutMs });
   } catch (error) {
     if (error instanceof ValidationError) return json({ error: error.message, field: error.field ?? null }, 400);
+    if (isReadLimit(error)) return readLimitResponse();
     console.error('gmail api:', error);
     return json({ error: 'something went wrong' }, 500);
   }

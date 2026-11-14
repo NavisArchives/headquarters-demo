@@ -8,6 +8,7 @@ import { runImport } from '../import-leads.js';
 import { importApproved, listBatches } from '../lead-batches.js';
 import { outreachRefusal } from '../../public/assets/personal-lists.js';
 import { recordOwnSend, undoOwnSend, recordLinkedIn, undoLinkedIn } from '../lead-sends.js';
+import { isReadLimit, readLimitResponse } from '../d1-limit.js';
 
 const COLLECTION = '/api/leads';
 const PROFILE_PATH = '/api/settings/profile';
@@ -46,6 +47,7 @@ function badRequest(error) {
 
 /** A database error can carry fragments of the query. That is for the logs. */
 function serverError(error) {
+  if (isReadLimit(error)) return readLimitResponse();
   console.error('leads api:', error);
   return json({ error: 'something went wrong' }, 500);
 }

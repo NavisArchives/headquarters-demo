@@ -2,6 +2,7 @@ import {
   listTodos, getTodo, createTodo, updateTodo, deleteTodo, calendarToken, ValidationError,
 } from '../db.js';
 import { feedUrl } from '../calendar.js';
+import { isReadLimit, readLimitResponse } from '../d1-limit.js';
 
 const COLLECTION = '/api/todos';
 const ITEM = /^\/api\/todos\/([^/]+)$/;
@@ -16,6 +17,7 @@ function json(body, status = 200) {
 
 /** A database error can carry fragments of the query. That is for the logs. */
 function serverError(error) {
+  if (isReadLimit(error)) return readLimitResponse();
   console.error('todos api:', error);
   return json({ error: 'something went wrong' }, 500);
 }

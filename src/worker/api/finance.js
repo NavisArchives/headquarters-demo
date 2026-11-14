@@ -1,6 +1,7 @@
 import * as db from '../db.js';
 import * as orders from '../orders-db.js';
 import { onPrepaymentSettled } from '../deposit-paid.js';
+import { isReadLimit, readLimitResponse } from '../d1-limit.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -273,6 +274,7 @@ export async function handleFinance(request, env, url, projects, { file = [] } =
     if (error instanceof db.ValidationError) return json({ error: error.message, field: error.field }, 400);
     // The D1 error text can name columns, constraints and values; it goes to
     // the log, never into a response body.
+    if (isReadLimit(error)) return readLimitResponse();
     console.error('finance api:', error);
     return json({ error: 'Finance could not be saved or loaded' }, 500);
   }

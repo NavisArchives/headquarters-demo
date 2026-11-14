@@ -62,9 +62,9 @@ export async function readSendList(db, { dataset, stage } = {}) {
   const { results: holders } = await db.prepare(
     `SELECT lower(trim(o.email)) AS email, o.uid,
             (EXISTS (SELECT 1 FROM lead_events e WHERE e.uid = o.uid AND e.kind = 'sent') OR s.sent_at IS NOT NULL) AS written
-     FROM leads o LEFT JOIN lead_state s ON s.uid = o.uid
-     WHERE trim(COALESCE(o.email, '')) <> ''
-       AND lower(trim(o.email)) IN (SELECT lower(trim(l.email)) FROM leads l WHERE l.dataset = ? AND trim(COALESCE(l.email, '')) <> '')`,
+     FROM (SELECT DISTINCT lower(trim(l.email)) AS email FROM leads l WHERE l.dataset = ? AND trim(COALESCE(l.email, '')) <> '') mine
+     JOIN leads o ON lower(trim(o.email)) = mine.email
+     LEFT JOIN lead_state s ON s.uid = o.uid`,
   ).bind(key).all();
   const inbox = new Map();
   for (const h of holders ?? []) {
@@ -81,7 +81,7 @@ export async function readSendList(db, { dataset, stage } = {}) {
       `SELECT o.uid, o.dataset, o.name,
               (EXISTS (SELECT 1 FROM lead_events e WHERE e.uid = o.uid AND e.kind = 'sent') OR s.sent_at IS NOT NULL) AS written
        FROM leads o LEFT JOIN lead_state s ON s.uid = o.uid
-       WHERE o.dataset LIKE 'plastic-surgeons-%'`,
+       WHERE o.dataset >= 'plastic-surgeons-' AND o.dataset < 'plastic-surgeons.'`,
     ).all();
     samePerson = samePersonMap(people ?? []);
     for (const p of people ?? []) writtenUid.set(p.uid, Number(p.written) === 1);

@@ -28,6 +28,7 @@ import { handleBrevoHook } from './brevo-hook.js';
 import { handleCalendarFeed } from './calendar.js';
 import { handleLive, handleLiveHost } from './live.js';
 import { setHqTimeZone } from './db.js';
+import { isReadLimit, readLimitResponse } from './d1-limit.js';
 
 const keyCache = createKeyCache();
 
@@ -256,7 +257,14 @@ const hq = {
 export default {
   ...hq,
   async fetch(request, env, ctx) {
-    const response = await hq.fetch(request, env, ctx);
+    let response;
+    try {
+      response = await hq.fetch(request, env, ctx);
+    } catch (error) {
+      // Anything that threw past its own handler: D1's daily limit gets words, not a 1101.
+      if (!isReadLimit(error)) throw error;
+      response = readLimitResponse();
+    }
     return env.DEMO === 'on' ? scrubForDemo(response, env) : response;
   },
 };

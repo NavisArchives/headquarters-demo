@@ -177,3 +177,46 @@ describe('the send list', () => {
     expect(parseStages('')).toBeNull();
   });
 });
+
+describe('read cost (14 Nov: D1 free daily row-read limit)', () => {
+  it('one call reads a few rows per lead, not every « sent » event per lead', async () => {
+    await withEnv(async (env, database) => {
+      await database.prepare("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('plastic-surgeons-belgium', 'Plastic surgeons', 'BE', 70, 50, 'x'), ('other', 'x', 'O', 70, 50, 'x')").run();
+      const st = [];
+      for (let i = 0; i < 400; i += 1) {
+        const ds = i < 200 ? 'plastic-surgeons-belgium' : 'other';
+        const uid = `${ds}/l${i}`;
+        st.push(database.prepare(`INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, languages, imported_at)
+          VALUES (?, ?, ?, 'Plastic surgeons', ?, '', 'x', 'Belgium', ?, 50, 'Warm', '{}', '["FR"]', 'x')`).bind(uid, ds, `l${i}`, `Dr Name${i} Test`, `l${i}@x.example`));
+        st.push(database.prepare("INSERT INTO lead_events (uid, kind, detail, at, sent_to) VALUES (?, 'sent', 'batch a', '2026-10-01T00:00:00Z', ?)").bind(uid, `l${i}@x.example`));
+        st.push(database.prepare("INSERT INTO lead_events (uid, kind, detail, at) VALUES (?, 'stage', 'sent', '2026-10-01T00:00:00Z')").bind(uid));
+      }
+      await database.batch(st);
+      let rows = 0;
+      const counted = new Proxy(database, { get(t, k) {
+        if (k !== 'prepare') { const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; }
+        return (sql) => {
+          const wrap = (stmt) => new Proxy(stmt, { get(s2, k2) {
+            if (k2 === 'bind') return (...a) => wrap(s2.bind(...a));
+            if (k2 === 'all') return async () => { const r = await s2.all(); rows += r.meta?.rows_read ?? 0; return r; };
+            if (k2 === 'first') return async () => { const r = await s2.all(); rows += r.meta?.rows_read ?? 0; return r.results?.[0] ?? null; };
+            const v = s2[k2]; return typeof v === 'function' ? v.bind(s2) : v;
+          } });
+          return wrap(t.prepare(sql));
+        };
+      } });
+      const res = await get({ ...env, DB: counted }, '?dataset=plastic-surgeons-belgium');
+      expect(res.status).toBe(200);
+      // Before 0033 this was ~ 200 leads × 400 sent events × 3 subqueries; now a handful per lead.
+      expect(rows).toBeLessThan(200 * 25);
+    });
+  });
+
+  it('D1’s daily limit answers 503 in words, not a crash', async () => {
+    const limit = new Error("D1_ERROR: Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.");
+    const throwing = { prepare: () => ({ bind() { return this; }, first: async () => { throw limit; }, all: async () => { throw limit; } }) };
+    const res = await get({ ...TOKENS, DB: throwing }, '?dataset=plastic-surgeons-belgium');
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: 'd1_daily_limit', error: expect.stringMatching(/19:00 Lima/) });
+  });
+});
