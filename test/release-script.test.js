@@ -1,10 +1,12 @@
 // npm run release (Andy, 14 Nov: one command per release). Every step is played
 // against a fake shell: nothing here touches git, wrangler or the network.
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, symlinkSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseArgs, pendingMigrations, versionId, release } from '../scripts/release.mjs';
+import { parseArgs, pendingMigrations, versionId, release, isMainModule } from '../scripts/release.mjs';
 
 const SHA = 'c84501b0c84501b0c84501b0c84501b0c84501b0';
 const MAIN = mkdtempSync(join(tmpdir(), 'hq-release-test-'));
@@ -222,6 +224,29 @@ describe('the commit runs its own release script (14 Nov: 5424dbd shipped its se
       expect(handed).toBe(false);
       expect(calls).toContain('npx wrangler deploy');
     } finally { delete process.env.HQ_RELEASE_HANDOFF; }
+  });
+});
+
+describe('the handed-off copy really runs (14 Nov: c27fc6a\'s copy exited 0 silently from /var/folders)', () => {
+  it('knows it is the main module through a symlinked folder', () => {
+    const real = mkdtempSync(join(tmpdir(), 'hq-release-real-'));
+    const link = `${real}-link`;
+    symlinkSync(real, link);
+    writeFileSync(join(real, 'r.mjs'), '');
+    expect(isMainModule(join(link, 'r.mjs'), pathToFileURL(join(real, 'r.mjs')).href)).toBe(true);
+    expect(isMainModule(join(link, 'other.mjs'), pathToFileURL(join(real, 'r.mjs')).href)).toBe(false);
+    expect(isMainModule(undefined, pathToFileURL(join(real, 'r.mjs')).href)).toBe(false);
+  });
+
+  it('a copy in the temp folder runs, prints its Stop and marks that it started', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hq-release-copy-'));
+    const file = join(dir, 'release.mjs');
+    writeFileSync(file, readFileSync(new URL('../scripts/release.mjs', import.meta.url), 'utf8'));
+    const started = `${file}.started`;
+    const r = spawnSync('node', [file, '--no-such-option'], { encoding: 'utf8', env: { ...process.env, HQ_RELEASE_STARTED: started } });
+    expect(r.stderr).toMatch(/STOPPED: unknown option --no-such-option/);
+    expect(r.status).not.toBe(0);
+    expect(existsSync(started)).toBe(true);
   });
 });
 

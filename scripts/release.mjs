@@ -21,7 +21,7 @@
 // sends mail, and nothing is deleted. The previous Version ID is printed as
 // the rollback (`npx wrangler rollback <id>`).
 import { spawnSync } from 'node:child_process';
-import { existsSync, symlinkSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, symlinkSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve, join, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,10 +89,24 @@ class Stop extends Error {}
  *  This file imports Node's own modules only, so a copy runs from anywhere. */
 function defaultHandoff({ source, argv, main, short }) {
   const file = join(tmpdir(), `hq-release-${short}-${process.pid}.mjs`);
+  const started = `${file}.started`;
   writeFileSync(file, source);
-  const r = spawnSync('node', [file, ...argv], { stdio: 'inherit', env: { ...process.env, HQ_RELEASE_HANDOFF: '1', HQ_RELEASE_MAIN: main } });
+  const r = spawnSync('node', [file, ...argv], {
+    stdio: 'inherit', env: { ...process.env, HQ_RELEASE_HANDOFF: '1', HQ_RELEASE_MAIN: main, HQ_RELEASE_STARTED: started },
+  });
   if (r.status !== 0) throw new Stop(`${short}'s own release script stopped (exit ${r.status ?? 'none'}): see above`);
+  // 14 Nov, c27fc6a: the copy exited 0 without running at all, and this said nothing.
+  if (!existsSync(started)) throw new Stop(`${short}'s own release script exited without running: nothing was changed`);
   return { handedOff: true };
+}
+
+/** True when `argv1` is this module. Both sides through realpath: on macOS the temp folder
+ *  is /var/folders/…, a symlink to /private/var/folders/…, and import.meta.url gives the
+ *  second (14 Nov: the handed-off copy compared the two, thought it was imported, and exited 0). */
+export function isMainModule(argv1, metaUrl) {
+  if (!argv1) return false;
+  const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  return real(resolve(argv1)) === real(fileURLToPath(metaUrl));
 }
 
 export async function release(argv, {
@@ -237,7 +251,8 @@ export async function release(argv, {
   return { sha, version, before, pending };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(process.argv[1], import.meta.url)) {
+  if (process.env.HQ_RELEASE_STARTED) writeFileSync(process.env.HQ_RELEASE_STARTED, `${process.pid}\n`);
   release(process.argv.slice(2)).then(() => process.exit(0), (error) => {
     console.error(`\nSTOPPED: ${error.message}`);
     process.exit(error instanceof Stop ? 1 : 2);
