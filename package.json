@@ -7,6 +7,7 @@
     "test:watch": "vitest",
     "validate": "node scripts/validate.mjs && node scripts/database-smoke.mjs",
     "deploy": "npm run validate && npx vitest run && npm run gates && npx wrangler deploy",
+    "release": "node scripts/release.mjs",
     "gates": "node scripts/gates.mjs",
     "dev": "X_LOCAL_OBSERVABILITY=false wrangler dev --port 8787",
     "db:migrate:local": "wrangler d1 migrations apply hq --local",

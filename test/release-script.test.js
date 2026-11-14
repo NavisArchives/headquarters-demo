@@ -1,0 +1,154 @@
+// npm run release (Andy, 14 Nov: one command per release). Every step is played
+// against a fake shell: nothing here touches git, wrangler or the network.
+import { describe, it, expect } from 'vitest';
+import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseArgs, pendingMigrations, versionId, release } from '../scripts/release.mjs';
+
+const SHA = 'c84501b0c84501b0c84501b0c84501b0c84501b0';
+const MAIN = mkdtempSync(join(tmpdir(), 'hq-release-test-'));
+
+/** A fake shell: answers by command, records every call. */
+function fakeShell(over = {}) {
+  const calls = [];
+  const answers = {
+    'git worktree list --porcelain': `worktree ${MAIN}\nHEAD abc\n`,
+    'git rev-parse --abbrev-ref HEAD': 'hq-dashboard\n',
+    'git status --porcelain --untracked-files=no': '',
+    'git fetch --quiet origin': '',
+    [`git rev-parse --verify c84501b^{commit}`]: `${SHA}\n`,
+    [`git branch -r --contains ${SHA}`]: '  origin/fix/money-path-a\n',
+    'git merge-base --is-ancestor hq-dashboard': '',
+    'git merge-base --is-ancestor origin/hq-dashboard': '',
+    'git rev-parse --short hq-dashboard': 'aacde0d\n',
+    'git log --format=%h %s': 'c84501b feat(outreach): clinics\n',
+    'git worktree add --detach': '',
+    'git rev-parse HEAD': `${SHA}\n`,
+    'npx wrangler deployments status': 'Version(s): (100%) 11111111-1111-4111-8111-111111111111\n',
+    'npx wrangler d1 migrations list hq --remote': '✅ No migrations to apply!\n',
+    'git merge --ff-only': '',
+    'git push origin hq-dashboard': '',
+    'npx wrangler deploy': 'Uploaded hq\nCurrent Version ID: 22222222-2222-4222-8222-222222222222\n',
+    ...over,
+  };
+  const sh = (cmd, args) => {
+    const line = [cmd, ...args].join(' ');
+    calls.push(line);
+    // Real git makes the folder; the fake does too, so the script can link into it.
+    if (line.startsWith('git worktree add --detach') && !(answers['git worktree add --detach'] && typeof answers['git worktree add --detach'] === 'object')) {
+      mkdirSync(args[3], { recursive: true });
+    }
+    const key = Object.keys(answers).sort((a, b) => b.length - a.length).find((k) => line.startsWith(k));
+    const a = key === undefined ? '' : answers[key];
+    if (a && typeof a === 'object') return { status: a.status, stdout: a.stdout ?? '', stderr: '' };
+    return { status: 0, stdout: a, stderr: '' };
+  };
+  return { sh, calls };
+}
+const ok200 = async () => ({ status: 200 });
+const quiet = () => {};
+
+describe('the arguments', () => {
+  it('takes one commit, --sql files and --dry-run', () => {
+    expect(parseArgs(['c84501b', '--sql', 'a.sql', '--sql', 'b.sql', '--dry-run'])).toEqual({ commit: 'c84501b', sql: ['a.sql', 'b.sql'], dryRun: true });
+    expect(() => parseArgs([])).toThrow(/which approved commit/);
+    expect(() => parseArgs(['main'])).toThrow(/not a commit hash/);
+    expect(() => parseArgs(['c84501b', 'aacde0d'])).toThrow(/one commit only/);
+    expect(() => parseArgs(['c84501b', '--sql'])).toThrow(/needs a file/);
+    expect(() => parseArgs(['c84501b', '--force'])).toThrow(/unknown option/);
+  });
+
+  it('reads wrangler: pending migrations and the Version ID', () => {
+    expect(pendingMigrations('✅ No migrations to apply!')).toEqual([]);
+    expect(pendingMigrations('│ 0028_brevo.sql │\n│ 0029_x.sql │')).toEqual(['0028_brevo.sql', '0029_x.sql']);
+    expect(versionId('Current Version ID: 22222222-2222-4222-8222-222222222222')).toBe('22222222-2222-4222-8222-222222222222');
+    expect(versionId('nothing')).toBeNull();
+  });
+});
+
+describe('the release', () => {
+  it('--dry-run checks and prints the plan, and changes nothing', async () => {
+    const { sh, calls } = fakeShell();
+    const lines = [];
+    const out = await release(['c84501b', '--dry-run'], { sh, fetchImpl: ok200, log: (s) => lines.push(s) });
+    expect(out).toMatchObject({ dryRun: true, sha: SHA });
+    expect(lines.join('\n')).toMatch(/aacde0d → c84501b is a fast-forward/);
+    for (const c of calls) expect(c).not.toMatch(/merge --ff-only|push|wrangler deploy$|worktree add|execute|apply/);
+  });
+
+  it('runs every step in order and returns the Version ID', async () => {
+    const { sh, calls } = fakeShell();
+    const out = await release(['c84501b'], { sh, fetchImpl: ok200, log: quiet });
+    expect(out).toMatchObject({ version: '22222222-2222-4222-8222-222222222222', before: '11111111-1111-4111-8111-111111111111', pending: [] });
+    const at = (p) => calls.findIndex((c) => c === p || c.startsWith(`${p} `));
+    expect(at('git worktree add --detach')).toBeLessThan(at('npx wrangler d1 migrations list'));
+    expect(at('npx wrangler d1 migrations list')).toBeLessThan(at('git merge --ff-only'));
+    expect(at('git merge --ff-only')).toBeLessThan(at('git push origin hq-dashboard'));
+    expect(at('git push origin hq-dashboard')).toBeLessThan(at('npx wrangler deploy'));
+    expect(calls.some((c) => c.includes('migrations apply'))).toBe(false);
+  });
+
+  it('backs up before pending migrations, and applies them before the deploy', async () => {
+    const { sh, calls } = fakeShell({ 'npx wrangler d1 migrations list hq --remote': '│ 0028_brevo.sql │\n' });
+    const out = await release(['c84501b'], { sh, fetchImpl: ok200, log: quiet });
+    expect(out.pending).toEqual(['0028_brevo.sql']);
+    const at = (p) => calls.findIndex((c) => c === p || c.startsWith(`${p} `));
+    expect(at('npm run -s backup -- --reason pre-migration')).toBeGreaterThan(-1);
+    expect(at('npm run -s backup -- --reason pre-migration')).toBeLessThan(at('npx wrangler d1 migrations apply'));
+    expect(at('npx wrangler d1 migrations apply')).toBeLessThan(at('npx wrangler deploy'));
+  });
+
+  it('runs --sql files last, after their own backup', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hq-release-sql-'));
+    const file = join(dir, 'write.sql');
+    writeFileSync(file, 'SELECT 1;');
+    const { sh, calls } = fakeShell();
+    await release(['c84501b', '--sql', file], { sh, fetchImpl: ok200, log: quiet });
+    const at = (p) => calls.findIndex((c) => c === p || c.startsWith(`${p} `));
+    expect(at('npm run -s backup -- --reason pre-sql')).toBeGreaterThan(at('npx wrangler deploy'));
+    expect(at(`npx wrangler d1 execute hq --remote --file ${file}`)).toBeGreaterThan(at('npm run -s backup -- --reason pre-sql'));
+  });
+
+  const refuses = async (over, args, message, forbidden = /merge --ff-only|wrangler deploy$|migrations apply/) => {
+    const { sh, calls } = fakeShell(over);
+    await expect(release(args, { sh, fetchImpl: ok200, log: quiet })).rejects.toThrow(message);
+    expect(calls.some((c) => forbidden.test(c))).toBe(false);
+  };
+
+  it('refuses a main checkout on another branch, or with uncommitted changes', async () => {
+    await refuses({ 'git rev-parse --abbrev-ref HEAD': 'fix/x\n' }, ['c84501b'], /not hq-dashboard/);
+    await refuses({ 'git status --porcelain --untracked-files=no': ' M src/shared/outreach.js\n' }, ['c84501b'], /uncommitted changes/);
+  });
+
+  it('refuses a commit that is not on origin, or not a fast-forward', async () => {
+    await refuses({ [`git branch -r --contains ${SHA}`]: '' }, ['c84501b'], /not on origin/);
+    await refuses({ 'git merge-base --is-ancestor hq-dashboard': { status: 1 } }, ['c84501b'], /not a fast-forward/);
+    await refuses({ 'git rev-parse --verify c84501b^{commit}': { status: 128 } }, ['c84501b'], /not known/);
+  });
+
+  it('refuses a missing --sql file before anything changes', async () => {
+    await refuses({}, ['c84501b', '--sql', '/nope/missing.sql'], /no such SQL file/);
+  });
+
+  it('stops at the first failure: a failed migration means no deploy', async () => {
+    await refuses({
+      'npx wrangler d1 migrations list hq --remote': '│ 0028_x.sql │\n',
+      'npx wrangler d1 migrations apply': { status: 1 },
+    }, ['c84501b'], /migrations apply failed/, /merge --ff-only|push|wrangler deploy$/);
+  });
+
+  it('a failing smoke test stops before the SQL, with the rollback command', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hq-release-sql-'));
+    const file = join(dir, 'w.sql'); writeFileSync(file, 'SELECT 1;');
+    const { sh, calls } = fakeShell();
+    await expect(release(['c84501b', '--sql', file], { sh, fetchImpl: async () => ({ status: 500 }), log: quiet }))
+      .rejects.toThrow(/rollback 11111111/);
+    expect(calls.some((c) => c.includes('d1 execute'))).toBe(false);
+  });
+
+  it('refuses a release worktree that exists but was edited', async () => {
+    mkdirSync(join(MAIN, '.claude', 'worktrees', 'release-c84501b'), { recursive: true });
+    await refuses({ 'git status --porcelain --untracked-files=no': '' , 'git rev-parse HEAD': 'deadbeef\n' }, ['c84501b'], /not a clean checkout/);
+  });
+});
