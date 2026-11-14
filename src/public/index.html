@@ -1059,6 +1059,19 @@
   html.safe-view .topbar { display: none !important; }
 
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+  /* A screen still loading (audit 12): quiet bars where the cards will be, no
+     words. Shown only after 200 ms, so a cached screen never flashes it. */
+  .screen-loading { display: grid; gap: var(--gap); padding-top: 8px; }
+  .screen-loading span {
+    display: block; height: 92px; border-radius: var(--r);
+    background: linear-gradient(90deg, var(--card) 0%, var(--soft) 50%, var(--card) 100%);
+    background-size: 200% 100%; animation: screen-loading 1.4s ease-in-out infinite;
+  }
+  .screen-loading span:first-child { height: 56px; width: 46%; }
+  .screen-loading span:last-child { height: 220px; }
+  @keyframes screen-loading { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+  @media (prefers-reduced-motion: reduce) { .screen-loading span { animation: none; background: var(--card); } }
 </style>
 <link rel="stylesheet" href="/assets/working.css">
 <link rel="stylesheet" href="/assets/myinfo.css">

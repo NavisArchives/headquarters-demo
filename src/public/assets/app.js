@@ -277,6 +277,22 @@ function showSessionEndedBanner() {
 window.addEventListener('hq:session-ended', showSessionEndedBanner);
 window.addEventListener('popstate', () => renderRoute());
 
+/* Start-up (audit 12): the projects and status reads no longer hold every screen
+ * back. Only the screens that show them wait; the others start their own reads
+ * at once, and the header is drawn again when the two land. */
+// The screens that read nothing from it (store, merged, status); every other
+// route, the unknown ones included (they draw Home), waits for it.
+const OWN_DATA = new Set(['leads', 'pipeline', 'prospect', 'onboarding', 'finance', 'invoice']);
+let shellReady = Promise.resolve();
+
+/** A screen still loading, after a short wait: bars, no words. */
+function loadingState() {
+  const node = el('div', 'screen-loading');
+  node.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 3; i += 1) node.appendChild(el('span'));
+  return node;
+}
+
 async function loadShellData() {
   const [projectsResult, statusResult] = await Promise.allSettled([
     apiFetch('/api/projects'),
@@ -298,6 +314,7 @@ async function loadShellData() {
   // Projects and Headquarters, just with every project's state defaulted.
   store.status = statusResult.status === 'fulfilled' ? statusResult.value : null;
   store.merged = merge(store.projects, store.status?.projects);
+  store.shellLoaded = true;
 }
 
 function renderScreenError(error) {
@@ -339,17 +356,25 @@ async function renderRoute() {
     clear(document.getElementById('nav'));
   } else {
     renderNav(route);
-    renderHeader();
+    // Mac online, the address: only once they are known, never a guess first.
+    if (store.shellLoaded) renderHeader();
   }
 
   const main = document.getElementById('main');
   clear(main);
+  main.setAttribute('aria-busy', 'true');
+  const waiting = setTimeout(() => {
+    if (version === renderVersion && !main.firstChild) main.appendChild(loadingState());
+  }, 200);
+  const settle = () => { clearTimeout(waiting); if (version === renderVersion) { clear(main); main.removeAttribute('aria-busy'); } };
 
   // The invoice's own fonts belong to the invoice: they are added when that
   // route renders and taken off again by the next route that does not.
   invoiceFonts(route.name === 'invoice');
 
   try {
+    if (!OWN_DATA.has(route.name)) await shellReady;
+    if (version !== renderVersion || sessionEnded) return;
     let content;
     switch (route.name) {
       case 'projects': content = renderProjectsList(ctx); break;
@@ -366,9 +391,11 @@ async function renderRoute() {
       default: content = await renderHQ(ctx); break;
     }
     if (version !== renderVersion || sessionEnded) return;
+    settle();
     main.appendChild(content);
   } catch (error) {
     if (version !== renderVersion || sessionEnded) return; // the banner already replaced #main
+    settle();
     main.appendChild(renderScreenError(error));
     // A questionnaire that cannot load must not trap HQ in safe view: the
     // one way out is drawn here too.
@@ -392,7 +419,9 @@ async function renderRoute() {
 
 (async function boot() {
   enableApiCache();
-  await loadShellData();
+  shellReady = loadShellData().then(() => {
+    if (!safeViewId() && !sessionEnded) { renderNav(parseRoute(location.pathname)); renderHeader(); }
+  });
   await renderRoute();
   watchLeadBatches();
 })();
