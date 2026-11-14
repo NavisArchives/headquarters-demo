@@ -573,6 +573,81 @@
     }
   }
 
+  /* ---------- Leads on a phone (P6 block 3, 14 Nov) ----------
+     phone.css draws the frame. Two panes: « List » (business tabs, search, the
+     table: the one region that scrolls) and « Summary » (pipeline, attention,
+     the actions, how the lists were built: one region that scrolls). The
+     pickers move into a sheet behind « Filters · n ». */
+  .tabs.leads-seg, .btn.filters-btn { display: none; }
+  .filter-sheet__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .filter-sheet__head h2 { margin: 0; font-size: 20px; font-weight: 500; letter-spacing: -.02em; }
+  @media (max-width: 760px) {
+    .leads-screen > .hero { padding-block: 6px 0; }
+    .leads-screen > .hero h1 { font-size: 30px; }
+    .leads-screen > .hero .sub { display: none; }
+    .leads-screen[data-seg="list"] .leads-head { display: none; }
+    .tabs.leads-seg { display: flex; flex-wrap: nowrap; gap: 3px; margin: 0; }
+    .leads-seg .tab { flex: 1 1 0; justify-content: center; gap: 6px; }
+    .leads-seg .tab .n { font-family: var(--mono); font-size: 12px; opacity: .75; }
+    .leads-screen > .tabs { margin: 0; }
+    .leads-screen[data-seg="summary"] > .tabs:not(.leads-seg) { display: none; }
+
+    /* min-width: 0 down the chain, or the table's own width pushes every card past the screen's edge */
+    .leads-screen .leads { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+    .leads-screen .leads > div { flex: 1 1 auto; min-height: 0; min-width: 0; gap: 10px !important; }
+    .leads-screen .leads > div > section { min-width: 0; }
+    .leads-screen > .tabs:not(.leads-seg) { gap: 2px; }
+    .leads-screen > .tabs:not(.leads-seg) .tab { padding-inline: 10px; font-size: 13px; gap: 5px; }
+    .leads-screen[data-seg="list"] .leads > .side,
+    .leads-screen[data-seg="list"] .lists-note { display: none; }
+    .leads-screen[data-seg="list"] .leads > div > section[aria-label="Leads"] { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+    .leads-screen[data-seg="list"] .tablewrap { flex: 1 1 auto; min-height: 0; }
+    .leads-screen[data-seg="summary"] .leads-toolbar,
+    .leads-screen[data-seg="summary"] .leads > div > section[aria-label="Leads"] { display: none; }
+    .leads-screen[data-seg="summary"] .leads > div { flex: none; }
+    .leads-screen[data-seg="summary"] .side { position: static; flex: none; }
+    .leads-screen .keyhints { display: none; }
+    .leads-screen .lists-note { margin-top: 0; }
+
+    .leads-toolbar { padding: 10px; grid-template-columns: minmax(0, 1fr); }
+    .leads-toolbar .searchrow { flex-wrap: nowrap; }
+    .leads-toolbar .searchrow > * { min-width: 0; }
+    .leads-toolbar .searchrow .search { flex: 1 1 auto; min-width: 0; }
+    /* the sort and « Clear » are in the filter sheet on a phone */
+    .leads-toolbar .searchrow .sortsel, .leads-toolbar .searchrow > .btn:not(.filters-btn) { display: none; }
+    /* the business tabs already say the business; the score says the fit */
+    .leads-screen .who-cell .biz, .leads-screen .fit .tierpill { display: none; }
+    /* The table fits the phone: star, status, the lead (cut with an ellipsis) and the fit. */
+    .leads-screen .leads table { width: 100%; table-layout: fixed; }
+    .leads-screen .leads th:nth-child(1), .leads-screen .leads td:nth-child(1) { width: 40px; }
+    .leads-screen .leads th:nth-child(2), .leads-screen .leads td:nth-child(2) { width: 108px; }
+    .leads-screen .leads th:nth-child(7), .leads-screen .leads td:nth-child(7) { width: 44px; text-align: right; }
+    .leads-screen .leads td { padding-inline: 6px; }
+    .leads-screen .leads td:nth-child(3) { overflow: hidden; }
+    .leads-screen .leads td:nth-child(3) > * { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .leads-toolbar .picker { display: none; }
+    .btn.filters-btn { display: inline-flex; flex: 0 0 auto; }
+    .filters-btn.on { border-color: var(--green); color: var(--ink); }
+  }
+  /* The filter sheet: up from the bottom, every list open as a checklist. */
+  @media (max-width: 620px) {
+    .scrim:has(> .filter-sheet) { place-items: end stretch; }
+    .scrim > .modal.filter-sheet {
+      min-height: 0; max-height: 82dvh; border-radius: 22px 22px 0 0;
+      padding: 0 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+  .filter-sheet .filter-sheet__head { position: sticky; top: 0; z-index: 2; background: var(--card); padding: 16px 0 12px; }
+  .filter-sheet .picker { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  .filter-sheet__sort { display: grid; gap: 8px; margin-bottom: 18px; }
+  .filter-sheet__sort .eyebrow { margin: 0; }
+  .filter-sheet__sort .sortsel { width: 100%; min-height: 44px; }
+  .filter-sheet__sort .btn[hidden] { display: none; }
+  .filter-sheet .dd > summary { background: none; padding: 0 0 4px; min-height: 44px; align-items: flex-end; font-family: var(--mono); font-size: var(--micro); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); pointer-events: none; }
+  .filter-sheet .dd > summary::after { content: none; }
+  .filter-sheet .dd-menu { position: static; min-width: 0; max-width: none; max-height: none; box-shadow: none; margin-top: 8px; }
+  .filter-sheet .dd-opt { min-height: 44px; font-size: 15px; }
+
   /* ---------- leads table ---------- */
   .leads .tablewrap { overflow-x: auto; }
   /* The column names stay on top while the list scrolls inside its card. */

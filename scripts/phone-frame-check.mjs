@@ -17,7 +17,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = process.env.HQ_BASE || DEMO_BASE;
 
 // The screens converted so far; each block of P6 adds its own.
-export const FRAMED = ['/missions', '/'];
+export const FRAMED = ['/missions', '/', '/leads'];
 const SIZES = [{ width: 390, height: 844 }, { width: 375, height: 667 }];
 
 function password() {
@@ -44,6 +44,16 @@ const AUDIT = `(() => {
   if (doc.scrollHeight > innerHeight + 1) problems.push('the page scrolls: ' + doc.scrollHeight + ' > ' + innerHeight);
   if (doc.scrollWidth > innerWidth + 1) problems.push('sideways: ' + doc.scrollWidth + ' > ' + innerWidth);
   if (!document.querySelector('#main > .phone-frame')) problems.push('no .phone-frame');
+  // Nothing may stick out past the screen's sides, even where #main clips it
+  // (a clipped card still loses its right edge), unless it sits inside a box
+  // that scrolls sideways on purpose.
+  for (const e of [...document.querySelectorAll('#main *')].filter(visible)) {
+    const r = e.getBoundingClientRect();
+    if (r.right <= innerWidth + 1 && r.left >= -1) continue;
+    let p = e.parentElement; let scrolls = false;
+    while (p && p.id !== 'main') { if (/(auto|scroll|hidden)/.test(getComputedStyle(p).overflowX) && p.getBoundingClientRect().right <= innerWidth + 1) { scrolls = true; break; } p = p.parentElement; }
+    if (!scrolls) { problems.push('sticks out sideways: ' + name(e) + ' ' + Math.round(r.left) + '..' + Math.round(r.right)); break; }
+  }
   const scrollers = [...document.querySelectorAll('#main *')].filter((e) => visible(e)
     && /(auto|scroll)/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1);
   for (const e of scrollers) if (!e.classList.contains('scroll-region')) problems.push('scrolls but is not the region: ' + name(e));
@@ -103,6 +113,17 @@ const HOME_COUNTS = `(() => {
   return out;
 })()`;
 
+// Leads: the List tab says what the table says it shows (« N shown »), and draws at most that many rows.
+const LEADS_COUNTS = `(() => {
+  const said = Number(document.querySelector('.leads-seg [data-seg=list] .n')?.textContent);
+  const eyebrow = document.querySelector('.leads section[aria-label=Leads] > .eyebrow');
+  const shown = Number(((eyebrow && eyebrow.textContent) || '').match(/^(\\d+) shown/)?.[1]);
+  const rows = document.querySelectorAll('.leads .tablewrap tbody tr').length;
+  const out = [{ seg: 'list', said, shown }];
+  if (rows > said) out.push({ seg: 'list rows', said, shown: rows });
+  return out;
+})()`;
+
 const browser = await chromium.launch();
 assertDemoConfigIsLocal(root);
 const cookie = await sessionCookie();
@@ -128,7 +149,7 @@ for (const route of FRAMED) {
       }
       const where = `${route} @${size.width}×${size.height}${i === null ? '' : ` segment ${i + 1}`}`;
       const problems = await page.evaluate(AUDIT);
-      const COUNTS = { '/missions': MISSIONS_COUNTS, '/': HOME_COUNTS }[route];
+      const COUNTS = { '/missions': MISSIONS_COUNTS, '/': HOME_COUNTS, '/leads': LEADS_COUNTS }[route];
       if (COUNTS) {
         for (const c of await page.evaluate(COUNTS)) {
           if (c.said !== c.shown) problems.push(`segment « ${c.seg} » says ${c.said}, its pane shows ${c.shown}`);

@@ -145,9 +145,15 @@ const STATES = [
     label: 'leads · a filter dropdown open',
     path: '/leads',
     async setup(page) {
-      const dd = page.locator('.dd > summary').first();
-      await dd.click();
-      await page.waitForSelector('.dd[open] .dd-menu', { state: 'visible' });
+      // On a phone the pickers are in the Filters sheet (P6 block 3), every list open.
+      const sheetBtn = page.locator('.filters-btn');
+      if (await sheetBtn.isVisible()) {
+        await sheetBtn.click();
+        await page.waitForSelector('.filter-sheet .dd[open] .dd-menu', { state: 'visible' });
+      } else {
+        await page.locator('.dd > summary').first().click();
+        await page.waitForSelector('.dd[open] .dd-menu', { state: 'visible' });
+      }
       await page.waitForTimeout(200);
     },
   },
@@ -156,6 +162,9 @@ const STATES = [
     label: 'leads · "Your details" panel',
     path: '/leads',
     async setup(page) {
+      // On a phone the actions are in the Summary pane (P6 block 3).
+      const summary = page.locator('.leads-seg [data-seg=summary]');
+      if (await summary.isVisible()) await summary.click();
       await page.locator('button.chip-btn', { hasText: 'Your details' }).first().click();
       await page.waitForSelector('.scrim .modal', { state: 'visible' });
       await page.waitForTimeout(250);

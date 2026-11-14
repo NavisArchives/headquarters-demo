@@ -14,7 +14,7 @@
 import { el, fillViewport, clear, hero, emptyState } from '../dom.js';
 import { apiFetch, ApiError } from '../api.js';
 import {
-  toast, download, copyText, closeAllModals,
+  toast, download, copyText, closeAllModals, openModal,
 } from '../leads-ui.js';
 import {
   STAGES, STAGE_BY, TILES, SORTS, DIMENSIONS, CONTACT_LABEL, VERIFIED,
@@ -42,6 +42,8 @@ const SORT_KEY = 'hq.leads.sort';
  *  hundreds of requests, so only the ones that could have been opened are
  *  swept, newest first, and never more than this many. */
 const OPENS_SWEEP_LIMIT = 150;
+const PHONE = '(max-width: 760px)';
+const isPhone = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(PHONE).matches;
 const ROWS_FIRST = 120; // drawn at once: more than a tall screen shows
 const ROWS_MORE = 200; // each time the end of the drawn rows comes near
 const ROWS_AHEAD = 40; // how near: this many rows before the last one drawn
@@ -367,6 +369,29 @@ export async function renderLeads(ctx) {
     return fragment;
   }
 
+  /* ---------------- the phone's two panes (P6 block 3) ----------------
+     On a phone the page stays still: « List » is the table (the one region
+     that scrolls) under the business tabs and the search; « Summary » is the
+     pipeline and attention cards, the actions and how the lists were built.
+     The List count is the list's own: the « N shown » above the table. */
+  let pane = 'list';
+  const segBar = el('div', 'tabs leads-seg');
+  segBar.setAttribute('role', 'tablist');
+  segBar.setAttribute('aria-label', 'Leads');
+  const segTabs = {};
+  for (const [key, label] of [['list', 'List'], ['summary', 'Summary']]) {
+    const tab = el('button', 'tab');
+    tab.type = 'button';
+    tab.setAttribute('role', 'tab');
+    tab.dataset.seg = key;
+    tab.appendChild(el('span', 'l', label));
+    if (key === 'list') tab.appendChild(el('span', 'n', '0'));
+    tab.addEventListener('click', () => showPane(key));
+    segTabs[key] = tab;
+    segBar.appendChild(tab);
+  }
+  fragment.appendChild(segBar);
+
   /* ---------------- tab strip ---------------- */
 
   const tabStrip = el('div', 'tabs');
@@ -422,6 +447,8 @@ export async function renderLeads(ctx) {
   function setTile(value) {
     state.tile = state.tile === value ? null : value;
     refresh();
+    // On a phone the tiles are in Summary: show the list they just filtered.
+    if (isPhone()) showPane('list');
   }
 
   function paintSide() {
@@ -554,8 +581,72 @@ export async function renderLeads(ctx) {
     });
     row.appendChild(clearBtn);
 
+    // Phone only (CSS): the pickers live in a sheet behind one counted button.
+    const chosenCount = DIMENSIONS.reduce((n, d) => n + state.dims[d.field].length, 0);
+    const filtersBtn = el('button', `btn quiet small filters-btn${chosenCount ? ' on' : ''}`, chosenCount ? `Filters · ${chosenCount}` : 'Filters');
+    filtersBtn.type = 'button';
+    filtersBtn.setAttribute('aria-haspopup', 'dialog');
+    filtersBtn.addEventListener('click', openFilterSheet);
+    row.appendChild(filtersBtn);
+
     toolbar.appendChild(row);
-    toolbar.appendChild(pickerHost);
+    if (!filterSheet) toolbar.appendChild(pickerHost);
+  }
+
+  /** The filters as a sheet from the bottom of a phone: every list open, ticked
+   *  in place; « Done », the backdrop or Escape close it and the pickers go
+   *  back into the toolbar. */
+  let filterSheet = null;
+  function openFilterSheet() {
+    if (filterSheet) return;
+    const sheet = openModal({
+      className: 'narrow filter-sheet',
+      label: 'Filters',
+      onClose: () => {
+        filterSheet = null;
+        toolbar.appendChild(pickerHost);
+        paintPickers();
+        paintToolbarShell();
+      },
+    });
+    filterSheet = sheet;
+    const headRow = el('div', 'filter-sheet__head');
+    headRow.appendChild(el('h2', null, 'Filters'));
+    const done = el('button', 'btn primary small', 'Done');
+    done.type = 'button';
+    done.addEventListener('click', () => sheet.close());
+    headRow.appendChild(done);
+    // On a phone the sort and « Clear » live here too, so the search row keeps its room.
+    const sortBlock = el('div', 'filter-sheet__sort');
+    sortBlock.appendChild(el('p', 'eyebrow', 'Sort'));
+    const sort = el('select', 'sortsel');
+    sort.setAttribute('aria-label', 'Sort');
+    for (const option of SORTS) {
+      const node = el('option', null, option.label);
+      node.value = option.v;
+      if (option.v === state.sort) node.selected = true;
+      sort.appendChild(node);
+    }
+    sort.addEventListener('change', () => {
+      state.sort = sort.value;
+      remember(SORT_KEY, sort.value);
+      paintRows();
+    });
+    sortBlock.appendChild(sort);
+    const clearAll = el('button', 'btn quiet small', 'Clear all filters');
+    clearAll.type = 'button';
+    clearAll.hidden = !hasFilters(state);
+    clearAll.addEventListener('click', () => {
+      state.q = '';
+      searchInput.value = '';
+      state.tile = null;
+      for (const dimension of DIMENSIONS) state.dims[dimension.field] = [];
+      sheet.close();
+      refresh();
+    });
+    sortBlock.appendChild(clearAll);
+    sheet.modal.append(headRow, sortBlock, pickerHost);
+    paintPickers();
   }
 
   /** One counted, multi-select dropdown per dimension — the old app's chips,
@@ -598,6 +689,7 @@ export async function renderLeads(ctx) {
       }
       details.dataset.dim = dimension.field;
       details.appendChild(menu);
+      if (filterSheet) details.open = true;
       pickerHost.appendChild(details);
     }
   }
@@ -605,7 +697,7 @@ export async function renderLeads(ctx) {
   // One dropdown open at a time, and a click anywhere else shuts it.
   const onDocumentClick = (event) => {
     if (!root.isConnected) { detach(); return; }
-    if (event.target.closest('.dd')) return;
+    if (event.target.closest('.dd') || filterSheet) return;
     for (const open of pickerHost.querySelectorAll('details[open]')) open.open = false;
   };
 
@@ -792,6 +884,8 @@ export async function renderLeads(ctx) {
     }
     tableCard.appendChild(wrap);
     lastWrap = wrap;
+    segTabs.list.querySelector('.n').textContent = String(visible.length);
+    wrap.classList.toggle('scroll-region', pane === 'list');
     // The list scrolls inside its card; the filters above it stay put.
     fillViewport(wrap, { bottom: 110 }); // room for the key hints under it
     if (keep) requestAnimationFrame(() => requestAnimationFrame(() => { wrap.scrollTop = keep.top; }));
@@ -915,6 +1009,7 @@ export async function renderLeads(ctx) {
     closeCulling();
     document.removeEventListener('keydown', onKeydown);
     document.removeEventListener('click', onDocumentClick);
+    phoneQuery?.removeEventListener?.('change', placeActions);
     if (teardown === detach) teardown = null;
   }
 
@@ -947,8 +1042,24 @@ export async function renderLeads(ctx) {
     state.tile = wantedTile;
   }
 
-  const root = el('div');
+  const root = el('div', 'phone-frame leads-screen');
   root.appendChild(fragment);
+  function showPane(key) {
+    pane = key;
+    root.dataset.seg = key;
+    for (const [k, tab] of Object.entries(segTabs)) tab.setAttribute('aria-selected', String(k === key));
+    lastWrap?.classList.toggle('scroll-region', key === 'list');
+    layout.classList.toggle('scroll-region', key === 'summary');
+  }
+  showPane(pane);
+  // On a phone the actions belong to Summary, under the two tabs, so the tabs
+  // never move between panes; on a wider screen they are back in the header.
+  const placeActions = () => {
+    if (isPhone()) { if (actions.parentNode !== layout) layout.prepend(actions); } else if (actions.parentNode !== head) head.appendChild(actions);
+  };
+  placeActions();
+  const phoneQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(PHONE) : null;
+  phoneQuery?.addEventListener?.('change', placeActions);
   refresh();
   if (linked) {
     setTimeout(() => {
