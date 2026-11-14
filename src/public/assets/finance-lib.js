@@ -247,6 +247,36 @@ export function taxLine(invoice = {}) {
   };
 }
 
+/** The net part of a VAT-inclusive amount: the net whose VAT, rounded half up
+ *  as the worker does, brings it back to exactly `grossCents` (or the largest
+ *  that stays under it). Mirrors `netForGross` in src/worker/db.js. */
+export function netOfGross(grossCents, rate) {
+  const gross = Number(grossCents) || 0;
+  if (!rate) return gross;
+  const guess = Math.round((gross * 100) / (100 + rate));
+  let best = null;
+  for (let net = guess - 3; net <= guess + 3; net += 1) {
+    if (net < 0) continue;
+    const total = net + Math.round((net * rate) / 100);
+    if (total === gross) return net;
+    if (total < gross && (best === null || net > best)) best = net;
+  }
+  return best ?? 0;
+}
+
+/** On a prepayment with VAT, the deposit's own base and VAT (audit A3): the
+ *  tax line used to print the whole project's VAT beside a total that is only
+ *  the deposit, so the three figures did not add up. Null when there is no VAT
+ *  to split, and the print stays as it always was. */
+export function prepaymentTax(invoice = {}) {
+  if (invoice.kind !== 'prepayment') return null;
+  const rate = Number(invoice.vat_rate ?? DRAFT_RATE[invoice.vat_treatment] ?? 0);
+  if (!rate) return null;
+  const requested = Number(invoice.requested_cents ?? invoice.request_cents ?? invoice.total_cents ?? 0);
+  const base = netOfGross(requested, rate);
+  return { rate, base, vat: requested - base };
+}
+
 /** `1,300` / `400` / `1.300,50` as written inside a payment label -> cents. */
 function parseEuroText(text) {
   let t = String(text ?? '').trim();
@@ -321,7 +351,13 @@ export function totalsRows(invoice = {}) {
   if (prepayment) {
     for (const line of requestLines(invoice)) rows.push({ label: line.label, value: money(line.cents) });
   }
-  rows.push(taxLine(invoice));
+  const split = prepaymentTax(invoice);
+  if (split) {
+    rows.push({ label: 'Prepayment excl. VAT', value: money(split.base) });
+    rows.push({ label: `VAT (${split.rate}%) on the prepayment`, value: money(split.vat) });
+  } else {
+    rows.push(taxLine(invoice));
+  }
   rows.push({
     label: prepayment ? 'Total for prepayment' : 'Total',
     value: money(requested),
@@ -355,8 +391,14 @@ export function printTotalsRows(invoice = {}) {
   if (prepayment) {
     for (const line of requestLines(invoice)) rows.push({ label: line.label, value: printMoney(line.cents) });
   }
-  const tax = taxLine(invoice);
-  rows.push({ label: tax.label, value: printMoney(invoice.vat_cents ?? 0) });
+  const split = prepaymentTax(invoice);
+  if (split) {
+    rows.push({ label: 'Prepayment excl. VAT', value: printMoney(split.base) });
+    rows.push({ label: `VAT (${split.rate}%) on the prepayment`, value: printMoney(split.vat) });
+  } else {
+    const tax = taxLine(invoice);
+    rows.push({ label: tax.label, value: printMoney(invoice.vat_cents ?? 0) });
+  }
   rows.push({
     label: prepayment ? 'Total for prepayment' : 'Total',
     value: printMoney(requestedCents(invoice)),

@@ -362,6 +362,54 @@ describe('part 2 of the prepayment', () => {
     });
   }, 30000);
 
+  // Audit A3 (13 Nov): the balance came from VAT-inclusive totals and was then
+  // taxed again as a line. No live invoice ever carried VAT, so none was wrong.
+  it('at 21% VAT, part 2 asks for exactly the rest of the project, VAT included once', async () => {
+    await withDatabase(async (database) => {
+      const client = await db.createClient(database, { name: 'A Studio', initials: 'S', country: 'BE', vat_number: 'BE0123' });
+      const invoice = await db.createInvoice(database, {
+        client_id: client.id, subject: 'Website - Prepayment', kind: 'prepayment', request_cents: 121000, vat_treatment: 'standard',
+      });
+      await db.setInvoiceLines(database, invoice.id, [{ description: 'Website', quantity: 1, unit_cents: 300000 }]);
+      const parent = await db.issueInvoice(database, invoice.id, '2026-11-02');
+      expect(parent.total_cents).toBe(363000);
+
+      const part = await db.createPartInvoice(database, parent.id);
+      expect(part.vat_treatment).toBe('standard');
+      expect(part.lines[0].unit_cents).toBe(200000); // net
+      expect(part.subtotal_cents).toBe(200000);
+      expect(part.vat_cents).toBe(42000);
+      expect(part.total_cents).toBe(242000);         // 363000 − 121000, not 292820
+    });
+  }, 30000);
+
+  it('at 21% VAT, an amount no net lands on is never billed over', async () => {
+    await withDatabase(async (database) => {
+      const client = await db.createClient(database, { name: 'B Studio', initials: 'B', country: 'BE', vat_number: 'BE0456' });
+      const invoice = await db.createInvoice(database, {
+        client_id: client.id, subject: 'Site - Prepayment', kind: 'prepayment', request_cents: 50000, vat_treatment: 'standard',
+      });
+      await db.setInvoiceLines(database, invoice.id, [{ description: 'Site', quantity: 1, unit_cents: 100001 }]);
+      const parent = await db.issueInvoice(database, invoice.id, '2026-11-02');
+      const remaining = parent.total_cents - 50000;
+      const part = await db.createPartInvoice(database, parent.id);
+      expect(part.total_cents).toBeLessThanOrEqual(remaining);
+      expect(remaining - part.total_cents).toBeLessThanOrEqual(1);
+    });
+  }, 30000);
+
+  it('finds the net of a gross amount for every treatment', () => {
+    expect(db.netForGross(130000, 'exempt_small')).toBe(130000);
+    expect(db.netForGross(130000, 'reverse_charge')).toBe(130000);
+    expect(db.netForGross(242000, 'standard')).toBe(200000);
+    for (let gross = 1; gross < 3000; gross += 7) {
+      const net = db.netForGross(gross, 'standard');
+      const total = net + Math.round((net * 21) / 100);
+      expect(total).toBeLessThanOrEqual(gross);
+      expect(gross - total).toBeLessThanOrEqual(1);
+    }
+  });
+
   it('refuses a second part once nothing is left', async () => {
     await withDatabase(async (database) => {
       const { issued: parent } = await seedRunningInvoice(database);

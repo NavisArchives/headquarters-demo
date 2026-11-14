@@ -1212,6 +1212,26 @@ const notYetRequestedCentsSql = (table = 'invoices') =>
 const settledSql = (table = 'invoices') =>
   `(${paidCentsSql(table)} >= ${requestedCentsSql(table)} AND ${paidCentsSql(table)} > 0)`;
 
+/** The net amount whose total, under `vatTreatment`, is exactly `grossCents`
+ *  (audit A3). The balance of a prepayment is worked out from VAT-inclusive
+ *  totals, but an invoice line is net: taking the gross as the line added VAT
+ *  a second time. Where no net amount lands on the cent, the largest one that
+ *  stays at or under the gross is used, so a client is never asked for more. */
+export function netForGross(grossCents, vatTreatment) {
+  const gross = Number(grossCents);
+  const rate = VAT_TREATMENTS[vatTreatment]?.rate ?? 0;
+  if (!rate) return gross;
+  const guess = Math.round((gross * 100) / (100 + rate));
+  let best = null;
+  for (let net = guess - 3; net <= guess + 3; net += 1) {
+    if (net < 0) continue;
+    const total = net + Number(divideHalfUp(BigInt(net) * BigInt(rate), 100n));
+    if (total === gross) return net;
+    if (total < gross && (best === null || net > best)) best = net;
+  }
+  return best ?? 0;
+}
+
 /** The read projection: every stored column plus the derived money figures.
  *  Not usable in RETURNING — SQLite forbids subqueries there — so mutations
  *  go through `withBalance` instead.
@@ -2121,7 +2141,8 @@ export async function createPartInvoice(db, parentId) {
       description: `Balance of ${subject} — project total ${euros(parent.total_cents)}, `
         + `prepayment ${euros(Number(parent.requested_cents) + Number(parent.in_flight_cents ?? 0))} invoiced on ${parent.number}`,
       quantity: 1,
-      unit_cents: remaining,
+      // `remaining` includes VAT; the line is net, and the invoice adds its VAT.
+      unit_cents: netForGross(remaining, parent.vat_treatment),
     },
   ]);
 
