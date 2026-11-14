@@ -141,3 +141,51 @@ describe('the guards', () => {
     expect(clinic.noDraft).toBeTruthy();
   });
 });
+
+describe('C — aesthetic clinics (approved 13 Nov; Andy cut the method sentences)', () => {
+  const clinic = (extra = {}) => ({
+    business: 'Clinics', dataset: 'aesthetic-clinics-be-lu-fr', name: 'Clinique Lys', country: 'Belgium',
+    email: 'sophie.martin@cliniquelys.example', languages: ['FR', 'NL', 'EN'], category: 'Aesthetic', extra: {}, ...extra,
+  });
+  const subject = 'Vos traitements sur mobile';
+
+  it('knows an aesthetic clinic, and leaves dental and eye care without copy', () => {
+    expect(sectorOf(clinic())).toBe('clinic');
+    expect(sectorOf({ business: 'Clinics', dataset: 'clinics-belgium', category: 'Aesthetic clinic' })).toBe('clinic');
+    expect(sectorOf({ business: 'Clinics', dataset: 'clinics-belgium', category: 'Dental' })).toBeNull();
+    expect(sectorOf({ business: 'Clinics', dataset: 'eye-care-belgium', category: 'Optician' })).toBeNull();
+  });
+
+  for (const [lang, opens, intro, ends] of [
+    ['FR', "Bonjour,\n\nEn parcourant le site de Clinique Lys, j'ai remarqué un point : ", 'Je suis Andy, de Realis Studio, un studio bruxellois qui crée des sites sur mesure.\n\nEnvisagez-vous', 'Bien à vous,\nAndy\nRealis Studio'],
+    ['NL', 'Beste,\n\nBij het doorlopen van de website van Clinique Lys viel me iets op: ', 'Ik ben Andy van Realis Studio, een Brusselse studio die websites op maat maakt.\n\nDenkt u er', 'Met vriendelijke groet,\nAndy\nRealis Studio'],
+    ['EN', "Hello,\n\nLooking through Clinique Lys's website, I noticed one thing: ", "I'm Andy, from Realis Studio, a Brussels studio that builds custom websites.\n\nAre you thinking", 'Kind regards,\nAndy\nRealis Studio'],
+  ]) {
+    it(`writes the first email in ${lang}, without the method sentences`, () => {
+      const out = compose(clinic(), { lang, mode: 'email', hook: HOOK[lang], subject, history: fresh });
+      expect(out.noDraft).toBeUndefined();
+      expect(out.subject).toBe(subject);
+      expect(out.body.startsWith(opens + HOOK[lang])).toBe(true);
+      expect(out.body).toContain(intro);
+      expect(out.body.endsWith(ends)).toBe(true);
+      expect(out.body).not.toMatch(/Pour une clinique|Voor een kliniek|For a clinic|photos|foto's|https?:|\{\{|Aubin|cabinet médical/);
+    });
+  }
+
+  for (const [lang, line] of [
+    ['FR', 'Je me permets de remonter ce message une seule fois, au cas où il vous aurait échappé.'],
+    ['NL', 'Is dat nu een onderwerp voor u?'],
+    ['EN', 'Is this something you\'d like to look at right now?'],
+  ]) {
+    it(`follows up in ${lang}, quoting the first subject`, () => {
+      const out = compose(clinic(), { lang, mode: 'followup', subject, history: { replied: false, sends: 1, lastSentAt: '2026-11-10T09:00:00.000Z', now: NOW } });
+      expect(out.subject).toBe(`Re: ${subject}`);
+      expect(out.body).toContain(line);
+    });
+  }
+
+  it('writes nothing without Andy\'s line or the subject', () => {
+    expect(compose(clinic(), { lang: 'FR', mode: 'email', subject, history: fresh }).noDraft).toBe(SECTOR_REFUSAL.hook);
+    expect(compose(clinic(), { lang: 'FR', mode: 'email', hook: HOOK.FR, history: fresh }).noDraft).toBe(SECTOR_REFUSAL.subject);
+  });
+});

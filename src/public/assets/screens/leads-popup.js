@@ -361,7 +361,7 @@ export function openLeadPopup(leads, startIndex, host) {
     });
     if (ui.mode !== 'followup' || !sector) wrap.appendChild(why);
 
-    if (sector === 'local' && ui.mode !== 'dm') {
+    if ((sector === 'local' || sector === 'clinic') && ui.mode !== 'dm') {
       const line = el('input', 'subjbox why-line');
       line.type = 'text';
       line.value = ui.subjectLine || '';

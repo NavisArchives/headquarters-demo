@@ -582,6 +582,10 @@ export function sectorOf(row) {
   var dataset = String((row && row.dataset) || "");
   if (business === "architects" || /^architects(-|$)/.test(dataset)) return "architect";
   if (/^web-wave(-|$)/.test(dataset)) return "local";
+  /* Aesthetic clinics (MARKETING, approved 13 Nov; Andy cut the method
+     sentences). Dental, eye care and the other clinics have no copy yet. */
+  if (/^aesthetic-clinics(-|$)/.test(dataset)) return "clinic";
+  if (business === "clinics" && /aesthetic|esth[eé]ti/i.test(String((row && row.category) || "") + " " + String((row && row.subcategory) || ""))) return "clinic";
   return null;
 }
 
@@ -616,6 +620,20 @@ var LOCAL_FIRST = {
 var LOCAL_FOLLOWUP = {
   FR: SECTOR_FOLLOWUP_FR,
   NL: { subject: "Re: {{subjectRef}}", body: "{{sectorGreet}}\n\nIk breng dit één keer terug naar boven, voor het geval het ondergesneeuwd raakte. Geen druk.\n\nIs dat nog een onderwerp voor u?\n\nPast het niet, dan volstaat een kort « nee, bedankt », en dan schrijf ik u niet meer.\n\nGroeten,\n{{sectorSig}}" },
+  EN: SECTOR_FOLLOWUP_EN
+};
+
+/* C. Aesthetic clinics (REPORTS/2026-11-13-LEADS-clinics-and-surgeon-copy.md,
+   part 1, with the Verdict's FR follow-up line and Andy's cut: the intro ends
+   at « …sur mesure. »). The clinic is named; the subject is Andy's own. */
+var CLINIC_FIRST = {
+  FR: { subject: "{{lineSubject}}", body: "{{sectorGreet}}\n\nEn parcourant le site de {{brand}}, j'ai remarqu\u00e9 un point : {{ownHook}}\n\nJe suis Andy, de Realis Studio, un studio bruxellois qui cr\u00e9e des sites sur mesure.\n\nEnvisagez-vous de faire \u00e9voluer votre site en ce moment ?\n\nSi ce n'est pas d'actualit\u00e9, un simple \u00ab non merci \u00bb suffit, et je ne vous \u00e9crirai plus.\n\nBien \u00e0 vous,\n{{sectorSig}}" },
+  NL: { subject: "{{lineSubject}}", body: "{{sectorGreet}}\n\nBij het doorlopen van de website van {{brand}} viel me iets op: {{ownHook}}\n\nIk ben Andy van Realis Studio, een Brusselse studio die websites op maat maakt.\n\nDenkt u er momenteel aan om uw website te vernieuwen?\n\nAls het nu niet past, volstaat een eenvoudig \u00ab nee, bedankt \u00bb, en dan schrijf ik u niet meer.\n\nMet vriendelijke groet,\n{{sectorSig}}" },
+  EN: { subject: "{{lineSubject}}", body: "{{sectorGreet}}\n\nLooking through {{brand}}'s website, I noticed one thing: {{ownHook}}\n\nI'm Andy, from Realis Studio, a Brussels studio that builds custom websites.\n\nAre you thinking of updating your site at the moment?\n\nIf it's not the right time, a simple \u00ab no thanks \u00bb is enough, and I won't write again.\n\nKind regards,\n{{sectorSig}}" }
+};
+var CLINIC_FOLLOWUP = {
+  FR: SECTOR_FOLLOWUP_FR,
+  NL: { subject: "Re: {{subjectRef}}", body: "{{sectorGreet}}\n\nIk breng dit \u00e9\u00e9n keer terug naar boven, voor het geval het ondergesneeuwd raakte. Geen druk.\n\nIs dat nu een onderwerp voor u?\n\nPast het niet, dan volstaat een kort \u00ab nee, bedankt \u00bb, en dan schrijf ik u niet meer.\n\nMet vriendelijke groet,\n{{sectorSig}}" },
   EN: SECTOR_FOLLOWUP_EN
 };
 
@@ -660,7 +678,7 @@ export function sectorRefusal(row, sector, mode, extra, history) {
     return null;
   }
   if (!(extra && extra.hook)) return SECTOR_REFUSAL.hook;
-  if (sector === "local" && !(extra && extra.subject)) return SECTOR_REFUSAL.subject;
+  if ((sector === "local" || sector === "clinic") && !(extra && extra.subject)) return SECTOR_REFUSAL.subject;
   return null;
 }
 
@@ -686,9 +704,12 @@ function followUpSubjectRef(row, sector, lang, extra) {
 
 function sectorDraft(row, sector, lang, mode, extra) {
   var l = ARCHITECT_FIRST[lang] ? lang : "EN";
-  var set = sector === "architect"
-    ? (mode === "followup" ? ARCHITECT_FOLLOWUP : ARCHITECT_FIRST)
-    : (mode === "followup" ? LOCAL_FOLLOWUP : LOCAL_FIRST);
+  var sets = {
+    architect: [ARCHITECT_FIRST, ARCHITECT_FOLLOWUP],
+    local: [LOCAL_FIRST, LOCAL_FOLLOWUP],
+    clinic: [CLINIC_FIRST, CLINIC_FOLLOWUP]
+  }[sector];
+  var set = mode === "followup" ? sets[1] : sets[0];
   var t = set[l];
   return { subject: fillSector(t.subject, row, l, extra), body: fillSector(t.body, row, l, extra) };
 }
@@ -770,7 +791,7 @@ export function compose(row, opts) {
   if (typeof opts.hook === "string" && opts.hook.trim()) extra.hook = opts.hook.trim();
   /* Architects and local businesses: MARKETING's approved copy, under its guards. */
   var sector = isWebLead(row) && mode !== "dm" ? sectorOf(row) : null;
-  if (sector === "architect" || sector === "local") {
+  if (sector === "architect" || sector === "local" || sector === "clinic") {
     if (typeof opts.subject === "string" && opts.subject.trim()) extra.subject = opts.subject.trim();
     var refusal = sectorRefusal(row, sector, mode, extra, opts.history);
     if (refusal) return { subject: "", body: "", toName: "", noDraft: refusal, sector: sector };
