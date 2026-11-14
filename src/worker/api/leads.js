@@ -248,8 +248,23 @@ async function handleCompose(env, uid, url) {
   const savedDraft = lang ? await getDraft(env.DB, uid, lang) : null;
   const mappedDraft = savedDraft ? { ...savedDraft, toName: savedDraft.to_name } : null;
 
+  // B's subject, typed in the pop-up like the hook (sector copy, 13 Nov).
+  const subject = url.searchParams.get('subject') ?? undefined;
+  // What a follow-up must know: once, 7 days on, never after a reply.
+  const mail = await env.DB.prepare(
+    `SELECT s.last_sent_at, s.last_reply_at,
+            (SELECT COUNT(*) FROM lead_events e WHERE e.uid = ? AND e.kind = 'sent') AS sends
+     FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid WHERE l.uid = ?`,
+  ).bind(uid, uid).first();
+  const history = {
+    replied: Boolean(mail?.last_reply_at || lead.replied_at) || ['replied', 'talks', 'won'].includes(lead.stage),
+    sends: Number(mail?.sends ?? 0),
+    lastSentAt: mail?.last_sent_at ?? lead.sent_at ?? null,
+    now: nowIso(),
+  };
+
   const row = buildComposeRow(lead);
-  const composed = compose(row, { lang, mode, profile, hook, draft: mappedDraft ?? undefined });
+  const composed = compose(row, { lang, mode, profile, hook, subject, history, draft: mappedDraft ?? undefined });
 
   const token = randomToken();
   if (env.OPENS) {
@@ -271,6 +286,7 @@ async function handleCompose(env, uid, url) {
   return json({
     subject: composed.subject, body: composed.body, toName: composed.toName ?? '', designedHtml,
     ...(composed.noDraft ? { noDraft: composed.noDraft } : {}),
+    ...(composed.sector ? { sector: composed.sector } : {}),
     from: signedAs.email, brand: signedAs.studio, pixelUrl,
   });
 }

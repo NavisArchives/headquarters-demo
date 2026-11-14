@@ -82,6 +82,9 @@ function smallButton(label, onClick, className = 'btn quiet small') {
  *   onLeadChanged(lead)    a lead's state changed — repaint the table
  *   onOpens(uid, opens)    the pixel timestamps this lead turned out to have
  */
+/** Subjects typed this session, to warn when one repeats within a batch. */
+const usedSubjects = new Map();
+
 export function openLeadPopup(leads, startIndex, host) {
   // Defined before the shell so the shell's own close (backdrop, Escape,
   // navigating away) can unhook the keyboard as well.
@@ -103,7 +106,7 @@ export function openLeadPopup(leads, startIndex, host) {
 
   // `toName` is the greeting name as typed, kept here so a re-render (a
   // stage change, a star) never throws away what is in the TO field.
-  const ui = { mode: 'email', lang: null, toName: null, tab: 'overview', hook: '' };
+  const ui = { mode: 'email', lang: null, toName: null, tab: 'overview', hook: '', subjectLine: '' };
 
   /* ---------------- the wire ---------------- */
 
@@ -184,6 +187,8 @@ export function openLeadPopup(leads, startIndex, host) {
     // kept in memory for the length of the pop-up: once the draft is saved
     // the sentence is inside the text, which is where it belongs.
     if (ui.hook) params.set('hook', ui.hook);
+    // A local business's subject is Andy's own, like the hook (sector copy, 13 Nov).
+    if (ui.subjectLine) params.set('subject', ui.subjectLine);
     return apiFetch(`/api/leads/${lead.uid}/compose?${params.toString()}`);
   }
 
@@ -342,7 +347,11 @@ export function openLeadPopup(leads, startIndex, host) {
     const why = el('input', 'subjbox why-line');
     why.type = 'text';
     why.value = ui.hook || '';
-    why.placeholder = 'Why them, in one sentence — leave empty for the default';
+    // Architects and local businesses: no email without Andy's own line.
+    const sector = composed.sector || null;
+    why.placeholder = sector
+      ? 'Your one line about their site (required): it finishes « En parcourant votre site, … »'
+      : 'Why them, in one sentence — leave empty for the default';
     why.setAttribute('aria-label', 'Why this prospect');
     why.addEventListener('change', () => {
       const next = why.value.trim();
@@ -350,7 +359,28 @@ export function openLeadPopup(leads, startIndex, host) {
       ui.hook = next;
       reload({ composeOnly: true });
     });
-    wrap.appendChild(why);
+    if (ui.mode !== 'followup' || !sector) wrap.appendChild(why);
+
+    if (sector === 'local' && ui.mode !== 'dm') {
+      const line = el('input', 'subjbox why-line');
+      line.type = 'text';
+      line.value = ui.subjectLine || '';
+      line.placeholder = ui.mode === 'followup'
+        ? 'The subject your first email had (required)'
+        : 'Subject: a few words on the problem you saw (required, different for each lead)';
+      line.setAttribute('aria-label', 'Subject line for this lead');
+      line.addEventListener('change', () => {
+        const next = line.value.trim();
+        if (next === (ui.subjectLine || '')) return;
+        ui.subjectLine = next;
+        const key = next.toLowerCase();
+        const other = key && ui.mode !== 'followup' ? usedSubjects.get(key) : null;
+        if (other && other !== lead.uid) toast('This subject is already on another lead in this batch: give each lead its own.');
+        if (key && ui.mode !== 'followup') usedSubjects.set(key, lead.uid);
+        reload({ composeOnly: true });
+      });
+      wrap.appendChild(line);
+    }
 
     const subject = el('input', 'subjbox');
     subject.type = 'text';
@@ -1075,6 +1105,9 @@ export function openLeadPopup(leads, startIndex, host) {
     ui.mode = 'email';
     ui.lang = null;
     ui.toName = null;
+    // One lead's own line and subject never carry over to the next one.
+    ui.hook = '';
+    ui.subjectLine = '';
     reload();
   }
 

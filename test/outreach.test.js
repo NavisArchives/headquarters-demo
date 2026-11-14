@@ -490,7 +490,8 @@ describe('Realis templates: subject, opening and sign-off per language and varia
 });
 
 describe('the Dr letter goes to surgeons only (audit A2)', () => {
-  const architect = row({ business: 'Web design', dataset: 'architects-brussels', name: 'Atelier Nord', category: 'Architecture practice', languages: ['FR', 'NL', 'EN'] });
+  // Architects and local businesses have their own copy since 13 Nov (test/sector-copy.test.js); a clinic still has none.
+  const architect = row({ business: 'Clinics', dataset: 'clinics-belgium', name: 'Centre Médical Nord', category: 'Medical centre', languages: ['FR', 'NL', 'EN'] });
   const lawFirm = row({ business: 'Web design', dataset: 'law-firms-be', name: 'Cabinet X', category: 'Law firm', languages: ['FR'] });
 
   it('knows a surgeon by the list or the business', () => {

@@ -569,6 +569,130 @@ var REALIS_FOLLOWUP = {
   EN: { subject: "Re: {{subjectRef}}", body: "Dear Dr {{surname}},\n\nA short follow-up to my previous message.\n\nWhat sets our websites apart: you update your procedures, texts and photos yourself, whenever you like, without depending on anyone. An example: https://www.docteuraubin.example\n\nDo you have ten minutes this week to talk about it? A simple \u201cno thanks\u201d is fine too.\n\nKind regards,\n\nAndy\nRealis Studio, Brussels\nhttps://realisstudio.com" }
 };
 
+/* ---------- sector copy: architects (A) and local businesses (B) ----------
+   Written by MARKETING, approved by NIRMATA on 13 Nov with four changes
+   (REPORTS/2026-11-13-LEADS-sector-copy.md). Kept word for word. Their rules:
+   no draft without Andy's own line about the site ({{hook}}), and for B
+   without his subject; no URL, price, client name or « AI »; never Agencies,
+   Travel, suppressed, NL or CH recipients, nor a generic address; one follow-up
+   only, at least 7 days after the first email, never after a reply. */
+export function sectorOf(row) {
+  if (isSurgeonLead(row)) return "surgeon";
+  var business = String((row && row.business) || "").trim().toLowerCase();
+  var dataset = String((row && row.dataset) || "");
+  if (business === "architects" || /^architects(-|$)/.test(dataset)) return "architect";
+  if (/^web-wave(-|$)/.test(dataset)) return "local";
+  return null;
+}
+
+var SECTOR_GREET = { FR: "Bonjour,", NL: "Beste,", EN: "Hello," };
+var SECTOR_SIG = "Andy\nRealis Studio";
+
+var ARCHITECT_FIRST = {
+  FR: { subject: "Votre site, {{brand}}", body: "{{sectorGreet}}\n\nEn parcourant votre site, {{ownHook}}\n\nJe suis Andy, de Realis Studio : je crée des sites pour les bureaux d'architecture.\n\nSeriez-vous intéressés par un site qui mette mieux votre travail en avant ?\n\nSi ce n'est pas pour vous, un simple « non merci » suffit, et je ne vous écrirai plus.\n\nBien à vous,\n{{sectorSig}}" },
+  NL: { subject: "Jullie website, {{brand}}", body: "{{sectorGreet}}\n\nBij een bezoek aan jullie website {{ownHook}}\n\nIk ben Andy van Realis Studio: ik maak websites voor architectenbureaus.\n\nHebben jullie interesse in een site die jullie werk beter toont?\n\nPast het niet, dan volstaat een kort « nee, bedankt », en dan schrijf ik jullie niet meer.\n\nGroeten,\n{{sectorSig}}" },
+  EN: { subject: "Your website, {{brand}}", body: "{{sectorGreet}}\n\nLooking at your website, {{ownHook}}\n\nI'm Andy, from Realis Studio: I build websites for architecture offices.\n\nWould you be interested in a site that shows your work better?\n\nIf it's not for you, a simple « no thanks » is enough, and I won't write again.\n\nKind regards,\n{{sectorSig}}" }
+};
+
+var SECTOR_FOLLOWUP_FR = { subject: "Re: {{subjectRef}}", body: "{{sectorGreet}}\n\nJe me permets de remonter ce message une seule fois, au cas où il vous aurait échappé.\n\nEst-ce un sujet pour vous en ce moment ?\n\nSi ce n'est pas le cas, un simple « non merci » suffit, et je ne vous écrirai plus.\n\nBien à vous,\n{{sectorSig}}" };
+var SECTOR_FOLLOWUP_EN = { subject: "Re: {{subjectRef}}", body: "{{sectorGreet}}\n\nJust bringing this back up once in case it got buried. No pressure either way.\n\nIs this something you'd like to look at right now?\n\nIf not, a simple « no thanks » is enough, and I won't write again.\n\nKind regards,\n{{sectorSig}}" };
+var ARCHITECT_FOLLOWUP = {
+  FR: SECTOR_FOLLOWUP_FR,
+  NL: { subject: "Re: {{subjectRef}}", body: "{{sectorGreet}}\n\nIk breng dit één keer terug naar boven, voor het geval het ondergesneeuwd raakte. Geen druk.\n\nIs dat nu een onderwerp voor jullie?\n\nPast het niet, dan volstaat een kort « nee, bedankt », en dan schrijf ik jullie niet meer.\n\nGroeten,\n{{sectorSig}}" },
+  EN: SECTOR_FOLLOWUP_EN
+};
+
+/* B's proof sentence: an osteopath or a spa hears only about the architecture office. */
+var LOCAL_PROOF = {
+  FR: { both: "Nous avons notamment réalisé le site d'un bureau d'architectes et celui d'un cabinet médical à Bruxelles.", office: "Nous avons notamment réalisé le site d'un bureau d'architectes à Bruxelles." },
+  NL: { both: "We maakten onder meer de website van een architectenbureau en van een medische praktijk in Brussel.", office: "We maakten onder meer de website van een architectenbureau in Brussel." },
+  EN: { both: "Our recent work includes the site of an architecture office and of a medical practice in Brussels.", office: "Our recent work includes the site of an architecture office in Brussels." }
+};
+var LOCAL_FIRST = {
+  FR: { subject: "{{lineSubject}}", body: "{{sectorGreet}}\n\nEn parcourant votre site, j'ai remarqué un point : {{ownHook}}\n\nJe suis Andy, de Realis Studio, un studio bruxellois qui crée des sites web sur mesure. {{localProof}}\n\nJe me demandais si vous envisagiez de le moderniser. Seriez-vous ouverts à un court échange ?\n\nSi ce n'est pas d'actualité, un simple « non merci » suffit, et je ne vous écrirai plus.\n\nBien à vous,\n{{sectorSig}}" },
+  NL: { subject: "{{lineSubject}}", body: "{{sectorGreet}}\n\nBij het doorlopen van uw website viel me iets op: {{ownHook}}\n\nIk ben Andy van Realis Studio, een Brusselse studio die websites op maat maakt. {{localProof}}\n\nIk vroeg me af of u eraan denkt om hem te vernieuwen. Zou u openstaan voor een kort gesprek?\n\nAls het nu niet past, volstaat een eenvoudig « nee, bedankt », en dan schrijf ik u niet meer.\n\nMet vriendelijke groet,\n{{sectorSig}}" },
+  EN: { subject: "{{lineSubject}}", body: "{{sectorGreet}}\n\nLooking through your website, I noticed one thing: {{ownHook}}\n\nI'm Andy, from Realis Studio, a Brussels studio that builds custom websites. {{localProof}}\n\nI was wondering whether you were thinking of updating it. Would you be open to a short conversation?\n\nIf it's not the right time, a simple « no thanks » is enough, and I won't write again.\n\nKind regards,\n{{sectorSig}}" }
+};
+var LOCAL_FOLLOWUP = {
+  FR: SECTOR_FOLLOWUP_FR,
+  NL: { subject: "Re: {{subjectRef}}", body: "{{sectorGreet}}\n\nIk breng dit één keer terug naar boven, voor het geval het ondergesneeuwd raakte. Geen druk.\n\nIs dat nog een onderwerp voor u?\n\nPast het niet, dan volstaat een kort « nee, bedankt », en dan schrijf ik u niet meer.\n\nGroeten,\n{{sectorSig}}" },
+  EN: SECTOR_FOLLOWUP_EN
+};
+
+/* What stops a sector draft, in the words the pop-up shows. */
+export var SECTOR_REFUSAL = {
+  country: "No draft: cold email goes to Belgium, Luxembourg and France only, never the Netherlands or Switzerland.",
+  generic: "No draft: this is a generic address (info@, contact@…). Cold email goes to a person's own address only.",
+  hook: "Write your one line about their site first (Why them): the email says nothing it cannot back up without it.",
+  subject: "Write the subject first: a few words on the problem you saw, different for each lead in a batch.",
+  subjectRef: "Type the subject your first email had, so the follow-up answers it (Re: \u2026).",
+  replied: "No follow-up: they have replied. Answer them instead.",
+  twice: "No follow-up: this lead has had its one follow-up already.",
+  early: "No follow-up yet: it goes at least 7 days after the first email."
+};
+
+var GENERIC_LOCAL = /^(info|infos|contact|contacts|hello|hallo|bonjour|office|admin|administratie|administration|mail|email|secretariat|secretariaat|accueil|reception|receptie|bureau|kantoor|team|sales|welcome|post|general|direction|agence|atelier|studio|webmaster|support|service|booking|reservation|reservations|commercial)$/;
+export function isGenericAddress(row) {
+  var type = row && row.extra && row.extra.emailType;
+  if (type === "generic") return true;
+  if (type === "personal") return false;
+  var local = String((row && row.email) || "").split("@")[0].toLowerCase().replace(/[._-]?\d+$/, "");
+  return GENERIC_LOCAL.test(local);
+}
+function inNlOrCh(row) {
+  var c = String((row && row.country) || "").trim().toLowerCase();
+  return c === "nl" || c === "ch" || c === "netherlands" || c === "the netherlands" || c === "nederland" || c === "switzerland" || c === "suisse" || c === "schweiz";
+}
+function daysBetween(fromIso, toIso) {
+  return (Date.parse(toIso) - Date.parse(fromIso)) / 86400000;
+}
+
+/* Why a sector draft cannot be written now, or null. `history` comes from the
+   caller (the worker reads it): { replied, sends, lastSentAt, now }. */
+export function sectorRefusal(row, sector, mode, extra, history) {
+  if (inNlOrCh(row)) return SECTOR_REFUSAL.country;
+  if (isGenericAddress(row)) return SECTOR_REFUSAL.generic;
+  var h = history || {};
+  if (mode === "followup") {
+    if (h.replied) return SECTOR_REFUSAL.replied;
+    if ((h.sends || 0) >= 2) return SECTOR_REFUSAL.twice;
+    if (!h.lastSentAt || daysBetween(h.lastSentAt, h.now || new Date().toISOString()) < 7) return SECTOR_REFUSAL.early;
+    return null;
+  }
+  if (!(extra && extra.hook)) return SECTOR_REFUSAL.hook;
+  if (sector === "local" && !(extra && extra.subject)) return SECTOR_REFUSAL.subject;
+  return null;
+}
+
+function fillSector(s, row, lang, extra) {
+  var l = SECTOR_GREET[lang] ? lang : "EN";
+  var spaOrOsteo = /ost[eé]opath|\bspa\b|wellness/i.test(String(row.category || "") + " " + String(row.subcategory || ""));
+  return s.replace(/\{\{sectorGreet\}\}/g, SECTOR_GREET[l])
+          .replace(/\{\{sectorSig\}\}/g, SECTOR_SIG)
+          .replace(/\{\{brand\}\}/g, row.name || "")
+          .replace(/\{\{ownHook\}\}/g, (extra && extra.hook) || "")
+          .replace(/\{\{lineSubject\}\}/g, (extra && extra.subject) || "")
+          .replace(/\{\{localProof\}\}/g, LOCAL_PROOF[l][spaOrOsteo ? "office" : "both"])
+          .replace(/\{\{subjectRef\}\}/g, (extra && extra.subjectRef) || "");
+}
+
+/* « Re: » quotes the first email's subject. A's can be rebuilt; B's was Andy's
+   own, so the pop-up asks for it again (the same Subject field). */
+function followUpSubjectRef(row, sector, lang, extra) {
+  var l = ARCHITECT_FIRST[lang] ? lang : "EN";
+  if (sector === "architect") return fillSector(ARCHITECT_FIRST[l].subject, row, l, extra);
+  return (extra && extra.subject) || "";
+}
+
+function sectorDraft(row, sector, lang, mode, extra) {
+  var l = ARCHITECT_FIRST[lang] ? lang : "EN";
+  var set = sector === "architect"
+    ? (mode === "followup" ? ARCHITECT_FOLLOWUP : ARCHITECT_FIRST)
+    : (mode === "followup" ? LOCAL_FOLLOWUP : LOCAL_FIRST);
+  var t = set[l];
+  return { subject: fillSector(t.subject, row, l, extra), body: fillSector(t.body, row, l, extra) };
+}
+
 function tplFor(row, lang) {
   var seg = segmentFor(row);
   /* Every Realis lead now gets Andy's own copy, picked on the one thing that
@@ -644,6 +768,19 @@ export function compose(row, opts) {
      went out identical but for the greeting. Now the caller can supply it. */
   var extra = {};
   if (typeof opts.hook === "string" && opts.hook.trim()) extra.hook = opts.hook.trim();
+  /* Architects and local businesses: MARKETING's approved copy, under its guards. */
+  var sector = isWebLead(row) && mode !== "dm" ? sectorOf(row) : null;
+  if (sector === "architect" || sector === "local") {
+    if (typeof opts.subject === "string" && opts.subject.trim()) extra.subject = opts.subject.trim();
+    var refusal = sectorRefusal(row, sector, mode, extra, opts.history);
+    if (refusal) return { subject: "", body: "", toName: "", noDraft: refusal, sector: sector };
+    if (mode === "followup") {
+      extra.subjectRef = followUpSubjectRef(row, sector, lang, extra);
+      if (!extra.subjectRef) return { subject: "", body: "", toName: "", noDraft: SECTOR_REFUSAL.subjectRef, sector: sector };
+    }
+    var sd = sectorDraft(row, sector, lang, mode, extra);
+    return { subject: sd.subject, body: sd.body, toName: "", sector: sector };
+  }
   if (mode === "dm") {
     return { subject: "", body: noPlaceholders(dmDraft(row, lang, extra, profile)), toName: nameFor(row, extra) };
   }
