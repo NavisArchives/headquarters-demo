@@ -4,9 +4,11 @@
 //
 //   GET /api/intake/send-list?dataset=<key>[&stage=sent,replied]   (LEADS token only)
 //
-// Read only: one SELECT, no write path. Never the Travel list list, never a lead
-// whose business is Agencies, never a lead in the Netherlands or Switzerland
-// (the cold-email rule; NIRMATA, 14 Nov), never the research text (pitch, notes).
+// Read only, no write path. Never the Travel list list, never a lead whose business
+// is Agencies, never the research text (pitch, notes). The cold-email rule (Andy,
+// 14 Nov, CLAUDE.md §6): a Netherlands lead only when it is a company (B.V./N.V.,
+// legal_form from the KvK; unchecked is left out and counted), and every Swiss lead
+// is marked personalised_only (one-by-one emails, never an identical batch).
 import { ValidationError } from './db.js';
 import { langsFor } from '../shared/outreach.js';
 import { isPersonalDataset } from '../public/assets/personal-lists.js';
