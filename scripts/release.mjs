@@ -21,7 +21,8 @@
 // sends mail, and nothing is deleted. The previous Version ID is printed as
 // the rollback (`npx wrangler rollback <id>`).
 import { spawnSync } from 'node:child_process';
-import { existsSync, symlinkSync, mkdirSync } from 'node:fs';
+import { existsSync, symlinkSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, resolve, join, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -63,6 +64,8 @@ export function versionId(output) {
 
 /** The main checkout: the one whose worktree list entry is first. */
 function mainCheckout(sh) {
+  // A release handed over to a commit's own script (below) runs from a copy: it is told where main is.
+  if (process.env.HQ_RELEASE_MAIN) return process.env.HQ_RELEASE_MAIN;
   const list = sh('git', ['worktree', 'list', '--porcelain'], { cwd: HERE, quiet: true }).stdout;
   return /^worktree (.+)$/m.exec(list)?.[1] ?? HERE;
 }
@@ -82,7 +85,20 @@ class Stop extends Error {}
  * The release. `sh` runs a command and returns { status, stdout, stderr };
  * `fetchImpl` is fetch. Both are parameters so the tests can play every step.
  */
-export async function release(argv, { sh = defaultSh, fetchImpl = fetch, log = console.log } = {}) {
+/** Runs a commit's own release script, given as text, with the same arguments.
+ *  This file imports Node's own modules only, so a copy runs from anywhere. */
+function defaultHandoff({ source, argv, main, short }) {
+  const file = join(tmpdir(), `hq-release-${short}-${process.pid}.mjs`);
+  writeFileSync(file, source);
+  const r = spawnSync('node', [file, ...argv], { stdio: 'inherit', env: { ...process.env, HQ_RELEASE_HANDOFF: '1', HQ_RELEASE_MAIN: main } });
+  if (r.status !== 0) throw new Stop(`${short}'s own release script stopped (exit ${r.status ?? 'none'}): see above`);
+  return { handedOff: true };
+}
+
+export async function release(argv, {
+  sh = defaultSh, fetchImpl = fetch, log = console.log,
+  selfSource = () => readFileSync(fileURLToPath(import.meta.url), 'utf8'), handoff = defaultHandoff,
+} = {}) {
   const args = parseArgs(argv);
   const say = (s) => log(s);
   const must = (r, what) => { if (r.status !== 0) throw new Stop(`${what} failed (exit ${r.status})`); return r; };
@@ -110,6 +126,17 @@ export async function release(argv, { sh = defaultSh, fetchImpl = fetch, log = c
   }
   const sqlFiles = args.sql.map((f) => (isAbsolute(f) ? f : resolve(process.cwd(), f)));
   for (const f of sqlFiles) if (!existsSync(f)) throw new Stop(`no such SQL file: ${f}`);
+
+  // 1b. The commit's own release script runs its release (14 Nov: 5424dbd was released by the
+  //     previous script, which had no manifest step, so its service worker shipped without one).
+  //     If the commit changes this file, the whole run is handed to its version, before anything changes.
+  if (process.env.HQ_RELEASE_HANDOFF !== '1') {
+    const theirs = git(['show', `${sha}:scripts/release.mjs`], main);
+    if (theirs.status === 0 && theirs.stdout.trim() && theirs.stdout !== selfSource()) {
+      say(`1b. ${short} changes the release script: handing the release to its own version`);
+      return handoff({ source: theirs.stdout, argv, main, short });
+    }
+  }
   const head = git(['rev-parse', '--short', BRANCH], main).stdout.trim();
   const subjects = git(['log', '--format=%h %s', `${BRANCH}..${sha}`], main).stdout.trim();
 
@@ -179,10 +206,18 @@ export async function release(argv, { sh = defaultSh, fetchImpl = fetch, log = c
     if (status !== 200) throw new Stop(`smoke ${path} answered ${status}; roll back with: npx wrangler rollback ${before ?? '<previous id>'}`);
   }
   // The service worker answers, and it is this release's (or the kill switch, when SW_OFF is set).
+  // The service worker answers with this release, or (SW_OFF) the kill switch with no release.
+  // Anything else, a 404 above all, stops the release here (14 Nov: a 404 went by as a note).
+  let swStatus = 0;
   let swRelease = null;
-  try { swRelease = (await fetchImpl(`${LIVE}/sw.js`, { redirect: 'manual' })).headers?.get?.('x-hq-release') ?? null; } catch { swRelease = null; }
-  if (swRelease !== swVersion) say(`   note: /sw.js reports release ${swRelease ?? 'none'} (expected ${swVersion}); fine only if SW_OFF is set`);
-  else say(`   /sw.js: release ${swRelease}`);
+  try {
+    const res = await fetchImpl(`${LIVE}/sw.js`, { redirect: 'manual' });
+    swStatus = res.status;
+    swRelease = res.headers?.get?.('x-hq-release') ?? null;
+  } catch { swStatus = 0; }
+  if (swStatus === 200 && swRelease === swVersion) say(`   /sw.js: release ${swRelease}`);
+  else if (swStatus === 200 && !swRelease) say('   /sw.js: the kill switch (SW_OFF) is serving');
+  else throw new Stop(`/sw.js answered ${swStatus}${swRelease ? ` with release ${swRelease}` : ''}, not release ${swVersion}; roll back with: npx wrangler rollback ${before ?? '<previous id>'}`);
   say('6. smoke: /login 200, /assets/fonts/fonts.css 200');
 
   // 7. D1 write files, after their own backup

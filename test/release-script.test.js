@@ -185,3 +185,63 @@ describe('the service worker (14 Nov)', () => {
     expect(lines.join('\n')).toMatch(/service-worker manifest \(node scripts\/sw-manifest\.mjs\)/);
   });
 });
+
+describe('the commit runs its own release script (14 Nov: 5424dbd shipped its service worker without a manifest)', () => {
+  it('hands the whole release to the commit\'s script when it differs, before anything changes', async () => {
+    const { sh, calls } = fakeShell({ 'git show': 'export const NEWER = true; // the commit\'s release.mjs\n' });
+    const handed = [];
+    const out = await release(['c84501b', '--sql', 'x.sql'].slice(0, 1), {
+      sh, fetchImpl: ok200, log: quiet, selfSource: () => 'the running, older release.mjs', handoff: (h) => { handed.push(h); return { handedOff: true }; },
+    });
+    expect(out).toEqual({ handedOff: true });
+    expect(handed).toHaveLength(1);
+    expect(handed[0].source).toContain('NEWER');
+    expect(handed[0].argv).toEqual(['c84501b']);
+    expect(handed[0].short).toBe('c84501b');
+    // nothing was done by the older script: no worktree, no migration, no merge, no deploy
+    for (const step of ['git worktree add', 'npx wrangler d1 migrations', 'git merge --ff-only', 'git push', 'npx wrangler deploy', 'node scripts/sw-manifest.mjs']) {
+      expect(calls.some((c) => c.startsWith(step))).toBe(false);
+    }
+  });
+
+  it('runs itself when the commit carries the same script', async () => {
+    const SAME = 'the same release.mjs';
+    const { sh, calls } = fakeShell({ 'git show': SAME });
+    let handed = false;
+    await release(['c84501b'], { sh, fetchImpl: ok200, log: quiet, selfSource: () => SAME, handoff: () => { handed = true; } });
+    expect(handed).toBe(false);
+    expect(calls).toContain('npx wrangler deploy');
+  });
+
+  it('never hands over twice (the handed-over run is marked)', async () => {
+    const { sh, calls } = fakeShell({ 'git show': 'something else' });
+    process.env.HQ_RELEASE_HANDOFF = '1';
+    try {
+      let handed = false;
+      await release(['c84501b'], { sh, fetchImpl: ok200, log: quiet, selfSource: () => 'mine', handoff: () => { handed = true; } });
+      expect(handed).toBe(false);
+      expect(calls).toContain('npx wrangler deploy');
+    } finally { delete process.env.HQ_RELEASE_HANDOFF; }
+  });
+});
+
+describe('the /sw.js smoke after the deploy', () => {
+  const answer = (sw) => async (url) => (url.endsWith('/sw.js') ? sw : { status: 200 });
+  const headers = (h) => ({ get: (k) => h[k.toLowerCase()] ?? null });
+  it('stops the release when /sw.js is 404 (no manifest in the deploy)', async () => {
+    const { sh } = fakeShell();
+    await expect(release(['c84501b'], { sh, fetchImpl: answer({ status: 404, headers: headers({}) }), log: quiet }))
+      .rejects.toThrow(/\/sw\.js answered 404.*roll back/);
+  });
+  it('stops when /sw.js serves another release', async () => {
+    const { sh } = fakeShell();
+    await expect(release(['c84501b'], { sh, fetchImpl: answer({ status: 200, headers: headers({ 'x-hq-release': '0000000000000000' }) }), log: quiet }))
+      .rejects.toThrow(/release 0000000000000000, not release 612ce473efab0b76/);
+  });
+  it('passes on this release, and on the kill switch (200, no release)', async () => {
+    for (const sw of [{ status: 200, headers: headers({ 'x-hq-release': '612ce473efab0b76' }) }, { status: 200, headers: headers({}) }]) {
+      const { sh } = fakeShell();
+      await expect(release(['c84501b'], { sh, fetchImpl: answer(sw), log: quiet })).resolves.toMatchObject({ version: expect.any(String) });
+    }
+  });
+});
