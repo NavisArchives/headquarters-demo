@@ -31,6 +31,7 @@ import { loadProfile, openProfileEditor } from './leads-profile.js';
 import { openAddLead } from './add-lead.js';
 import { checkLeadBatches } from '../lead-batches-ui.js';
 import { AGENCIES, isPersonalDataset } from '../personal-lists.js';
+import { samePersonMap } from '../same-person.js';
 const TRAVEL_TAB = 'Travel list';
 import { openCulling, closeCulling } from './leads-cull.js';
 
@@ -98,6 +99,8 @@ export async function renderLeads(ctx) {
     const key = String(lead.email || '').trim().toLowerCase();
     if (key) inboxCount.set(key, (inboxCount.get(key) ?? 0) + 1);
   }
+  // The same doctor filed in two lists (NIRMATA, 14 Nov): uid -> the other leads with that name.
+  const samePerson = samePersonMap(leads);
   if (workspace?.datasets) {
     datasetMeta = workspace.datasets.map((d) => d.meta).filter(Boolean);
     for (const meta of datasetMeta) listTitles[meta.key] = meta.title || meta.key;
@@ -771,6 +774,13 @@ export async function renderLeads(ctx) {
     if (sharing > 1) {
       const chip = el('small', 'inbox-shared', `Shared inbox · ${sharing} leads · one letter per inbox`);
       chip.title = 'Several leads share this address: write to it once, whichever lead it is filed under.';
+      who.appendChild(chip);
+    }
+    const twins = samePerson.get(lead.uid) ?? [];
+    if (twins.length) {
+      const lists = [...new Set(twins.map((t) => listTitles[t.dataset] || t.dataset))].join(', ');
+      const chip = el('small', 'inbox-shared', `Same person? · also in ${lists}`);
+      chip.title = 'Another lead has this name. If it is the same doctor, write once and pass the other.';
       who.appendChild(chip);
     }
     row.appendChild(who);

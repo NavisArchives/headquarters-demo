@@ -10,6 +10,7 @@
 import { ValidationError } from './db.js';
 import { langsFor } from '../shared/outreach.js';
 import { isPersonalDataset } from '../public/assets/personal-lists.js';
+import { isPeopleDataset, samePersonMap } from '../public/assets/same-person.js';
 
 const STAGES = ['new', 'looked', 'shortlist', 'sent', 'replied', 'talks', 'won', 'passed'];
 const MAX_ROWS = 2000;
@@ -67,6 +68,21 @@ export async function readSendList(db, { dataset, stage } = {}) {
     inbox.get(h.email).push({ uid: h.uid, written: Number(h.written) === 1 });
   }
 
+  // The same doctor filed in two lists (Becker, Marin: BE and LU; NIRMATA, 14 Nov). Only for
+  // lists of people: every lead of those lists, and whether it was written to. A hint, never a block.
+  let samePerson = new Map();
+  const writtenUid = new Map();
+  if (isPeopleDataset(key)) {
+    const { results: people } = await db.prepare(
+      `SELECT o.uid, o.dataset, o.name,
+              (EXISTS (SELECT 1 FROM lead_events e WHERE e.uid = o.uid AND e.kind = 'sent') OR s.sent_at IS NOT NULL) AS written
+       FROM leads o LEFT JOIN lead_state s ON s.uid = o.uid
+       WHERE o.dataset LIKE 'plastic-surgeons-%'`,
+    ).all();
+    samePerson = samePersonMap(people ?? []);
+    for (const p of people ?? []) writtenUid.set(p.uid, Number(p.written) === 1);
+  }
+
   // The cold-email rule (Andy, 14 Nov, CLAUDE.md §6): the Netherlands only for companies (B.V./N.V.,
   // checked on the KvK: payload.legal_form; missing means not checked, so left out); Switzerland only
   // one-by-one personalised emails, so its leads say so and never belong in an identical batch.
@@ -106,6 +122,9 @@ export async function readSendList(db, { dataset, stage } = {}) {
       // written to through, if any. Send to an inbox once, whichever lead it is filed under.
       inbox_leads: r.email ? (inbox.get(r.email)?.length ?? 1) : 0,
       inbox_written_via: r.email ? (inbox.get(r.email) ?? []).find((h) => h.uid !== r.uid && h.written)?.uid ?? null : null,
+      // Same person under another lead (by name, people lists only): check before writing twice.
+      same_person: (samePerson.get(r.uid) ?? []).map((o) => o.uid),
+      same_person_written_via: (samePerson.get(r.uid) ?? []).find((o) => writtenUid.get(o.uid))?.uid ?? null,
       legal_form: r.legal_form ?? null,
       personalised_only: isCH(r.country),
     };
@@ -133,6 +152,8 @@ export async function readSendList(db, { dataset, stage } = {}) {
       shared_inbox: count((r) => r.inbox_leads > 1),
       inbox_already_written: count((r) => r.inbox_written_via),
       personalised_only: count((r) => r.personalised_only),
+      same_person: count((r) => r.same_person.length > 0),
+      same_person_already_written: count((r) => r.same_person_written_via),
       nl_left_out_not_a_company: nlLeftOut,
     },
     truncated: picked.length > MAX_ROWS,
