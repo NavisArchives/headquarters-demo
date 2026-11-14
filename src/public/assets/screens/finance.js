@@ -946,17 +946,27 @@ function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
 
   wrap.append(totalsBlock(invoice, 'totals totals-dark'));
 
+  const fields = {};
+  const opts = { parent: dialog, fields };
+
   if (invoice.payments?.length) {
     const paid = el('div', 'payments');
     paid.append(el('p', 'label', 'Payments'));
     for (const payment of invoice.payments) {
-      paid.append(el('p', null, `${formatDate(payment.paid_on)} · ${shortMoney(payment.amount_cents)}${payment.label ? ` · ${payment.label}` : ''}`));
+      const line = el('div', 'payment-line');
+      line.append(el('p', null, `${formatDate(payment.paid_on)} · ${shortMoney(payment.amount_cents)}${payment.label ? ` · ${payment.label}` : ''}`));
+      // A mistyped payment is taken back here (audit B8); voiding the whole
+      // invoice was the only way before. The notes keep a line about it.
+      line.append(action('Remove', async () => {
+        if (!window.confirm(`Remove the payment of ${shortMoney(payment.amount_cents)} of ${formatDate(payment.paid_on)}? The invoice's notes keep a line about it.`)) return;
+        await send(`${base}/invoices/${invoice.id}/payments/${payment.id}`, 'DELETE');
+        toast('Payment removed');
+        await reopen();
+      }, { ...opts, cls: 'btn small quiet' }));
+      paid.append(line);
     }
     wrap.append(paid);
   }
-
-  const fields = {};
-  const opts = { parent: dialog, fields };
 
   if (invoice.overdue) wrap.append(chaseBox(invoice, opts, reopen));
 
@@ -1266,6 +1276,20 @@ export function invoicesByYear(state, view, { navigate, onOpen, onChange, onExpe
     rows.append(invoiceRow(invoice, { navigate, onOpen: onOpen ? () => onOpen(invoice) : null }));
   }
   if (!picked.invoices.length && !drafts.length) rows.append(el('p', 'hint', 'No invoices in this view.'));
+  // Void invoices count in no total, but they stay findable (audit B8): one
+  // button lists those of this view at the end.
+  const voids = state.invoices.filter((i) => i.number && i.status === 'void'
+    && (view.year == null || invoiceYear(i) === view.year)
+    && (view.clientId == null || i.client_id === view.clientId));
+  if (voids.length) {
+    const toggle = el('button', 'btn small quiet void-toggle', state.showVoid ? `Hide void (${voids.length})` : `Show void (${voids.length})`);
+    toggle.type = 'button';
+    toggle.addEventListener('click', () => { state.showVoid = !state.showVoid; onChange?.({ ...view }); });
+    rows.append(toggle);
+    if (state.showVoid) {
+      for (const invoice of voids) rows.append(invoiceRow(invoice, { navigate, onOpen: onOpen ? () => onOpen(invoice) : null }));
+    }
+  }
   right.append(rows);
 
   split.append(left, right);

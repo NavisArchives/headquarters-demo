@@ -114,6 +114,8 @@
 .client-row small { display:block; color:var(--muted); font-size:12.5px; margin-top:2px; }
 .issued-head { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0 0 14px; font-size:13.5px; color:var(--ink-2); }
 .payments p { margin:2px 0; font-size:13.5px; color:var(--ink-2); }
+.payments .payment-line { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.invoice-rows .void-toggle { margin:10px 0 4px; }
 @media (max-width:600px) {
   .editor { padding:18px; }
   .invoice-line { grid-template-columns:1fr 1fr; }

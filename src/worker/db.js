@@ -1991,6 +1991,40 @@ export async function recordPayment(db, invoiceId, input = {}) {
   return payment;
 }
 
+/** Takes back a payment recorded by mistake (audit B8, F8): a wrong amount
+ *  used to be fixable only by voiding the whole invoice. The payment row goes;
+ *  the invoice's notes keep a line saying what was removed and when, and its
+ *  paid date is worked out again from the payments left. */
+export async function removePayment(db, invoiceId, paymentId) {
+  assertId(invoiceId);
+  assertId(paymentId);
+  const invoice = await db.prepare('SELECT id, number, series FROM invoices WHERE id = ?').bind(invoiceId).first();
+  if (!invoice) return null;
+  if (invoice.series === ARCHIVE_SERIES) throw new ValidationError(ARCHIVE_READ_ONLY, 'status');
+  const payment = await db.prepare(
+    `SELECT ${PAYMENT_COLUMNS} FROM payments WHERE id = ? AND invoice_id = ?`,
+  ).bind(paymentId, invoiceId).first();
+  if (!payment) return null;
+  const at = nowIso();
+  const note = `Payment removed ${at.slice(0, 10)}: ${euros(payment.amount_cents)} of ${payment.paid_on}${payment.label ? ` (${payment.label})` : ''}`;
+  await db.batch([
+    db.prepare('DELETE FROM payments WHERE id = ? AND invoice_id = ?').bind(paymentId, invoiceId),
+    db.prepare(
+      `UPDATE invoices
+       SET paid_on = (
+             SELECT CASE WHEN COALESCE(SUM(p.amount_cents), 0) >= COALESCE(invoices.request_cents, invoices.total_cents)
+                              AND COALESCE(SUM(p.amount_cents), 0) > 0
+                         THEN MAX(p.paid_on) END
+             FROM payments p WHERE p.invoice_id = invoices.id
+           ),
+           notes = TRIM(COALESCE(notes, '') || CHAR(10) || ?),
+           updated_at = ?
+       WHERE id = ?`,
+    ).bind(note, at, invoiceId),
+  ]);
+  return { removed: payment, invoice: await getInvoice(db, invoiceId) };
+}
+
 /** Every payment against one invoice, oldest first. `null` — not `[]` — when
  *  there is no such invoice, so "nothing paid yet" and "no such invoice" stay
  *  different answers. */
@@ -2049,12 +2083,23 @@ export async function voidInvoice(db, id, reason) {
 
   const at = nowIso();
 
-  return withBalance(db, await db.prepare(
-    `UPDATE invoices
-     SET status = 'void', notes = TRIM(notes || CHAR(10) || 'Voided: ' || ?), updated_at = ?
-     WHERE id = ? AND number IS NOT NULL AND status != 'void'
-     RETURNING ${INVOICE_COLUMNS}`,
-  ).bind(reasonText, at, id).first());
+  // A voided invoice gives its order entries back (audit B8, F8): the months
+  // or days it billed can be put on a correct invoice. Before, they stayed
+  // tied to the void one and could never be billed again. One batch, so a
+  // void never happens without its release.
+  const [voided] = await db.batch([
+    db.prepare(
+      `UPDATE invoices
+       SET status = 'void', notes = TRIM(notes || CHAR(10) || 'Voided: ' || ?), updated_at = ?
+       WHERE id = ? AND number IS NOT NULL AND status != 'void'
+       RETURNING ${INVOICE_COLUMNS}`,
+    ).bind(reasonText, at, id),
+    db.prepare(
+      `UPDATE order_entries SET invoice_id = NULL
+       WHERE invoice_id = ? AND EXISTS (SELECT 1 FROM invoices WHERE id = ? AND status = 'void')`,
+    ).bind(id, id),
+  ]);
+  return withBalance(db, voided?.results?.[0] ?? null);
 }
 
 /** "Visual creation package - Prepayment" -> "Visual creation package".

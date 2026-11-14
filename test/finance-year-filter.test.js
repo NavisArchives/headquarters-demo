@@ -53,3 +53,19 @@ describe('Finance invoices: one year at a time', () => {
     expect([...years].sort((a, b) => b - a)).toEqual(years);
   });
 });
+
+describe('void invoices (audit B8)', () => {
+  const withVoid = {
+    ...state,
+    invoices: [...state.invoices, { ...inv(4, 1, 2026, 70000, 0), number: '2026.VOID', status: 'void', computed_status: 'void' }],
+  };
+  it('count in no total but stay findable behind one button', () => {
+    const hidden = html(invoicesByYear({ ...withVoid, showVoid: false }, { year: 2026, clientId: null }));
+    expect(hidden).toContain('Show void (1)');
+    expect(hidden).not.toContain('2026.VOID');
+    const shown = html(invoicesByYear({ ...withVoid, showVoid: true }, { year: 2026, clientId: null }));
+    expect(shown).toContain('Hide void (1)');
+    expect(shown).toContain('2026.VOID');
+    expect(html(invoicesByYear(withVoid, { year: 2025, clientId: null }))).not.toContain('void (');
+  });
+});

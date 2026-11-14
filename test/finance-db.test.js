@@ -32,6 +32,16 @@ function fakeDb(responses = {}) {
       };
       return stmt;
     },
+    // D1's transaction, played statement by statement: each answers like first().
+    async batch(statements) {
+      const out = [];
+      for (const statement of statements) {
+        // eslint-disable-next-line no-await-in-loop -- in order, as D1 does
+        const row = await statement.first();
+        out.push({ results: row ? [row] : [], success: true });
+      }
+      return out;
+    },
   };
 }
 

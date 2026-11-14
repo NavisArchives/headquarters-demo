@@ -18,6 +18,8 @@ const result = (key, value, status = 200) => (value ? json({ [key]: value }, sta
  *  which is a 400 where the honest answer is 404. */
 const ID = '([1-9]\\d*)';
 const CLIENT_PATH = new RegExp(`^/api/finance/clients/${ID}$`);
+// DELETE /api/finance/invoices/<id>/payments/<paymentId>: a payment taken back (audit B8).
+const PAYMENT_PATH = new RegExp(`^/api/finance/invoices/${ID}/payments/${ID}$`);
 const INVOICE_PATH = new RegExp(`^/api/finance/invoices/${ID}(?:/(lines|issue|unissue|sent|paid|void|part|payments|bank|snooze))?$`);
 const PROJECT_PATH = /^\/api\/finance\/projects\/([^/]+)$/;
 // `days` and `hours` are the same action under two honest names: the line's
@@ -58,6 +60,7 @@ export async function handleFinance(request, env, url, projects) {
   const method = request.method;
   const client = path.match(CLIENT_PATH);
   const item = path.match(INVOICE_PATH);
+  const paymentItem = path.match(PAYMENT_PATH);
   const project = path.match(PROJECT_PATH);
   const order = path.match(ORDER_PATH);
   // `projects` may be a function that reads the registry (index.js): the
@@ -79,7 +82,7 @@ export async function handleFinance(request, env, url, projects) {
     || path === '/api/finance/clients' || path === '/api/finance/invoices'
     || path === '/api/finance/orders' || path === '/api/finance/packages'
     || path === '/api/finance/expenses'
-    || !!client || !!item || !!project || !!order;
+    || !!client || !!item || !!project || !!order || !!paymentItem;
 
   try {
     if (path === '/api/finance/overview' && method === 'GET') return json(await db.financeOverview(env.DB));
@@ -209,6 +212,12 @@ export async function handleFinance(request, env, url, projects) {
         return json({ invoices: invoices.map(decorate) });
       }
       if (method === 'POST') return invoiceResult(await db.createInvoice(env.DB, check(await body(request))), 201);
+    }
+    if (paymentItem) {
+      if (method !== 'DELETE') return json({ error: 'method not allowed' }, 405);
+      const out = await db.removePayment(env.DB, Number(paymentItem[1]), Number(paymentItem[2]));
+      if (!out) return json({ error: 'No such payment on this invoice' }, 404);
+      return json({ removed: out.removed, invoice: decorate(out.invoice) });
     }
     if (item) {
       const id = Number(item[1]);
