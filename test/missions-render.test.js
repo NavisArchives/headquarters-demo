@@ -97,9 +97,12 @@ describe('the columns', () => {
   it('counts each column in its eyebrow, and the in-progress card carries the accent', async () => {
     stubFetch(ROUTES);
     const markup = html(await renderMissions(CTX));
-    expect(markup).toContain('In progress · 2');
+    // The count is what the column lists: pending, in progress and blocked
+    // (P6, audit C13: no second count source). The phone segments say the same.
+    expect(markup).toContain('In progress · 3');
     expect(markup).toContain('Proposed · 1');
     expect(markup).toContain('Done · 1');
+    expect(markup).toContain('Open · 3');
     expect(markup).toContain('ms-card is-doing');
   });
 
@@ -323,7 +326,7 @@ describe('the editor', () => {
   it('+ New mission opens the same card shape at the top of the first column', async () => {
     const sent = stubFetch(ROUTES);
     const screen = await renderMissions(CTX);
-    findButton(screen, '+ New mission').listeners.click[0]();
+    screen.all().find((n) => n.tagName === 'button' && n.attributes['aria-label'] === 'New mission').listeners.click[0]();
 
     const open = columnOf(screen, 'open');
     const first = cardsIn(open)[0];
@@ -341,7 +344,7 @@ describe('the editor', () => {
   it('a title is still required', async () => {
     const sent = stubFetch(ROUTES);
     const screen = await renderMissions(CTX);
-    findButton(screen, '+ New mission').listeners.click[0]();
+    screen.all().find((n) => n.tagName === 'button' && n.attributes['aria-label'] === 'New mission').listeners.click[0]();
     const first = cardsIn(columnOf(screen, 'open'))[0];
     sent.length = 0;
     await findButton(first, 'Create mission').listeners.click[0]();
@@ -445,5 +448,56 @@ describe('where a mission came from', () => {
     expect(cardText('Typed here')).not.toContain('FROM ·');
     expect(cardText('From a text')).toContain('FROM · NIRMATA');
     expect(cardText('Jane Roe')).toContain('FROM · email');
+  });
+});
+
+describe('on a phone (P6): one column at a time, compact cards', () => {
+  const tabs = (screen) => screen.all().filter((n) => n.attributes?.role === 'tab');
+  const shown = (screen) => screen.all().find((n) => (n.className || '').includes('is-seg-on'));
+
+  it('opens on Proposed when something waits on a yes or a no, and each tab counts its list', async () => {
+    stubFetch(ROUTES);
+    const screen = await renderMissions(CTX);
+    expect(tabs(screen).map((t) => t.textContent)).toEqual(['Proposed · 1', 'Open · 3', 'Done · 1']);
+    expect(tabs(screen).map((t) => t.attributes['aria-selected'])).toEqual(['true', 'false', 'false']);
+    expect(shown(screen).className).toContain('ms-col-proposed');
+    for (const [key, n] of [['proposed', 1], ['open', 3], ['done', 1]]) expect(cardsIn(columnOf(screen, key))).toHaveLength(n);
+  });
+
+  it('switches column on a tab, and opens on Open when nothing is proposed', async () => {
+    stubFetch(ROUTES);
+    const screen = await renderMissions(CTX);
+    tabs(screen).find((t) => t.textContent.startsWith('Done')).listeners.click[0]();
+    expect(shown(screen).className).toContain('ms-col-done');
+    expect(screen.all().find((n) => (n.className || '').includes('ms-screen')).attributes['data-seg']).toBe('done');
+
+    stubFetch({ ...ROUTES, '/api/missions': { missions: MISSIONS.filter((m) => m.status !== 'proposed') } });
+    const quiet = await renderMissions(CTX);
+    expect(shown(quiet).className).toContain('ms-col-open');
+  });
+
+  it('folds a card behind « Details », and a finished card keeps it on its title row', async () => {
+    stubFetch(ROUTES);
+    const screen = await renderMissions(CTX);
+    const card = cardsIn(columnOf(screen, 'open'))[0];
+    const more = card.all().find((n) => (n.className || '') === 'ms-more');
+    expect(more.attributes['aria-expanded']).toBe('false');
+    more.listeners.click[0]();
+    expect(card.className).toContain('is-expanded');
+    expect(more.attributes['aria-expanded']).toBe('true');
+    expect(more.textContent).toBe('Less');
+
+    const done = cardsIn(columnOf(screen, 'done'))[0];
+    const head = done.all().find((n) => (n.className || '') === 'ms-head-done');
+    expect(head.all().some((n) => (n.className || '') === 'ms-more')).toBe(true);
+  });
+
+  it('is a phone frame with exactly one scroll region per column', async () => {
+    stubFetch(ROUTES);
+    const screen = await renderMissions(CTX);
+    expect(screen.all().some((n) => (n.className || '').includes('phone-frame'))).toBe(true);
+    for (const key of ['proposed', 'open', 'done']) {
+      expect(columnOf(screen, key).all().filter((n) => (n.className || '').includes('scroll-region'))).toHaveLength(1);
+    }
   });
 });

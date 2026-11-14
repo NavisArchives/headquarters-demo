@@ -348,8 +348,10 @@ function missionCard(view, api) {
   titleBtn.title = 'Edit this mission';
   titleBtn.addEventListener('click', openEditor);
   title.appendChild(titleBtn);
+  let doneHead = null;
   if (done) {
     const head = el('div', 'ms-head-done');
+    doneHead = head;
     const check = el('span', 'ms-check', '✓');
     check.setAttribute('aria-hidden', 'true');
     head.appendChild(check);
@@ -362,11 +364,11 @@ function missionCard(view, api) {
   const description = mission.detail || review?.summary || '';
   if (description) card.appendChild(el('p', 'ms-desc', description.split('\n')[0]));
 
-  /* ---- chips ---- */
+  /* ---- chips (is-key: the ones a compact phone card keeps) ---- */
   const chips = el('div', 'ms-chips');
   if (mission.slug) {
     const project = projects.find((p) => p.slug === mission.slug);
-    const chip = el('a', 'ms-chip', `PROJECT · ${project?.name || mission.slug}`);
+    const chip = el('a', 'ms-chip is-key', `PROJECT · ${project?.name || mission.slug}`);
     chip.href = `/p/${mission.slug}`;
     chip.addEventListener('click', (event) => {
       if (!api.navigate) return;
@@ -375,17 +377,17 @@ function missionCard(view, api) {
     });
     chips.appendChild(chip);
   } else if (review) {
-    chips.appendChild(el('span', 'ms-chip', `LEAD · ${review.lead_name || review.from_email || 'Someone'}`));
+    chips.appendChild(el('span', 'ms-chip is-key', `LEAD · ${review.lead_name || review.from_email || 'Someone'}`));
   }
   chips.appendChild(el('span', 'ms-chip', `TASK · ${taskKind(mission, review)}`));
   // Where it came from, unless Andy typed it here himself.
   if (SOURCE_LABEL[mission.source]) chips.appendChild(el('span', 'ms-chip', `FROM · ${SOURCE_LABEL[mission.source]}`));
-  if (mission.due) chips.appendChild(el('span', 'ms-chip', `DUE · ${prettyDate(mission.due)}`));
+  if (mission.due) chips.appendChild(el('span', 'ms-chip is-key', `DUE · ${prettyDate(mission.due)}`));
   if (done && (mission.done_at || mission.updated_at)) {
     chips.appendChild(el('span', 'ms-chip', `COMPLETED · ${prettyDate(mission.done_at || mission.updated_at)}`));
   }
   if (status === 'blocked' && mission.blocked_on) {
-    chips.appendChild(el('span', 'ms-chip ms-warn', `BLOCKED · ${mission.blocked_on}`));
+    chips.appendChild(el('span', 'ms-chip ms-warn is-key', `BLOCKED · ${mission.blocked_on}`));
   }
   card.appendChild(chips);
 
@@ -489,6 +491,21 @@ function missionCard(view, api) {
     acts.appendChild(toProject);
   }
 
+  // On a phone the card is compact: title, chips, the next step. « Details »
+  // unfolds the rest (description, to-dos, their words, the other actions).
+  // Hidden on a desktop, where the card shows everything (P6).
+  const more = el('button', 'ms-more', 'Details');
+  more.type = 'button';
+  more.setAttribute('aria-expanded', 'false');
+  more.addEventListener('click', () => {
+    const open = !card.classList.contains('is-expanded');
+    card.classList.toggle('is-expanded', open);
+    more.setAttribute('aria-expanded', String(open));
+    more.textContent = open ? 'Less' : 'Details';
+  });
+  // A finished card has no next step: its Details sits on the title's row.
+  (doneHead ?? acts).appendChild(more);
+
   card.appendChild(acts);
   card.appendChild(err);
   return card;
@@ -502,7 +519,7 @@ function column(key, label, count, nodes, emptyLine, extra = null) {
   col.appendChild(eyebrow);
   if (extra) col.appendChild(extra);
   // Only the cards scroll; the column's title and action stay put (Andy, 23 Oct).
-  const list = el('div', 'ms-list');
+  const list = el('div', 'ms-list scroll-region');
   if (!nodes.length) list.appendChild(el('p', 'ms-empty', emptyLine));
   for (const node of nodes) list.appendChild(node);
   col.appendChild(list);
@@ -514,13 +531,16 @@ export async function renderMissions(ctx = {}) {
   ensureTodosCss();
 
   const fragment = document.createDocumentFragment();
-  const host = el('div', 'grid');
+  // The phone frame (P6): the page stays put, one list scrolls.
+  const host = el('div', 'grid phone-frame ms-screen');
   fragment.appendChild(host);
 
   const navigate = typeof ctx.navigate === 'function' ? ctx.navigate : null;
   const projects = (ctx.store?.merged ?? []).map((p) => ({ slug: p.slug, name: p.name }));
 
   let filter = 'open';
+  // On a phone one column shows at a time (P6). null until the first paint picks one.
+  let segment = null;
   let showAllDone = false;
   let creating = false;
 
@@ -564,15 +584,19 @@ export async function renderMissions(ctx = {}) {
     month.appendChild(meter);
     acts.appendChild(month);
 
-    const me = el('button', 'btn', 'My information');
+    const me = el('button', 'btn');
+    me.append(el('span', 'lbl-long', 'My information'), el('span', 'lbl-short', 'My info'));
+    me.setAttribute('aria-label', 'My information');
     me.type = 'button';
     me.title = 'Everything a creator or partner form asks for, ready to copy';
     me.addEventListener('click', () => { openMyInfo(); });
     acts.appendChild(me);
 
-    const add = el('button', 'btn primary', '+ New mission');
+    const add = el('button', 'btn primary');
+    add.append(el('span', 'lbl-long', '+ New mission'), el('span', 'lbl-short', '+ New'));
+    add.setAttribute('aria-label', 'New mission');
     add.type = 'button';
-    add.addEventListener('click', () => { creating = true; paint(); });
+    add.addEventListener('click', () => { creating = true; segment = 'open'; paint(); });
     acts.appendChild(add);
     wrap.appendChild(acts);
     return wrap;
@@ -642,8 +666,6 @@ export async function renderMissions(ctx = {}) {
       return;
     }
 
-    stack.appendChild(pills(missions));
-
     const view = (mission) => ({
       mission, review: reviewFor.get(mission.id) ?? null, projects, todos: todosFor.get(mission.id) ?? [],
     });
@@ -667,12 +689,12 @@ export async function renderMissions(ctx = {}) {
       openCards.unshift(draft);
     }
     // Left to right, the way a mission travels (Andy, 23 Oct): Proposed, In progress, Done.
+    // The count is what the column lists (blocked included), never a second
+    // count of its own (audit C13; P6: a segment's count equals its list).
     const openColumn = column(
       'open',
       filter === 'blocked' ? 'Blocked' : 'In progress',
-      filter === 'blocked'
-        ? openMissions.length
-        : missions.filter((m) => m.status === 'pending' || m.status === 'in_progress').length,
+      openMissions.length,
       openCards,
       'Nothing in hand. A mission needs only a title — everything else is optional.',
     );
@@ -712,6 +734,27 @@ export async function renderMissions(ctx = {}) {
     }
     cols.appendChild(column('done', 'Done', doneMissions.length, doneNodes, 'Nothing finished yet.'));
 
+    // On a phone: one column at a time, picked here. What waits on a yes or a
+    // no comes first when there is any (the phone order since 23 Oct).
+    if (!segment) segment = proposals.length ? 'proposed' : 'open';
+    const counts = { proposed: proposals.length, open: openMissions.length, done: doneMissions.length };
+    const seg = el('div', 'tabs ms-seg');
+    seg.setAttribute('role', 'tablist');
+    seg.setAttribute('aria-label', 'Missions');
+    for (const [key, label] of [['proposed', 'Proposed'], ['open', filter === 'blocked' ? 'Blocked' : 'Open'], ['done', 'Done']]) {
+      const tab = el('button', 'tab', `${label} · ${counts[key]}`);
+      tab.type = 'button';
+      tab.setAttribute('role', 'tab');
+      tab.dataset.seg = key;
+      tab.setAttribute('aria-selected', String(segment === key));
+      tab.addEventListener('click', () => { segment = key; paint(); });
+      seg.appendChild(tab);
+    }
+    for (const col of cols.children) col.classList.toggle('is-seg-on', col.classList.contains(`ms-col-${segment}`));
+    stack.appendChild(seg);
+    stack.appendChild(pills(missions));
+
+    host.dataset.seg = segment;
     stack.appendChild(cols);
     host.replaceChildren(stack);
     // Each column's cards scroll on their own; the page and the titles stay put.

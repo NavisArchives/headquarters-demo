@@ -1,0 +1,39 @@
+/* The phone layer (audit P6, D17; 14 Nov). Everything a phone needs that the
+   screens' own sheets would otherwise overrule lives here, in one place.
+
+   1. The frame. Andy's rule: no page scroll, only the list scrolls. A screen
+      opts in by giving its root `.phone-frame` and exactly one descendant
+      `.scroll-region`: the page then stays the height of the phone (header,
+      the screen, the tab bar) and only that region scrolls. A screen that has
+      not opted in yet scrolls as before.
+   2. The D17 rules: nothing Mac-only, 16 px fields (iOS does not zoom), 44 px
+      tap targets. !important on purpose: the screens' sheets load later and
+      set 40 px buttons and 13–14 px fields. */
+@media (max-width: 760px) {
+  /* The header is one row: the wordmark and its two controls, no domain line.
+     The sections live in the fixed tab bar, so the header's grid keeps no row
+     (and no row gap) for them; the Access e-mail chip keeps its own row. */
+  .brand i { display: none; }
+  .topbar-inner { grid-template-areas: "brand end" "mail mail"; row-gap: 0; padding-block: 10px; }
+
+  body:has(#main > .phone-frame) {
+    height: 100vh; height: 100dvh; overflow: hidden;
+    display: grid; grid-template-rows: auto minmax(0, 1fr);
+  }
+  body:has(#main > .phone-frame) > #main {
+    min-height: 0; overflow: hidden; display: flex; flex-direction: column;
+    /* the fixed tab bar: 54 px buttons + 10 px padding + the border, and the home indicator */
+    padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  }
+  #main > .phone-frame { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  .phone-frame .scroll-region {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  }
+
+  .mac-only { display: none !important; }
+  input:not([type=checkbox]):not([type=radio]), select, textarea, .text-input { font-size: 16px !important; }
+  #main button, #main .btn, #nav button, .modal button, .modal .btn { min-height: 44px !important; }
+  .td-check { min-width: 44px !important; }
+  .card .eyebrow a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
+}
