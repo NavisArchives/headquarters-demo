@@ -180,8 +180,14 @@ async function handleDetail(env, uid) {
   }
 
   const opens = await readOpens(env, uid, lead.sent_at);
+  // What they wrote back, readable on the lead itself (audit C11, P7): the
+  // newest three replies HQ filed, with the reading and the excerpt it stored.
+  const { results: replies } = await env.DB.prepare(
+    `SELECT received_at, from_email, subject, intent, summary, body_excerpt AS excerpt, thread_id
+     FROM reply_reviews WHERE uid = ? ORDER BY COALESCE(received_at, reviewed_at) DESC, id DESC LIMIT 3`,
+  ).bind(uid).all();
 
-  return json({ lead, drafts, opens });
+  return json({ lead, drafts, opens, replies: replies ?? [] });
 }
 
 async function handleStatePatch(env, uid, request) {

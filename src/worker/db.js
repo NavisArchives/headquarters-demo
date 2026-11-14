@@ -87,7 +87,18 @@ export async function listMissions(db, filter = {}) {
     args.push(filter.slug);
   }
 
-  const sql = `SELECT ${COLUMNS} FROM missions`
+  // A lead mission says whose turn it is (audit C11, M2): « yours » once the
+  // lead wrote after Andy's last email, « theirs » while Andy waits. Computed
+  // as the warm-lead view does (0014), from the lead's own mail times.
+  const turn = `(SELECT CASE
+      WHEN missions.lead_uid IS NULL THEN NULL
+      WHEN COALESCE(s.last_sent_at, s.sent_at) IS NOT NULL
+           AND (COALESCE(s.last_reply_at, s.replied_at) IS NULL OR COALESCE(s.last_sent_at, s.sent_at) > COALESCE(s.last_reply_at, s.replied_at))
+        THEN 'theirs'
+      WHEN COALESCE(s.last_reply_at, s.replied_at) IS NOT NULL THEN 'yours'
+      ELSE NULL END
+    FROM lead_state s WHERE s.uid = missions.lead_uid) AS turn`;
+  const sql = `SELECT ${COLUMNS}, ${turn} FROM missions`
     + (where.length ? ` WHERE ${where.join(' AND ')}` : '')
     + ' ORDER BY position ASC, id ASC';
 

@@ -73,10 +73,13 @@ export function homeItems({
   const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
   for (const m of missions) {
     if (!m.lead_uid || !OPEN_MISSION.includes(m.status)) continue;
-    // "Waiting for their answer" is not Andy's to do until its follow-up day.
-    if (m.due && String(m.due).slice(0, 10) > tomorrow) continue;
+    // They replied: Andy's turn, the hottest money on the page, so it is on
+    // Home today whatever its due date (audit C11, M2). Only « waiting for
+    // their answer » waits for its follow-up day.
+    const yours = m.turn === 'yours';
+    if (!yours && m.due && String(m.due).slice(0, 10) > tomorrow) continue;
     list.push({
-      kind: 'lead', id: m.id, title: m.title, sub: 'Lead · opens the lead', due: m.due || today,
+      kind: 'lead', id: m.id, title: m.title, sub: 'Lead · opens the lead', due: yours ? today : (m.due || today),
       status: m.status, blocked_on: m.blocked_on ?? null,
       to: `/leads?lead=${encodeURIComponent(m.lead_uid)}`, order: order++,
     });

@@ -98,6 +98,7 @@ export function openLeadPopup(leads, startIndex, host) {
   let index = startIndex;
   let lead = leads[index];
   let events = [];
+  let replies = []; // what they wrote back, newest first (audit C11)
   let opens = [];
   let drafts = {};
   let composed = null;
@@ -198,6 +199,7 @@ export function openLeadPopup(leads, startIndex, host) {
     leads[index] = lead;
     events = body.lead?.events ?? [];
     opens = Array.isArray(body.opens) ? body.opens : [];
+    replies = Array.isArray(body.replies) ? body.replies : [];
     drafts = body.drafts && typeof body.drafts === 'object' ? body.drafts : {};
     host.onOpens(lead.uid, opens);
     host.onLeadChanged(lead);
@@ -972,6 +974,17 @@ export function openLeadPopup(leads, startIndex, host) {
       if (lead.stage !== 'passed') next.appendChild(make);
       pane.appendChild(next);
     }
+    // Their reply, readable here and on a phone (audit C11, P7): it used to be
+    // only a grey « replied » line, with the words themselves nowhere.
+    if (replies.length) {
+      const said = el('section', 'their-reply');
+      const last = replies[0];
+      said.appendChild(el('p', 'label', `Their reply · ${last.received_at ? relTime(last.received_at) : 'date unknown'}`));
+      if (last.summary) said.appendChild(el('p', 'their-reply__sum', last.summary));
+      if (last.excerpt) said.appendChild(el('blockquote', 'their-reply__text', last.excerpt));
+      if (replies.length > 1) said.appendChild(el('p', 'hint', `${replies.length - 1} earlier repl${replies.length === 2 ? 'y' : 'ies'} on file`));
+      pane.appendChild(said);
+    }
     const grid = el('div', 'pane-grid');
     const left = el('div');
     left.appendChild(renderDetails());
@@ -1100,6 +1113,7 @@ export function openLeadPopup(leads, startIndex, host) {
     index = next;
     lead = leads[index];
     events = [];
+    replies = [];
     opens = [];
     drafts = {};
     ui.mode = 'email';
