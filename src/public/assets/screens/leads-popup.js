@@ -22,7 +22,7 @@ import {
   STAGES, STAGE_BY, MODES, SEGMENT_LABEL, VERIFIED, CONTACT_LABEL,
   normalizeLead, langsFor, segmentFor, stageStamp, relTime, formatDay, dueReason,
   openInfo, tierClass, applyGreetingName, gmailComposeUrl, searchUrl, letterHtml, COMPOSE_URL_LIMIT, contactHref, isUrl, shortUrl, isWebLead,
-  NEXT_TOUCH_DAYS, dayPlus } from '../leads-lib.js';
+  dayPlus } from '../leads-lib.js';
 
 const DRAFT_DEBOUNCE_MS = 600;
 const NOTES_DEBOUNCE_MS = 400;
@@ -125,6 +125,56 @@ export function openLeadPopup(leads, startIndex, host) {
     }
     return lead;
   }
+
+  /** A lead the server sent back after a write: everywhere at once. */
+  function takeLead(body, uid) {
+    if (!body?.lead) return lead;
+    const fresh = normalizeLead(body.lead);
+    const at = leads.findIndex((l) => l.uid === uid);
+    if (at >= 0) leads[at] = fresh;
+    if (lead.uid === uid) lead = fresh;
+    host.onLeadChanged(fresh);
+    return fresh;
+  }
+
+  /* Andy says he sent it (audit A4, A5). Opening Gmail or writing a draft is
+     not sending: the lead used to be marked « sent » right then, even from
+     « in talks » or « won ». The server moves the stage forward only, logs
+     « first email » or « follow-up », and sets the next date on the 7/14
+     rhythm, so « Follow-up due » clears. The toast offers Undo. */
+  async function confirmSent(mode = ui.mode) {
+    const uid = lead.uid;
+    const kind = mode === 'followup' ? 'followup' : 'email';
+    try {
+      const body = await apiFetch(`/api/leads/${uid}/sent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: kind }),
+      });
+      const fresh = takeLead(body, uid);
+      const next = fresh.followUp ? ` · next touch ${fresh.followUp}` : ' · no more follow-ups planned';
+      toast(`${kind === 'followup' ? 'Follow-up' : 'Email'} recorded as sent${next}`, {
+        action: { label: 'Undo', onClick: () => undoSent(uid, body.undo) },
+      });
+      if (lead.uid === uid) render();
+    } catch (error) {
+      toast(errorText(error));
+    }
+  }
+
+  async function undoSent(uid, undo) {
+    try {
+      const body = await apiFetch(`/api/leads/${uid}/sent/undo`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(undo),
+      });
+      takeLead(body, uid);
+      toast('Undone: not recorded as sent');
+      if (lead.uid === uid) render();
+    } catch (error) {
+      toast(errorText(error));
+    }
+  }
+
+  /** After Gmail opened (or a draft was written): the one-tap way to say it went. */
+  const sentAction = () => ({ label: 'Mark as sent', onClick: () => confirmSent() });
 
   async function fetchCompose(lang, mode) {
     const params = new URLSearchParams();
@@ -389,22 +439,10 @@ export function openLeadPopup(leads, startIndex, host) {
      *  owner is the whole point — before this, not one lead of 540 carried a
      *  follow-up date, so every first email was also the last. An existing
      *  date is never overwritten. */
-    async function markSent() {
-      const patch = {};
-      if (lead.stage !== 'sent') patch.stage = 'sent';
-      if (!lead.followUp) patch.follow_up = dayPlus(NEXT_TOUCH_DAYS);
-      if (!Object.keys(patch).length) return lead;
-      const updated = await patchState(patch);
-      if (patch.follow_up) toast(`Sent \u00b7 next touch ${patch.follow_up}`);
-      return updated;
-    }
-
-    /** Write the draft, then move the lead on. A draft sitting in Gmail is
-     *  outreach that has left, which is where the old app moved it too. */
+    /** Write the draft. A draft waiting in Gmail has not been sent: the lead
+     *  moves only when Andy says it went (Mark as sent). */
     async function writeGmailDraft() {
-      const result = await createGmailDraft(draftPayload());
-      await markSent();
-      return result;
+      return createGmailDraft(draftPayload());
     }
 
     function noAddressNote() {
@@ -448,11 +486,11 @@ export function openLeadPopup(leads, startIndex, host) {
       if (html) {
         toast(copied
           ? `Opened with the message ready. ${from}, press ${PASTE_KEYS} for the designed version, then Send.`
-          : `Opened with the plain text. ${from}. For the design, use Preview, select it all, copy, and paste over it.`);
+          : `Opened with the plain text. ${from}. For the design, use Preview, select it all, copy, and paste over it.`, { action: sentAction() });
       } else if (tooLong) {
-        toast(`That message is too long for the link. ${from}, press ${PASTE_KEYS} to paste it, then Send.`);
+        toast(`That message is too long for the link. ${from}, press ${PASTE_KEYS} to paste it, then Send.`, { action: sentAction() });
       } else {
-        toast(`Opened in Gmail, ready to send. ${from}, then Send.`);
+        toast(`Opened in Gmail, ready to send. ${from}, then Send.`, { action: sentAction() });
       }
     }
 
@@ -463,7 +501,6 @@ export function openLeadPopup(leads, startIndex, host) {
       // Always the plain compose window: address, subject and text already in
       // it, in Andy's Gmail. No API, no stored login, nothing that can expire.
       pasteIntoCompose();
-      markSent().catch(() => {});
     });
     actions.appendChild(openGmail);
 
@@ -482,10 +519,12 @@ export function openLeadPopup(leads, startIndex, host) {
       const from = composed.from ? `Set From to ${composed.from}` : 'Check the From address';
       toast(copied
         ? `Template copied. Click in the message, press ${PASTE_KEYS}, ${from.charAt(0).toLowerCase() + from.slice(1)}, then Send.`
-        : 'Gmail opened, but the template could not be copied. Use Open in Gmail instead.');
-      markSent().catch(() => {});
+        : 'Gmail opened, but the template could not be copied. Use Open in Gmail instead.', copied ? { action: sentAction() } : {});
     });
     actions.appendChild(copyTemplate);
+
+    // Sent it from Gmail a while ago: say so here, whenever (the toast fades).
+    if (ui.mode !== 'dm') actions.appendChild(smallButton('Mark as sent', () => confirmSent(), 'btn quiet'));
 
     // The same write, without stealing the tab — for building a batch of
     // drafts and going through them in Gmail afterwards.
@@ -494,7 +533,7 @@ export function openLeadPopup(leads, startIndex, host) {
       draftOnly.disabled = true;
       try {
         const result = await writeGmailDraft();
-        toast(`Draft saved in ${result?.email || gmail.email || 'Gmail'}, waiting in your drafts.${noAddressNote()}`);
+        toast(`Draft saved in ${result?.email || gmail.email || 'Gmail'}, waiting in your drafts.${noAddressNote()}`, { action: sentAction() });
         render();
       } catch (error) {
         toast(errorText(error));

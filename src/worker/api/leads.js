@@ -7,6 +7,7 @@ import { buildDesignedEmail } from '../../shared/email-template.js';
 import { runImport } from '../import-leads.js';
 import { importApproved, listBatches } from '../lead-batches.js';
 import { outreachRefusal } from '../../public/assets/personal-lists.js';
+import { recordOwnSend, undoOwnSend } from '../lead-sends.js';
 
 const COLLECTION = '/api/leads';
 const PROFILE_PATH = '/api/settings/profile';
@@ -459,6 +460,22 @@ export async function handleLeads(request, env, url) {
     if (suffix === 'state') {
       if (request.method !== 'PATCH') return json({ error: 'method not allowed' }, 405);
       return await handleStatePatch(env, uid, request);
+    }
+
+    // Andy sent it from Gmail and says so (audit A4, A5): never before.
+    if (suffix === 'sent') {
+      if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
+      const lead = await getLead(env.DB, uid);
+      if (!lead) return notFound();
+      const refusal = outreachRefusal(lead);
+      if (refusal) return json({ error: refusal }, 403);
+      const body = await readJsonObject(request);
+      return json(await recordOwnSend(env.DB, uid, { mode: body.mode ?? 'email' }));
+    }
+    if (suffix === 'sent/undo') {
+      if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
+      if (!await getLead(env.DB, uid)) return notFound();
+      return json({ lead: await undoOwnSend(env.DB, uid, await readJsonObject(request)) });
     }
 
     if (suffix === 'compose') {

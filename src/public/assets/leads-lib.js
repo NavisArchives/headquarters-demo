@@ -35,12 +35,9 @@ export const STAGE_STAMP_FIELD = Object.freeze({
 
 export const FOLLOW_UP_DAYS = 7;
 
-/** Days between sending and the next touch, written the moment a lead is
- *  marked sent. Most replies to cold B2B arrive on the second or third
- *  message, not the first, so a send that schedules nothing is a send that
- *  ends the conversation. Four days is long enough not to nag and short
- *  enough that the thread is still recent when it comes back up. */
-export const NEXT_TOUCH_DAYS = 4;
+/* The next touch after a send is the server's (FOLLOW_UP_CADENCE in
+   src/worker/db.js: 7 days, then 14, then the sequence ends). The +4 days this
+   screen used to write was a second rule that disagreed with it (audit F2/O4). */
 
 /** `YYYY-MM-DD`, n days from the given day. Dates are handled as plain days
  *  everywhere in the leads screen, never as instants. */
