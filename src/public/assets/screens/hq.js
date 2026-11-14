@@ -434,7 +434,8 @@ function moneyCard(home, navigate) {
   if (f.not_yet_requested_cents > 0) stats.appendChild(statButton(shortMoney(f.not_yet_requested_cents), 'not yet invoiced', '/finance', navigate, 'wide'));
   c.appendChild(stats);
 
-  // Six months of what came in, the current month last.
+  // Six months of what was invoiced (by issue date), the current month last.
+  // Cash received by month is part E of the audit (F9); this says what it is.
   const now = new Date();
   const months = [];
   for (let i = 5; i >= 0; i -= 1) {
@@ -454,7 +455,10 @@ function moneyCard(home, navigate) {
   });
   wrap.appendChild(bars);
   const labels = el('div', 'bars__labels');
-  labels.append(el('span', null, new Date(`${months[0]}-01T00:00:00`).toLocaleDateString('en', { month: 'short' })), el('span', null, 'this month'));
+  // This month's figure printed, not only in a hover tooltip a phone never
+  // shows (audit D17, P9).
+  const thisMonth = byMonth.get(months[months.length - 1]) || 0;
+  labels.append(el('span', null, new Date(`${months[0]}-01T00:00:00`).toLocaleDateString('en', { month: 'short' })), el('span', null, `this month · ${shortMoney(thisMonth)} invoiced`));
   wrap.appendChild(labels);
   c.appendChild(wrap);
   return c;
