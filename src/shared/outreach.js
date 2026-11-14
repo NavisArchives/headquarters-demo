@@ -791,6 +791,10 @@ export function compose(row, opts) {
   if (typeof opts.hook === "string" && opts.hook.trim()) extra.hook = opts.hook.trim();
   /* Architects and local businesses: MARKETING's approved copy, under its guards. */
   var sector = isWebLead(row) && mode !== "dm" ? sectorOf(row) : null;
+  /* The agency rule « no NL or CH recipients » holds for surgeons too: the
+     post-release check found a plastic-surgeons-netherlands lead getting the
+     Dr letter. Only who gets the letter changes; its text does not. */
+  if (sector === "surgeon" && inNlOrCh(row)) return { subject: "", body: "", toName: "", noDraft: SECTOR_REFUSAL.country, sector: sector };
   if (sector === "architect" || sector === "local" || sector === "clinic") {
     if (typeof opts.subject === "string" && opts.subject.trim()) extra.subject = opts.subject.trim();
     var refusal = sectorRefusal(row, sector, mode, extra, opts.history);
