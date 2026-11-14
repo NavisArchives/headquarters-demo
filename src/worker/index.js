@@ -8,6 +8,7 @@ import { handleMissions } from './api/missions.js';
 import { handleTodos } from './api/todos.js';
 import { handleProspects } from './api/prospects.js';
 import { handleBriefing } from './briefing.js';
+import { handleReports } from './api/reports.js';
 import { handleIntake } from './intake.js';
 import { handleLeads } from './api/leads.js';
 import { handleGmail } from './api/gmail.js';
@@ -31,7 +32,7 @@ const keyCache = createKeyCache();
 // Every top-level route the single-page app answers to. Each one gets the
 // same shell (index.html) — the app's own router takes it from there.
 const INSTALL_PATHS = new Set(['/manifest.webmanifest', '/assets/icons/hq-192.png', '/assets/icons/hq-512.png', '/assets/icons/apple-touch-icon.png']);
-const SHELL_PATHS = new Set(['/', '/projects', '/missions', '/pipeline', '/leads', '/finance', '/admin']);
+const SHELL_PATHS = new Set(['/', '/projects', '/missions', '/pipeline', '/leads', '/finance', '/admin', '/reports']);
 // One shell route is not a fixed path: /finance/<id> is a printed invoice, and
 // the app's router reads the id out of the URL. Only digits — /finance/new is
 // not a route, and an id is never anything else.
@@ -183,6 +184,9 @@ export default {
 
     const briefing = await handleBriefing(request, env, url);
     if (briefing) return briefing;
+
+    const reports = await handleReports(request, env, url);
+    if (reports) return reports;
 
     const prospects = await handleProspects(request, env, url);
     if (prospects) return prospects;
