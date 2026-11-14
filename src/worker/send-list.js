@@ -41,6 +41,7 @@ export async function readSendList(db, { dataset, stage } = {}) {
     `SELECT l.uid, lower(trim(l.email)) AS email, l.name, l.languages, l.country, l.business,
             CASE WHEN json_valid(l.payload) THEN l.payload->>'$.extra.hook' END AS hook,
             CASE WHEN json_valid(l.payload) THEN l.payload->>'$.extra.code' END AS code,
+            CASE WHEN json_valid(l.payload) THEN l.payload->>'$.legal_form' END AS legal_form,
             COALESCE(s.stage, 'new') AS stage, s.sent_at, s.last_sent_at, s.last_reply_at, s.follow_up,
             (SELECT COUNT(*) FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'sent') AS sends,
             (SELECT e.detail FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'sent' ORDER BY e.at DESC, e.id DESC LIMIT 1) AS last_sent_detail,
@@ -48,7 +49,6 @@ export async function readSendList(db, { dataset, stage } = {}) {
             EXISTS (SELECT 1 FROM email_suppression es WHERE es.email = lower(trim(l.email))) AS suppressed
      FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid
      WHERE l.dataset = ? AND l.business <> 'Agencies'
-       AND lower(trim(COALESCE(l.country, ''))) NOT IN ('nl', 'ch', 'netherlands', 'the netherlands', 'nederland', 'switzerland', 'suisse', 'schweiz')
      ORDER BY l.score DESC, l.uid`,
   ).bind(key).all();
 
@@ -67,7 +67,20 @@ export async function readSendList(db, { dataset, stage } = {}) {
     inbox.get(h.email).push({ uid: h.uid, written: Number(h.written) === 1 });
   }
 
-  const all = (results ?? []).map((r) => {
+  // The cold-email rule (Andy, 14 Nov, CLAUDE.md §6): the Netherlands only for companies (B.V./N.V.,
+  // checked on the KvK: payload.legal_form; missing means not checked, so left out); Switzerland only
+  // one-by-one personalised emails, so its leads say so and never belong in an identical batch.
+  const country = (c) => String(c ?? '').trim().toLowerCase();
+  const isNL = (c) => ['nl', 'netherlands', 'the netherlands', 'nederland'].includes(country(c));
+  const isCH = (c) => ['ch', 'switzerland', 'suisse', 'schweiz'].includes(country(c));
+  const company = (form) => ['BV', 'NV'].includes(String(form ?? '').toUpperCase().replace(/[^A-Z]/g, ''));
+  let nlLeftOut = 0;
+  const allowed = (results ?? []).filter((r) => {
+    if (isNL(r.country) && !company(r.legal_form)) { nlLeftOut += 1; return false; }
+    return true;
+  });
+
+  const all = allowed.map((r) => {
     let languages = [];
     try { languages = JSON.parse(r.languages ?? '[]'); } catch { /* none */ }
     const sends = Number(r.sends ?? 0);
@@ -93,6 +106,8 @@ export async function readSendList(db, { dataset, stage } = {}) {
       // written to through, if any. Send to an inbox once, whichever lead it is filed under.
       inbox_leads: r.email ? (inbox.get(r.email)?.length ?? 1) : 0,
       inbox_written_via: r.email ? (inbox.get(r.email) ?? []).find((h) => h.uid !== r.uid && h.written)?.uid ?? null : null,
+      legal_form: r.legal_form ?? null,
+      personalised_only: isCH(r.country),
     };
   });
 
@@ -117,6 +132,8 @@ export async function readSendList(db, { dataset, stage } = {}) {
       with_hook: count((r) => r.hook),
       shared_inbox: count((r) => r.inbox_leads > 1),
       inbox_already_written: count((r) => r.inbox_written_via),
+      personalised_only: count((r) => r.personalised_only),
+      nl_left_out_not_a_company: nlLeftOut,
     },
     truncated: picked.length > MAX_ROWS,
     leads: picked.slice(0, MAX_ROWS),

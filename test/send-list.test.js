@@ -76,6 +76,31 @@ describe('one letter per inbox (NIRMATA, 14 Nov)', () => {
   }, 60000);
 });
 
+describe('the cold-email rule of 14 Nov: NL companies only, CH one by one', () => {
+  it('returns NL leads only as B.V. or N.V., and flags every Swiss lead as personalised only', async () => {
+    await withEnv(async (env, database) => {
+      const run = (sql, ...args) => database.prepare(sql).bind(...args).run();
+      await run("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('mixed', 'Plastic surgeons', 'M', 70, 50, 'x')");
+      const lead = (id, country, payload) => run(
+        `INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, languages, imported_at)
+         VALUES (?, 'mixed', ?, 'Plastic surgeons', ?, '', 'x', ?, ?, 80, 'Hot', ?, '["NL"]', 'x')`, `mixed/${id}`, id, id, country, `${id}@x.eu`, payload);
+      await lead('bv', 'Netherlands', JSON.stringify({ legal_form: 'B.V.' }));
+      await lead('nv', 'NL', JSON.stringify({ legal_form: 'nv' }));
+      await lead('eenmanszaak', 'Netherlands', JSON.stringify({ legal_form: 'eenmanszaak' }));
+      await lead('vof', 'Netherlands', JSON.stringify({ legal_form: 'v.o.f.' }));
+      await lead('unchecked', 'Netherlands', '{}');
+      await lead('zurich', 'Switzerland', '{}');
+      await lead('brussels', 'Belgium', '{}');
+      const body = await (await get(env, '?dataset=mixed')).json();
+      expect(body.leads.map((l) => l.uid.split('/')[1]).sort()).toEqual(['brussels', 'bv', 'nv', 'zurich']);
+      expect(body.leads.find((l) => l.uid.endsWith('/bv'))).toMatchObject({ legal_form: 'B.V.', personalised_only: false });
+      expect(body.leads.find((l) => l.uid.endsWith('/zurich'))).toMatchObject({ personalised_only: true });
+      expect(body.leads.find((l) => l.uid.endsWith('/brussels'))).toMatchObject({ personalised_only: false });
+      expect(body.counts).toMatchObject({ personalised_only: 1, nl_left_out_not_a_company: 3, in_list: 4 });
+    });
+  }, 60000);
+});
+
 describe('the send list', () => {
   it('gives LEADS every row of one list, with what a batch needs, and counts', async () => {
     await withEnv(async (env, database) => {
@@ -91,7 +116,7 @@ describe('the send list', () => {
         sends: 1, has_followup: false, replied: false, suppressed: false, sent_message_id: '<CA+abc123@mail.gmail.com>',
       });
       expect(JSON.stringify(body)).not.toContain('secret research');
-      expect(body.leads.some((l) => l.country === 'Netherlands')).toBe(false); // never NL or CH
+      expect(body.leads.some((l) => l.country === 'Netherlands')).toBe(false); // NL without a checked company form: left out (rule of 14 Nov)
       expect(body.leads.find((l) => l.uid.endsWith('/b'))).toMatchObject({ sends: 2, has_followup: true, lang: 'NL' }); // HQ's own rule: NL first in Belgium when they speak it
 
       expect(body.leads.find((l) => l.uid.endsWith('/c'))).toMatchObject({ replied: true, reply_thread_id: 't-777' });
