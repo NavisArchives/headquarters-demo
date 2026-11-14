@@ -85,15 +85,31 @@ export async function apiFetch(url, options = {}) {
   return body;
 }
 
+/* No answer within this long is a hung connection, not a slow one (audit D16,
+ * P3: on a café network the Add button stayed grey with nothing happening). */
+export const REQUEST_TIMEOUT_MS = 15_000;
+
+/** What a failed request says, in words Andy can act on (audit D16, P1, P2). */
+export function offlineMessage(error, online = globalThis.navigator?.onLine !== false) {
+  if (error?.name === 'AbortError') return 'No answer after 15 s: check the connection. Nothing was saved; what you typed is kept.';
+  if (!online) return 'No connection: nothing was saved. What you typed is kept on this device.';
+  return error?.message && error.message !== 'Failed to fetch' ? error.message : 'HQ could not be reached: nothing was saved. Try again in a moment.';
+}
+
 async function request(url, options, onRaw) {
   let response;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : null;
   try {
     response = await fetch(url, {
       ...options,
+      ...(controller && !options.signal ? { signal: controller.signal } : {}),
       headers: { Accept: 'application/json', ...(options.headers || {}) },
     });
   } catch (networkError) {
-    throw new ApiError(networkError?.message || 'network error', { status: 0 });
+    throw new ApiError(offlineMessage(networkError), { status: 0 });
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 
   if (response.status === 401 || response.status === 403) {

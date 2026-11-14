@@ -5,7 +5,7 @@ import { merge, macOnline } from './lib.js';
 import { el, clear, emptyState } from './dom.js';
 import { apiFetch, enableApiCache } from './api.js';
 import { watchLeadBatches } from './lead-batches-ui.js';
-import { closeAllModals } from './leads-ui.js';
+import { closeAllModals, toast } from './leads-ui.js';
 import { setIdentity, identity } from './identity.js';
 import { renderHQ } from './screens/hq.js';
 import { renderProjectsList, renderProjectDetail } from './screens/projects.js';
@@ -237,9 +237,12 @@ function renderNav(route) {
 
 function renderHeader() {
   const macBtn = document.getElementById('macbtn');
-  const online = macOnline(store.merged);
+  // Offline, nothing is known about the Mac: the chip says so instead of a
+  // green « online » from before the drop (audit D16, P2).
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const online = !offline && macOnline(store.merged);
   clear(macBtn);
-  const macText = online ? 'Mac online' : 'Mac not connected';
+  const macText = offline ? 'Offline' : online ? 'Mac online' : 'Mac not connected';
   macBtn.appendChild(el('i', `dot ${online ? 'd-ok' : 'd-bad'}`));
   // The words hide on the smallest phones (CSS); the title keeps them on hand.
   macBtn.appendChild(el('span', 'mac-label', macText));
@@ -318,13 +321,33 @@ async function loadShellData() {
 }
 
 function renderScreenError(error) {
-  const card = el('section', 'card');
+  const card = el('section', 'card screen-error');
+  // A way back that is not « reload the page » (audit D16, P2): it also
+  // happens by itself when the connection returns.
+  const again = el('button', 'btn primary', 'Try again');
+  again.type = 'button';
+  again.addEventListener('click', () => renderRoute());
   card.appendChild(emptyState(
     'This screen could not load',
-    error?.message || 'Something went wrong. Try reloading the page.',
+    error?.message || 'Something went wrong. Try again in a moment.',
+    again,
   ));
   return card;
 }
+
+/* Online and offline (audit D16, P2): say it once, keep the Mac chip honest,
+ * and bring back a screen that failed while the connection was gone. */
+window.addEventListener('offline', () => {
+  document.documentElement.classList.add('is-offline');
+  toast('No connection: what you type is kept on this device. HQ picks up again when you are back.');
+  if (store.shellLoaded && !safeViewId()) renderHeader();
+});
+window.addEventListener('online', () => {
+  document.documentElement.classList.remove('is-offline');
+  toast('Back online');
+  if (store.shellLoaded && !safeViewId()) renderHeader();
+  if (document.querySelector('#main .screen-error')) renderRoute();
+});
 
 async function renderRoute() {
   if (sessionEnded) {

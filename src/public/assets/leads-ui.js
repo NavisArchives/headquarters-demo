@@ -158,9 +158,13 @@ function onGlobalKeydown(event) {
   if (event.key !== 'Escape' || !stack.length) return;
   const target = event.target;
   const tag = (target?.tagName || '').toLowerCase();
-  // Escape out of a field first, the popup second — the old app's rule.
+  const top = stack[stack.length - 1];
+  // A pop-up with a guard (unsaved edits) closes from a field too, after
+  // asking when there is something to lose (audit D15, M9). Without one,
+  // Escape leaves the field first and the pop-up second — the old app's rule.
+  if (top.guarded) { top.requestClose(); return; }
   if (tag === 'input' || tag === 'textarea' || tag === 'select') { target.blur(); return; }
-  stack[stack.length - 1].close();
+  top.close();
 }
 
 function onPopState() {
@@ -172,7 +176,7 @@ function onPopState() {
  * fill, `close` tears it down, restores focus and unhooks the listeners.
  * Clicking the backdrop closes it; Escape closes the topmost one.
  */
-export function openModal({ className = '', label = '', onClose } = {}) {
+export function openModal({ className = '', label = '', onClose, guard = null } = {}) {
   if (!stack.length) {
     document.addEventListener('keydown', onGlobalKeydown);
     window.addEventListener('popstate', onPopState);
@@ -205,13 +209,17 @@ export function openModal({ className = '', label = '', onClose } = {}) {
     },
   };
 
+  // `guard()` answers whether it may close: a pop-up holding unsaved edits asks
+  // first, instead of a stray click on the backdrop dropping them (audit D15).
+  entry.guarded = typeof guard === 'function';
+  entry.requestClose = () => { if (!entry.guarded || guard()) entry.close(); };
   scrim.addEventListener('mousedown', (event) => {
-    if (event.target === scrim) entry.close();
+    if (event.target === scrim) entry.requestClose();
   });
 
   stack.push(entry);
   document.body.appendChild(scrim);
-  return { modal, scrim, close: entry.close };
+  return { modal, scrim, close: entry.close, requestClose: entry.requestClose };
 }
 
 /** Shut every modal — used when the screen itself goes away. */

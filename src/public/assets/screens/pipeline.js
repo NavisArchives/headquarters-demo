@@ -13,6 +13,7 @@ import { openClientView } from '../safe-view.js';
 import { estimate, priceText, PRICE_POINTS } from '../pricing.js';
 import { identity } from '../identity.js';
 import { zoneTimes, WORK_ZONES } from '../dates.js';
+import { readDraft, writeDraft, clearDraft } from '../drafts.js';
 
 /** Whose clock a meeting time is on (0030, audit C14): Brussels for Belgian clients by default. */
 function zonePick(value) {
@@ -602,7 +603,7 @@ export async function renderProspect(ctx = {}, id) {
         toast(error?.message || 'Could not save');
         return false;
       }
-      if (body.notes !== undefined && notesDraft === body.notes) notesDraft = null; // saved: the server's copy is the truth again
+      if (body.notes !== undefined && notesDraft === body.notes) { notesDraft = null; clearDraft(`prospect-notes:${id}`); } // saved: the server's copy is the truth again
       toast(message);
       try { await paint(); } catch (error) { toast(error?.message || 'Could not reload'); }
       return true;
@@ -947,8 +948,16 @@ export async function renderProspect(ctx = {}, id) {
     /* internal notes: never shown in safe view */
     const notes = card('Internal notes');
     const area = el('textarea', 'text-input pl-notes');
+    // Also kept on this device, so a reload or a dropped connection loses nothing (audit D15).
+    if (notesDraft === null) {
+      const kept = readDraft(`prospect-notes:${id}`);
+      if (kept && kept !== (p.notes || '')) notesDraft = kept; else if (kept) clearDraft(`prospect-notes:${id}`);
+    }
     area.value = notesDraft ?? (p.notes || '');
-    area.addEventListener('input', () => { notesDraft = area.value === (p.notes || '') ? null : area.value; });
+    area.addEventListener('input', () => {
+      notesDraft = area.value === (p.notes || '') ? null : area.value;
+      writeDraft(`prospect-notes:${id}`, notesDraft ?? '');
+    });
     area.rows = 6;
     area.setAttribute('aria-label', 'Internal notes');
     const saveNotes = el('button', 'btn small', 'Save notes');

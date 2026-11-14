@@ -5,6 +5,7 @@
 // Google Calendar pop-up.
 
 import { el } from './dom.js';
+import { keepDraft } from './drafts.js';
 import { apiFetch } from './api.js';
 import { copyText, openModal, toast } from './leads-ui.js';
 import { zoneTimes } from './dates.js';
@@ -232,6 +233,8 @@ export function quickAdd({ missionId = null, placeholder = 'Add a to-do…', onA
   const add = el('button', 'btn primary small', 'Add');
   add.type = 'submit';
   form.append(title, pick, due, add);
+  // A half-typed to-do survives a screen change, a reload or a failed save (audit D15, M9).
+  const draft = keepDraft(title, `todo-add:${missionId ?? 'home'}`);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const text = title.value.trim();
@@ -240,6 +243,7 @@ export function quickAdd({ missionId = null, placeholder = 'Add a to-do…', onA
     try {
       const todo = await todosApi.create({ title: text, due: due.value || null, mission_id: missionId });
       title.value = '';
+      draft.saved('');
       due.value = '';
       due.classList.remove('is-shown');
       showDate();
@@ -285,8 +289,18 @@ function labelled(label, control) {
  */
 export function openTodoEditor(todo, { missions = [], onSaved } = {}) {
   ensureTodosCss();
-  const { modal, close } = openModal({ className: 'narrow td-modal', label: 'Change to-do' });
-  modal.appendChild(modalHead('To do', 'Change to-do', close));
+  // Unsaved edits are never dropped by a stray tap on the backdrop or Escape:
+  // it asks first (audit D15, M9).
+  let fields = null;
+  const dirty = () => Boolean(fields) && (fields.title.value !== todo.title
+    || fields.due.value !== (todo.due ? String(todo.due).slice(0, 10) : '')
+    || fields.mission.value !== (todo.mission_id ? String(todo.mission_id) : '')
+    || fields.note.value !== (todo.note || ''));
+  const { modal, close, requestClose } = openModal({
+    className: 'narrow td-modal', label: 'Change to-do',
+    guard: () => !dirty() || window.confirm('Discard your changes to this to-do?'),
+  });
+  modal.appendChild(modalHead('To do', 'Change to-do', () => requestClose()));
 
   const title = el('input', 'text-input');
   title.type = 'text';
@@ -306,6 +320,7 @@ export function openTodoEditor(todo, { missions = [], onSaved } = {}) {
   const note = el('textarea', 'text-input');
   note.rows = 4;
   note.value = todo.note || '';
+  fields = { title, due, mission, note };
 
   const form = el('div', 'td-form');
   form.appendChild(labelled('What', title));
@@ -322,7 +337,7 @@ export function openTodoEditor(todo, { missions = [], onSaved } = {}) {
   save.type = 'button';
   const cancel = el('button', 'btn quiet', 'Cancel');
   cancel.type = 'button';
-  cancel.addEventListener('click', close);
+  cancel.addEventListener('click', () => requestClose());
   const del = el('button', 'btn quiet td-del', 'Delete');
   del.type = 'button';
   let armed = false;

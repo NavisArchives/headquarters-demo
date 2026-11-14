@@ -1,5 +1,6 @@
 import { apiFetch } from '../api.js';
 import { toast } from '../leads-ui.js';
+import { keepDraft } from '../drafts.js';
 import { input, button, send, notice } from '../forms.js';
 // Projects — the registry, grouped, with real status pills; and the project
 // detail screen at /p/<slug>.
@@ -873,8 +874,13 @@ export async function renderProjectDetail(ctx, slug) {
   const notesCard = el('section', 'card');
   notesCard.appendChild(el('p', 'eyebrow', 'Your notes'));
   const notes = input('', meta.notes, 'textarea');
+  // Notes not yet saved stay on this device (offline, a failed save, another
+  // screen) and come back here (audit D15, P1).
+  const notesDraft = keepDraft(notes.control, `project-notes:${slug}`, { serverValue: meta.notes || '' });
+  if (notesDraft.restored) queueMicrotask(() => toast('Your unsaved notes are back: Save notes to keep them'));
   notesCard.append(notes.wrap, button('Save notes', async () => {
     await send(`/api/projects/${slug}/meta`, 'PUT', { notes: notes.control.value, pinned: meta.pinned });
+    notesDraft.saved();
     toast('Notes saved');
   }, 'btn primary small'));
   pair.appendChild(notesCard);
