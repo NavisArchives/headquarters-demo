@@ -234,9 +234,11 @@ describe('opens', () => {
 });
 
 describe('dueReason', () => {
-  it('is due once a sent lead has been silent for a week', () => {
-    expect(dueReason(lead({ stage: 'sent', sent_at: '2026-09-13T09:00:00.000Z' }), NOW)).toBe('sent 7d ago');
-    expect(dueReason(lead({ stage: 'sent', sent_at: '2026-09-17T09:00:00.000Z' }), NOW)).toBe('');
+  it('goes by the follow-up date only: a sent lead without one is not due (audit C13)', () => {
+    // The server's cadence sets the date after each email and clears it when the
+    // sequence ends; a « sent a week ago » rule here counted leads Home did not.
+    expect(dueReason(lead({ stage: 'sent', sent_at: '2026-09-13T09:00:00.000Z' }), NOW)).toBe('');
+    expect(dueReason(lead({ stage: 'sent', sent_at: '2026-09-13T09:00:00.000Z', follow_up: '2026-09-20' }), NOW)).toBe('follow-up today');
   });
 
   it('is due when a follow-up date has arrived or passed', () => {
@@ -294,7 +296,8 @@ describe('matchesTile', () => {
     expect(matchesTile(lead(), 'opened', ctx)).toBe(true);
     expect(matchesTile(lead({ uid: 'x/y' }), 'opened', ctx)).toBe(false);
     expect(matchesTile(lead({ stage: 'replied' }), 'needsyou', ctx)).toBe(true);
-    expect(matchesTile(lead({ stage: 'sent', sent_at: '2026-09-01T09:00:00.000Z' }), 'due', ctx)).toBe(true);
+    expect(matchesTile(lead({ stage: 'sent', sent_at: '2026-09-01T09:00:00.000Z', follow_up: '2026-09-08' }), 'due', ctx)).toBe(true);
+    expect(matchesTile(lead({ stage: 'sent', sent_at: '2026-09-01T09:00:00.000Z' }), 'due', ctx)).toBe(false); // no date: the cadence ended
     expect(matchesTile(lead(), 'email', ctx)).toBe(true);
     expect(matchesTile(lead({ email: null }), 'email', ctx)).toBe(false);
     expect(matchesTile(lead({ verified: 'live-checked' }), 'live', ctx)).toBe(true);
@@ -412,7 +415,7 @@ describe('visibleLeads', () => {
 
 describe('roll-ups', () => {
   const leads = [
-    lead({ uid: 'a/a', business: 'UGC', stage: 'sent', sent_at: '2026-09-01T09:00:00.000Z' }),
+    lead({ uid: 'a/a', business: 'UGC', stage: 'sent', sent_at: '2026-09-01T09:00:00.000Z', follow_up: '2026-09-08' }),
     lead({ uid: 'b/b', business: 'UGC', stage: 'won', starred: 1 }),
     lead({ uid: 'c/c', business: 'Web design', stage: 'passed', email: null, verified: 'live-checked' }),
     lead({ uid: 'd/d', business: 'Web design', stage: 'shortlist' }),
@@ -689,3 +692,16 @@ describe('letterHtml open pixel', async () => {
     expect(letterHtml('Hi,\n\nText.\n\nThanks,\nAndy')).not.toContain('<img');
   });
 });
+
+describe('« Follow-up due » (audit C13)', () => {
+  it('reads most overdue first, not by fit', () => {
+    const due = [
+      lead({ uid: 'x/new', score: 99, stage: 'sent', follow_up: '2026-09-19' }),
+      lead({ uid: 'x/old', score: 10, stage: 'sent', follow_up: '2026-08-01' }),
+      lead({ uid: 'x/mid', score: 50, stage: 'sent', follow_up: '2026-09-01' }),
+    ];
+    const shown = visibleLeads(due, { tile: 'due', dims: {}, sort: 'fit' }, { now: NOW });
+    expect(shown.map((l) => l.uid)).toEqual(['x/old', 'x/mid', 'x/new']);
+  });
+});
+

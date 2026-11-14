@@ -85,7 +85,7 @@ export const TILES = Object.freeze([
   { v: 'star', label: 'Starred', glyph: '★', hint: 'your priorities' },
   { v: 'opened', label: 'Opened your email', glyph: '◉', hint: 'a mail client loaded the image' },
   { v: 'needsyou', label: 'Replies to act on', glyph: '↩', hint: 'they answered, or asked you something' },
-  { v: 'due', label: 'Follow-up due', glyph: '◷', hint: `sent ${FOLLOW_UP_DAYS}+ days ago, or dated` },
+  { v: 'due', label: 'Follow-up due', glyph: '◷', hint: 'their follow-up date has come' },
   { v: 'email', label: 'Has email', glyph: '✉', hint: 'a real inbox to write to' },
   { v: 'live', label: 'Live-checked', glyph: '✓', hint: 're-opened and confirmed' },
 ]);
@@ -268,14 +268,12 @@ export function openedToday(timestamps, now = Date.now()) {
  * Filters — the old app's matchesTile / matchesChips / matchesQuery.
  * ---------------------------------------------------------------- */
 
-/** "Sent seven days ago and still silent", or a follow-up date that has
- *  arrived. Won and passed are finished, so they are never due. */
+/** A follow-up date that has arrived. One rule, the server's (audit C13, O6):
+ *  the date is set by the 7/14 cadence after each email and cleared when the
+ *  sequence ends or they reply, so Home's « Follow up N » and this filter
+ *  always count the same leads. Won and passed are finished, never due. */
 export function dueReason(lead, now = Date.now()) {
   if (lead.stage === 'won' || lead.stage === 'passed') return '';
-  if (lead.stage === 'sent' && lead.sentAt) {
-    const days = daysSince(lead.sentAt, now);
-    if (days != null && days >= FOLLOW_UP_DAYS) return `sent ${days}d ago`;
-  }
   if (lead.followUp) {
     const days = daysSince(lead.followUp, now);
     if (days != null && days >= 0) {
@@ -390,6 +388,10 @@ export function visibleLeads(leads, state = {}, ctx = {}) {
     && matchesTile(lead, state.tile ?? null, ctx)
     && matchesDims(lead, state.dims, null)
     && matchesQuery(lead, state.q, state.serverHits));
+  // « Follow-up due » reads most overdue first, not by fit (audit C13, O6).
+  if (state.tile === 'due') {
+    return [...matched].sort((a, b) => String(a.followUp || '9999').localeCompare(String(b.followUp || '9999')) || String(a.uid).localeCompare(String(b.uid)));
+  }
   return sortLeads(matched, state.sort);
 }
 
