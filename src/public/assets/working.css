@@ -98,6 +98,8 @@
 .invoice-line > .field { margin:0; }
 .invoice-line .btn { align-self:end; }
 .prepay-box, .sub-form { margin:14px 0; padding:14px; border-radius:var(--r-sm); background:var(--soft-2); }
+.chase-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.paper .totals .paid-line span:last-child { white-space:nowrap; }
 .prepay-box[hidden] { display:none; }
 .sub-form > p:not(.label) { font-size:13.5px; color:var(--ink-2); line-height:1.5; margin:0 0 8px; }
 .totals-preview { margin-bottom:14px; }

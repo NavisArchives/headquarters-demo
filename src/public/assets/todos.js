@@ -95,9 +95,13 @@ export function homeItems({
     });
   }
   for (const inv of overdue) {
+    // Chased and put aside for a few days (audit B7): back on the list after.
+    if (inv.chase_snoozed_until && inv.chase_snoozed_until > today) continue;
     list.push({
       kind: 'link', title: `Chase ${inv.number}${inv.subject ? ` · ${inv.subject}` : ''}`, sub: 'Invoice not paid',
-      due: inv.due_on, to: Number.isInteger(inv.id) ? `/finance/${inv.id}` : '/finance', order: order++,
+      // The invoice's own dialog on Finance (record a payment, copy a reminder,
+      // snooze), not the A4 print view, which was a dead end (audit M3, P8).
+      due: inv.due_on, to: Number.isInteger(inv.id) ? `/finance?invoice=${inv.id}` : '/finance', order: order++,
     });
   }
   const proposed = missions.filter((m) => m.status === 'proposed').length;

@@ -1150,7 +1150,7 @@ const INVOICE_COLUMNS = [
   'id', 'number', 'series', 'seq', 'year', 'client_id', 'slug', 'subject', 'po_number', 'status',
   'issued_on', 'due_on', 'sent_on', 'paid_on', 'currency', 'vat_treatment',
   'subtotal_cents', 'vat_cents', 'total_cents', 'kind', 'request_cents', 'parent_id',
-  'notes', 'bank_account', 'billed_to', 'issuer_entity', 'source', 'created_at', 'updated_at',
+  'notes', 'bank_account', 'billed_to', 'issuer_entity', 'source', 'chase_snoozed_until', 'created_at', 'updated_at',
 ].join(', ');
 
 const INVOICE_WRITABLE = Object.freeze([
@@ -1910,6 +1910,21 @@ export async function markSent(db, id, on) {
  *  `invoices.paid_on` is then recomputed from the payments in one statement:
  *  the date the invoice became settled, or NULL while it is not. It is a
  *  cache of the payments, never an independent fact. */
+/** Puts an overdue invoice out of Home's « Chase » list for `days` days
+ *  (audit B7); 0 brings it back now. Only an issued, unvoided invoice. */
+export async function snoozeInvoiceChase(db, id, days, today = hqToday()) {
+  assertId(id);
+  const n = Number(days);
+  if (!Number.isInteger(n) || n < 0 || n > 30) throw new ValidationError('days must be a whole number from 0 to 30', 'days');
+  const row = await db.prepare('SELECT id, number, status FROM invoices WHERE id = ?').bind(id).first();
+  if (!row) return null;
+  if (row.number === null) throw new ValidationError('only an issued invoice can be chased', 'status');
+  if (row.status === 'void') throw new ValidationError('a void invoice is not chased', 'status');
+  const until = n === 0 ? null : addCalendarDays(today, n);
+  await db.prepare('UPDATE invoices SET chase_snoozed_until = ?, updated_at = ? WHERE id = ?').bind(until, nowIso(), id).run();
+  return getInvoice(db, id);
+}
+
 export async function recordPayment(db, invoiceId, input = {}) {
   assertId(invoiceId);
 

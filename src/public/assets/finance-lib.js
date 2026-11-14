@@ -430,3 +430,38 @@ export function nextNumberHint(invoices = [], client = null, { series = SERIES, 
   const mine = invoices.filter((invoice) => invoice.client_id === client.id && invoice.number).length + 1;
   return `${seq}.R.A.${initials}.${String(mine).padStart(2, '0')}`;
 }
+
+/* ---------- chasing an overdue invoice (audit B7, 14 Nov) ---------- */
+
+const REMINDER_LOCALE = { FR: 'fr-BE', NL: 'nl-BE', EN: 'en-IE' };
+
+/** Whole days between the due date and today (both YYYY-MM-DD). */
+export function daysLate(dueOn, today = dayOf()) {
+  if (!dueOn) return 0;
+  return Math.max(0, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${String(dueOn).slice(0, 10)}T00:00:00Z`)) / 86400000));
+}
+
+/**
+ * A short reminder Andy pastes into his own email. No link (the Gmail
+ * connector rewrites them) and no send button: he sends it himself. Money and
+ * dates in the language's own format.
+ */
+export function reminderText(invoice = {}, lang = 'FR') {
+  const l = REMINDER_LOCALE[lang] ? lang : 'EN';
+  const locale = REMINDER_LOCALE[l];
+  const money = new Intl.NumberFormat(locale, { style: 'currency', currency: invoice.currency || 'EUR' })
+    .format(Number(invoice.due_cents ?? invoice.requested_cents ?? invoice.total_cents ?? 0) / 100);
+  const day = (iso) => (iso
+    ? new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${String(iso).slice(0, 10)}T00:00:00Z`))
+    : '');
+  const n = invoice.number || '';
+  const issued = day(invoice.issued_on);
+  const due = day(invoice.due_on);
+  const text = {
+    FR: `Bonjour,\n\nPetit rappel concernant la facture ${n} du ${issued}, d'un montant de ${money}, arrivée à échéance le ${due}.\n\nPourriez-vous me dire quand le paiement est prévu ? S'il est déjà parti, merci, et ne tenez pas compte de ce message.\n\nBien à vous,\nAndy`,
+    NL: `Beste,\n\nEen korte herinnering voor factuur ${n} van ${issued}, voor een bedrag van ${money}, vervallen op ${due}.\n\nKunt u me laten weten wanneer de betaling gepland is? Is ze al vertrokken, dan alvast bedankt en mag u dit bericht negeren.\n\nMet vriendelijke groet,\nAndy`,
+    EN: `Hello,\n\nA quick reminder about invoice ${n} of ${issued}, for ${money}, which fell due on ${due}.\n\nCould you let me know when the payment is planned? If it has already gone out, thank you, and please ignore this message.\n\nKind regards,\nAndy`,
+  };
+  return text[l];
+}
+

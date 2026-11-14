@@ -20,8 +20,9 @@ import {
   FieldError, centsFromEuros, eurosFromCents, shortMoney, printMoney,
   amountParts, requestedCents, printTotalsRows, logoParts,
   formatDate, splitLine, joinLine, statusLabel, totalsRows, lineAmount,
-  nextNumberHint,
+  nextNumberHint, reminderText, daysLate,
 } from '../finance-lib.js';
+import { copyText, toast } from '../leads-ui.js';
 import { moneyByYear, paidIntoNames, invoiceYear } from '../finance-years.js';
 
 const base = '/api/finance';
@@ -369,6 +370,18 @@ export function paperDoc(invoice, issuer = {}) {
     const line = el('div', 'line');
     line.append(el('span', null, row.label), el('span', null, row.value));
     totals.append(line);
+  }
+  // What has been paid on it, and what is still due (audit B7): a reminder
+  // sent with the print then says the same thing as the client's own books.
+  if (invoice.number && invoice.status !== 'void' && invoice.payments?.length) {
+    for (const p of invoice.payments) {
+      const line = el('div', 'line paid-line');
+      line.append(el('span', null, `Paid ${formatDate(p.paid_on)}`), el('span', null, `−${printMoney(p.amount_cents)}`));
+      totals.append(line);
+    }
+    const due = el('div', 'grand balance-due');
+    due.append(el('span', 'l', Number(invoice.due_cents) > 0 ? 'Balance due' : 'Paid in full'), el('span', 'v', printMoney(Math.max(0, Number(invoice.due_cents ?? 0)))));
+    totals.append(due);
   }
   totalsWrap.append(totals);
 
@@ -886,6 +899,41 @@ async function openInvoice(ctx, id, state, refresh) {
 
 /** What an issued invoice offers: the facts, then the four things that can
  *  still happen to it, then the printed page. */
+/**
+ * Chasing an overdue invoice (audit B7, M3, P8): how late, how much, a reminder
+ * to paste into Andy's own email in the client's language, and a few days'
+ * rest from Home's list. Recording the payment is just below, in this dialog.
+ */
+function chaseBox(invoice, opts, reopen) {
+  const box = el('div', 'sub-form chase-box');
+  const late = daysLate(invoice.due_on);
+  box.append(el('p', 'label', `Overdue · ${late} day${late === 1 ? '' : 's'} late · ${shortMoney(invoice.due_cents)} due`));
+  const row = el('div', 'chase-actions');
+  for (const lang of ['FR', 'NL', 'EN']) {
+    row.append(action(`Copy reminder ${lang}`, () => copyText(reminderText(invoice, lang), `Reminder (${lang})`), { ...opts, cls: 'btn small' }));
+  }
+  box.append(row);
+  const rest = el('div', 'chase-actions');
+  const today = dayOf();
+  if (invoice.chase_snoozed_until && invoice.chase_snoozed_until > today) {
+    rest.append(action(`Snoozed until ${formatDate(invoice.chase_snoozed_until)} · put it back now`, async () => {
+      await send(`${base}/invoices/${invoice.id}/snooze`, 'POST', { days: 0 });
+      toast('Back on Home\'s chase list');
+      await reopen();
+    }, { ...opts, cls: 'btn small quiet' }));
+  } else {
+    for (const days of [3, 7]) {
+      rest.append(action(`Chased · snooze ${days} days`, async () => {
+        await send(`${base}/invoices/${invoice.id}/snooze`, 'POST', { days });
+        toast(`Off Home's chase list for ${days} days`);
+        await reopen();
+      }, { ...opts, cls: 'btn small quiet' }));
+    }
+  }
+  box.append(rest);
+  return box;
+}
+
 function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
   if (invoice.archive) return archivedInvoice(invoice, dialog, reopen);
   const wrap = el('div', 'issued');
@@ -909,6 +957,8 @@ function issuedInvoice(ctx, invoice, state, dialog, refresh, reopen) {
 
   const fields = {};
   const opts = { parent: dialog, fields };
+
+  if (invoice.overdue) wrap.append(chaseBox(invoice, opts, reopen));
 
   wrap.append(action('Open print view', () => {
     dialog.close();
@@ -1416,5 +1466,14 @@ export async function renderFinance(ctx) {
   root.append(head, totals, tabs, list, orders);
   ordersSection(navigate).then((card) => orders.replaceChildren(card)).catch(() => {});
   await refresh();
+  // Home's « Chase » links here with ?invoice=<id>: that invoice's dialog opens
+  // at once (audit B7), and the address goes back to plain /finance.
+  if (typeof window !== 'undefined' && window.location?.search) {
+    const asked = Number(new URLSearchParams(window.location.search).get('invoice'));
+    if (Number.isInteger(asked) && asked > 0) {
+      window.history?.replaceState?.(null, '', '/finance');
+      openInvoice(ctx, asked, state, refresh).catch((error) => toast(error?.message || 'That invoice could not be opened'));
+    }
+  }
   return root;
 }
