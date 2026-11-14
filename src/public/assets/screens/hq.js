@@ -533,11 +533,30 @@ export async function renderHQ(ctx) {
   requestAnimationFrame(measure);
 
   // Read the mailbox in the background; if it moved anything, draw Home again
-  // so the to-do list and the missions show who wrote last.
+  // so the to-do list and the missions show who wrote last. Never while Andy
+  // is in the middle of something (audit 13): a redraw closed open dialogs and
+  // wiped what he was typing. It waits until he is done, then redraws.
   autoSyncMailbox().then((result) => {
-    if (result && (result.applied || result.updated) && root.isConnected) {
+    if (!result || !(result.applied || result.updated)) return;
+    const redraw = () => {
+      if (!root.isConnected) return;
+      if (homeIsBusy(root)) { setTimeout(redraw, 1500); return; }
       ctx.navigate?.(window.location.pathname, { replace: true });
-    }
+    };
+    redraw();
   }).catch(() => {});
   return root;
+}
+
+/** True while a redraw would lose something: a dialog or pop-up is open, the
+ *  cursor is in a field, or a field on Home holds text that was not saved. */
+export function homeIsBusy(root, doc = document) {
+  if (doc.querySelector('.scrim, dialog[open], [role="dialog"]')) return true;
+  const active = doc.activeElement;
+  if (active && active !== doc.body && (active.isContentEditable || /^(input|textarea|select)$/i.test(active.tagName))) return true;
+  for (const field of root.querySelectorAll('input, textarea')) {
+    if (field.type === 'checkbox' || field.type === 'radio') continue;
+    if (field.value !== field.defaultValue) return true;
+  }
+  return false;
 }
