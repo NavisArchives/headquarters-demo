@@ -40,6 +40,18 @@ export function isWebLead(row) {
   var b = String((row && row.business) || "").trim().toLowerCase();
   return b !== "" && b !== "ugc";
 }
+/* The Dr letter is for plastic surgeons only (audit A2, 13 Nov): every website
+   lead used to get it, architects and law firms included. A surgeon is a lead
+   from one of the plastic-surgeons-<country> lists, whose business is
+   « Plastic surgeons »; their category says what kind of site they have, not
+   what they do. */
+export function isSurgeonLead(row) {
+  if (/^plastic-surgeons(-|$)/.test(String((row && row.dataset) || ""))) return true;
+  return String((row && row.business) || "").trim().toLowerCase() === "plastic surgeons";
+}
+/* What the pop-up says when a website lead has no letter of its own yet.
+   MARKETING writes that copy and NIRMATA checks it; HQ never improvises one. */
+export var NO_SECTOR_COPY = "No email for this sector yet: the Dr letter is for surgeons only. MARKETING is writing the copy for this kind of lead. You can write your own here.";
 export function brandFor(row) {
   return isWebLead(row) ? BRANDS.realis : BRANDS.archive;
 }
@@ -146,6 +158,9 @@ var HOOK = {
   }
 };
 
+function ownLine(row, lang) {
+  return (row.openingLine && row.openingLine[String(lang).toLowerCase()]) || "";
+}
 function hookFor(row, lang) {
   /* A line written for this exact lead, in their language, beats any template.
      data.json carries it as openingLine: {nl: "...", fr: "..."}. */
@@ -455,6 +470,10 @@ function fill(s, row, lang, extra, profile) {
           .replace(/\{\{name\}\}/g, name || (lang === "EN" ? "there" : ""))
           .replace(/\{\{brand\}\}/g, row.name)
           .replace(/\{\{hook\}\}/g, (extra && extra.hook) || hookFor(row, lang))
+          /* The « why them » line in Andy's own letters: only a sentence written
+             for this lead (typed in the pop-up, or its openingLine), never a
+             generic hook. Empty, the paragraph is dropped. */
+          .replace(/\{\{whyThem\}\}/g, (extra && extra.hook) || ownLine(row, lang) || "")
           .replace(/\{\{portfolio\}\}/g, p.portfolio || "[add your portfolio link in Your details]")
           .replace(/\{\{sig\}\}/g, signature(lang, p))
           .replace(/\{\{self\}\}/g, selfFor(row, lang))
@@ -505,9 +524,9 @@ var REALIS_SIGN = {
    surgeon with a site and one without get the same letter; only the subject
    differs. {{surname}} is the doctor's family name. */
 var REALIS_LETTER = {
-  FR: "Bonjour Docteur {{surname}},\n\nJ\u2019esp\u00e8re que vous allez bien.\n\nJe me permets de vous contacter au nom de Realis Studio, un studio bruxellois sp\u00e9cialis\u00e9 dans la conception et le d\u00e9veloppement de sites internet et de solutions digitales pour les chirurgiens plasticiens et les professionnels de la m\u00e9decine esth\u00e9tique.\n\nNous avons r\u00e9cemment r\u00e9alis\u00e9 le site du Dr Marc Aubin, en accordant une attention particuli\u00e8re \u00e0 la pr\u00e9sentation de son expertise et \u00e0 l\u2019exp\u00e9rience des patients.\n\nVous pouvez d\u00e9couvrir notre travail ici :\nhttps://www.docteuraubin.example\n\nNous d\u00e9veloppons \u00e9galement des outils sur mesure : chaque praticien dispose notamment d\u2019un espace de gestion pour modifier lui-m\u00eame ses interventions et les contenus de son site, \u00e0 tout moment.\n\nJe souhaitais savoir si vous envisagiez actuellement de cr\u00e9er ou de faire \u00e9voluer le site internet de votre cabinet.\n\nSi tel est le cas, je serais ravi d\u2019\u00e9changer avec vous afin de mieux comprendre vos besoins et de vous soumettre une proposition adapt\u00e9e.\n\nJe vous remercie pour votre attention.\n\nBien cordialement,\n\nAndy\nRealis Studio, Bruxelles\nhttps://realisstudio.com",
-  NL: "Beste dokter {{surname}},\n\nMijn naam is Andy en ik neem contact met u op namens Realis Studio, een Brusselse studio gespecialiseerd in het ontwerpen en ontwikkelen van websites en digitale oplossingen voor plastisch chirurgen en esthetische praktijken.\n\nOnlangs realiseerden we de website van Dr. Marc Aubin, met bijzondere aandacht voor de presentatie van zijn expertise en de gebruikservaring van pati\u00ebnten.\n\nU kunt ons werk hier bekijken:\nhttps://www.docteuraubin.example\n\nWe ontwikkelen ook tools op maat: zo krijgt u een eigen beheeromgeving om zelf uw behandelingen en de inhoud van uw website aan te passen, wanneer u maar wilt.\n\nIk vroeg me af of u momenteel overweegt om een nieuwe website te laten ontwikkelen of uw bestaande website te vernieuwen.\n\nMocht u interesse hebben, dan bespreek ik graag kort uw wensen om u vervolgens een voorstel op maat te kunnen bezorgen.\n\nMet vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\nhttps://realisstudio.com",
-  EN: "Dear Dr {{surname}},\n\nI hope you are well.\n\nI am writing on behalf of Realis Studio, a Brussels-based studio specialising in the design and development of websites and digital tools for plastic surgeons and aesthetic medicine professionals.\n\nWe recently created the website of Dr Marc Aubin, with particular attention to the presentation of his expertise and to the patient experience.\n\nYou can see our work here:\nhttps://www.docteuraubin.example\n\nWe also build tailor-made software: each practitioner gets their own management space to update their procedures and website content themselves, whenever they like.\n\nI wanted to ask whether you are currently considering creating a new website for your practice or updating your existing one.\n\nIf so, I would be glad to speak with you to better understand your needs and send you a tailored proposal.\n\nThank you for your attention.\n\nKind regards,\n\nAndy\nRealis Studio, Brussels\nhttps://realisstudio.com"
+  FR: "Bonjour Docteur {{surname}},\n\nJ\u2019esp\u00e8re que vous allez bien.\n\nJe me permets de vous contacter au nom de Realis Studio, un studio bruxellois sp\u00e9cialis\u00e9 dans la conception et le d\u00e9veloppement de sites internet et de solutions digitales pour les chirurgiens plasticiens et les professionnels de la m\u00e9decine esth\u00e9tique.\n\n{{whyThem}}\n\nNous avons r\u00e9cemment r\u00e9alis\u00e9 le site du Dr Marc Aubin, en accordant une attention particuli\u00e8re \u00e0 la pr\u00e9sentation de son expertise et \u00e0 l\u2019exp\u00e9rience des patients.\n\nVous pouvez d\u00e9couvrir notre travail ici :\nhttps://www.docteuraubin.example\n\nNous d\u00e9veloppons \u00e9galement des outils sur mesure : chaque praticien dispose notamment d\u2019un espace de gestion pour modifier lui-m\u00eame ses interventions et les contenus de son site, \u00e0 tout moment.\n\nJe souhaitais savoir si vous envisagiez actuellement de cr\u00e9er ou de faire \u00e9voluer le site internet de votre cabinet.\n\nSi tel est le cas, je serais ravi d\u2019\u00e9changer avec vous afin de mieux comprendre vos besoins et de vous soumettre une proposition adapt\u00e9e.\n\nJe vous remercie pour votre attention.\n\nBien cordialement,\n\nAndy\nRealis Studio, Bruxelles\nhttps://realisstudio.com",
+  NL: "Beste dokter {{surname}},\n\nMijn naam is Andy en ik neem contact met u op namens Realis Studio, een Brusselse studio gespecialiseerd in het ontwerpen en ontwikkelen van websites en digitale oplossingen voor plastisch chirurgen en esthetische praktijken.\n\n{{whyThem}}\n\nOnlangs realiseerden we de website van Dr. Marc Aubin, met bijzondere aandacht voor de presentatie van zijn expertise en de gebruikservaring van pati\u00ebnten.\n\nU kunt ons werk hier bekijken:\nhttps://www.docteuraubin.example\n\nWe ontwikkelen ook tools op maat: zo krijgt u een eigen beheeromgeving om zelf uw behandelingen en de inhoud van uw website aan te passen, wanneer u maar wilt.\n\nIk vroeg me af of u momenteel overweegt om een nieuwe website te laten ontwikkelen of uw bestaande website te vernieuwen.\n\nMocht u interesse hebben, dan bespreek ik graag kort uw wensen om u vervolgens een voorstel op maat te kunnen bezorgen.\n\nMet vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\nhttps://realisstudio.com",
+  EN: "Dear Dr {{surname}},\n\nI hope you are well.\n\nI am writing on behalf of Realis Studio, a Brussels-based studio specialising in the design and development of websites and digital tools for plastic surgeons and aesthetic medicine professionals.\n\n{{whyThem}}\n\nWe recently created the website of Dr Marc Aubin, with particular attention to the presentation of his expertise and to the patient experience.\n\nYou can see our work here:\nhttps://www.docteuraubin.example\n\nWe also build tailor-made software: each practitioner gets their own management space to update their procedures and website content themselves, whenever they like.\n\nI wanted to ask whether you are currently considering creating a new website for your practice or updating your existing one.\n\nIf so, I would be glad to speak with you to better understand your needs and send you a tailored proposal.\n\nThank you for your attention.\n\nKind regards,\n\nAndy\nRealis Studio, Brussels\nhttps://realisstudio.com"
 };
 
 var REALIS_NO_SITE = {
@@ -556,6 +575,7 @@ function tplFor(row, lang) {
      changes the opening sentence: whether they already have a site. The older
      generated variants are kept below for reference but no longer sent. */
   if (seg === "webdesign") {
+    if (!isSurgeonLead(row)) return null; /* never the Dr letter to another sector */
     var set = hasSite(row) ? REALIS_HAS_SITE : REALIS_NO_SITE;
     return set[lang] || set.EN;
   }
@@ -565,6 +585,7 @@ function tplFor(row, lang) {
 
 function draft(row, lang, extra, profile) {
   var t = tplFor(row, lang);
+  if (!t) return null;
   return { subject: fill(t.subject, row, lang, extra, profile), body: noPlaceholders(fill(t.body, row, lang, extra, profile)) };
 }
 
@@ -585,7 +606,10 @@ function dmDraft(row, lang, extra, profile) {
 }
 function followUp(row, lang, extra, profile) {
   var set = FOLLOWUP;
-  if (isWebLead(row)) set = REALIS_FOLLOWUP;
+  if (isWebLead(row)) {
+    if (!isSurgeonLead(row)) return null; /* the Realis nudge says « Dr » too */
+    set = REALIS_FOLLOWUP;
+  }
   var f = set[lang] || set.EN;
   /* "Re: " must quote the subject the first email actually carried. Without
      this it quoted the lead's own name, so a reply thread read
@@ -625,9 +649,11 @@ export function compose(row, opts) {
   }
   if (mode === "followup") {
     var f = followUp(row, lang, extra, profile);
+    if (!f) return { subject: "", body: "", toName: nameFor(row, extra), noDraft: NO_SECTOR_COPY };
     return { subject: f.subject, body: f.body, toName: nameFor(row, extra) };
   }
   var d = draft(row, lang, extra, profile);
+  if (!d) return { subject: "", body: "", toName: nameFor(row, extra), noDraft: NO_SECTOR_COPY };
   return { subject: d.subject, body: d.body, toName: nameFor(row, extra) };
 }
 

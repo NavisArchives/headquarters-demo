@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import * as outreachModule from '../src/shared/outreach.js';
-import { langsFor, segmentFor, SEGMENT_LABEL, DEFAULT_PROFILE, compose, hasSite } from '../src/shared/outreach.js';
+import { langsFor, segmentFor, SEGMENT_LABEL, DEFAULT_PROFILE, compose, hasSite, isSurgeonLead, NO_SECTOR_COPY } from '../src/shared/outreach.js';
 
 function row(overrides) {
   return Object.assign({
@@ -105,9 +105,11 @@ describe('DEFAULT_PROFILE', () => {
 });
 
 describe('compose', () => {
+  // A surgeon: the only website lead with a letter of its own (audit A2).
   const webRow = row({
     business: 'Web design',
-    category: 'Architecture practice',
+    dataset: 'plastic-surgeons-belgium',
+    category: 'Own practice site',
     country: 'Belgium',
     languages: ['NL', 'FR', 'EN'],
     evidence: 'saw their open creator programme accepting applications'
@@ -149,9 +151,22 @@ describe('compose', () => {
     for (const h of HOOKS) expect(fr.body).not.toContain(h);
   });
 
-  it('ignores a supplied hook for a Realis lead, because the templates have no slot for it', () => {
-    const out = compose(webRow, { lang: 'EN', mode: 'email', hook: 'A line that must not appear.' });
-    expect(out.body).not.toContain('A line that must not appear.');
+  // O2 (audit, 13 Nov): the « why them » line has its own paragraph in Andy's letter.
+  it('puts the line typed for this lead in its own paragraph, after the introduction', () => {
+    const out = compose(webRow, { lang: 'EN', mode: 'email', hook: 'Your rhinoplasty page reads beautifully.' });
+    const paras = out.body.split('\n\n');
+    const at = paras.indexOf('Your rhinoplasty page reads beautifully.');
+    expect(at).toBeGreaterThan(0);
+    expect(paras[at - 1]).toContain('Realis Studio');
+    expect(paras[at + 1]).toContain('Marc Aubin');
+  });
+
+  it('uses the lead\'s own opening line, and never a generic hook', () => {
+    const own = compose({ ...webRow, openingLine: { fr: 'Votre page sur la rhinoplastie est très claire.' } }, { lang: 'FR', mode: 'email' });
+    expect(own.body).toContain('Votre page sur la rhinoplastie est très claire.');
+    const none = compose(webRow, { lang: 'EN', mode: 'email' });
+    expect(none.body).not.toMatch(/creator programme|\{\{|\n\n\n/);
+    expect(none.body.split('\n\n').every((p) => p.trim())).toBe(true);
   });
 
   it('produces subject and body in the requested language', () => {
@@ -256,7 +271,7 @@ describe('French typographic non-breaking spaces', () => {
 
 describe('two brands, never mixed', () => {
   const { BRANDS, brandFor, profileFor } = outreachModule;
-  const web = row({ business: 'Web design', name: 'Studio X', country: 'Belgium', languages: ['FR', 'NL', 'EN'] });
+  const web = row({ business: 'Web design', dataset: 'plastic-surgeons-belgium', name: 'Studio X', country: 'Belgium', languages: ['FR', 'NL', 'EN'] });
   const ugc = row({ business: 'UGC', name: 'Glow Co', category: 'Beauty Brand', country: 'Belgium', languages: ['NL', 'EN'] });
 
   it('routes website leads to Realis Studio and UGC to andyssarchives', () => {
@@ -471,5 +486,44 @@ describe('Realis templates: subject, opening and sign-off per language and varia
     expect(compose(hasSiteLead('EN'), { lang: 'EN' }).body.startsWith('Dear Dr Y,')).toBe(true);
     expect(compose(hasSiteLead('FR'), { lang: 'FR' }).body.startsWith('Bonjour Docteur Y,')).toBe(true);
     expect(compose(hasSiteLead('NL'), { lang: 'NL' }).body.startsWith('Beste dokter Y,')).toBe(true);
+  });
+});
+
+describe('the Dr letter goes to surgeons only (audit A2)', () => {
+  const architect = row({ business: 'Web design', dataset: 'architects-brussels', name: 'Atelier Nord', category: 'Architecture practice', languages: ['FR', 'NL', 'EN'] });
+  const lawFirm = row({ business: 'Web design', dataset: 'law-firms-be', name: 'Cabinet X', category: 'Law firm', languages: ['FR'] });
+
+  it('knows a surgeon by the list or the business', () => {
+    expect(isSurgeonLead(row({ business: 'Web design', dataset: 'plastic-surgeons-belgium' }))).toBe(true);
+    expect(isSurgeonLead(row({ business: 'Plastic surgeons' }))).toBe(true);
+    expect(isSurgeonLead(architect)).toBe(false);
+    expect(isSurgeonLead(row({ business: 'Web design', dataset: 'plastic-surgeons-fake-prefix-x' }))).toBe(true);
+    expect(isSurgeonLead(row({ business: 'Web design', dataset: 'not-plastic-surgeons' }))).toBe(false);
+  });
+
+  for (const lead of [architect, lawFirm]) {
+    for (const mode of ['email', 'followup']) {
+      it(`gives ${lead.name} no ${mode} draft, and says why`, () => {
+        for (const lang of ['FR', 'NL', 'EN']) {
+          const out = compose(lead, { lang, mode });
+          expect(out.subject).toBe('');
+          expect(out.body).toBe('');
+          expect(out.noDraft).toBe(NO_SECTOR_COPY);
+          expect(`${out.subject}${out.body}`).not.toMatch(/\bDr\b|Docteur|dokter/);
+        }
+      });
+    }
+  }
+
+  it('keeps a saved draft: Andy\'s own words for that lead', () => {
+    const out = compose(architect, { lang: 'FR', mode: 'email', draft: { subject: 'Votre site', body: 'Bonjour,\n\nMon texte.' } });
+    expect(out.body).toContain('Mon texte.');
+    expect(out.noDraft).toBeUndefined();
+  });
+
+  it('still writes the surgeon letter to a surgeon', () => {
+    const out = compose(row({ business: 'Plastic surgeons', name: 'Dr Jan Peeters', languages: ['NL'] }), { lang: 'NL', mode: 'email' });
+    expect(out.subject).toContain('Ter attentie van Dr');
+    expect(out.noDraft).toBeUndefined();
   });
 });

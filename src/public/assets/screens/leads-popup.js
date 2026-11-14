@@ -1015,6 +1015,9 @@ export function openLeadPopup(leads, startIndex, host) {
       const lang = languages.includes(ui.lang) ? ui.lang : languages[0];
       ui.lang = lang;
       composed = await fetchCompose(lang, ui.mode);
+      // A website lead outside surgery has no letter yet (audit A2): say why,
+      // in a pop-up, and leave the fields empty for Andy's own words.
+      if (composed?.noDraft) toast(composed.noDraft);
       fromServer = true;
     } catch (error) {
       loadError = errorText(error);

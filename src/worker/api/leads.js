@@ -269,6 +269,7 @@ async function handleCompose(env, uid, url) {
 
   return json({
     subject: composed.subject, body: composed.body, toName: composed.toName ?? '', designedHtml,
+    ...(composed.noDraft ? { noDraft: composed.noDraft } : {}),
     from: signedAs.email, brand: signedAs.studio, pixelUrl,
   });
 }
