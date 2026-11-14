@@ -161,12 +161,14 @@ describe('compose', () => {
     expect(paras[at + 1]).toContain('Marc Aubin');
   });
 
-  it('uses the lead\'s own opening line, and never a generic hook', () => {
-    const own = compose({ ...webRow, openingLine: { fr: 'Votre page sur la rhinoplastie est très claire.' } }, { lang: 'FR', mode: 'email' });
-    expect(own.body).toContain('Votre page sur la rhinoplastie est très claire.');
+  it('uses only the line Andy typed: never the lead\'s openingLine, never a generic hook', () => {
+    const research = compose({ ...webRow, openingLine: { fr: 'Votre page sur la rhinoplastie est très claire.' } }, { lang: 'FR', mode: 'email' });
+    expect(research.body).not.toContain('Votre page sur la rhinoplastie');
     const none = compose(webRow, { lang: 'EN', mode: 'email' });
     expect(none.body).not.toMatch(/creator programme|\{\{|\n\n\n/);
     expect(none.body.split('\n\n').every((p) => p.trim())).toBe(true);
+    // With an openingLine and no typed line, the letter is the same as with neither.
+    expect(compose({ ...webRow, openingLine: { en: 'A research line.' } }, { lang: 'EN', mode: 'email' })).toEqual(none);
   });
 
   it('produces subject and body in the requested language', () => {

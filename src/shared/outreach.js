@@ -158,9 +158,6 @@ var HOOK = {
   }
 };
 
-function ownLine(row, lang) {
-  return (row.openingLine && row.openingLine[String(lang).toLowerCase()]) || "";
-}
 function hookFor(row, lang) {
   /* A line written for this exact lead, in their language, beats any template.
      data.json carries it as openingLine: {nl: "...", fr: "..."}. */
@@ -470,10 +467,11 @@ function fill(s, row, lang, extra, profile) {
           .replace(/\{\{name\}\}/g, name || (lang === "EN" ? "there" : ""))
           .replace(/\{\{brand\}\}/g, row.name)
           .replace(/\{\{hook\}\}/g, (extra && extra.hook) || hookFor(row, lang))
-          /* The « why them » line in Andy's own letters: only a sentence written
-             for this lead (typed in the pop-up, or its openingLine), never a
-             generic hook. Empty, the paragraph is dropped. */
-          .replace(/\{\{whyThem\}\}/g, (extra && extra.hook) || ownLine(row, lang) || "")
+          /* The « why them » line in Andy's own letters: only the sentence he
+             typed in the pop-up (Andy, 14 Nov). Never a lead's openingLine (a
+             research agent wrote those) and never a generic hook. Empty, the
+             paragraph is dropped, so the letter is byte for byte his template. */
+          .replace(/\{\{whyThem\}\}/g, (extra && extra.hook) || "")
           .replace(/\{\{portfolio\}\}/g, p.portfolio || "[add your portfolio link in Your details]")
           .replace(/\{\{sig\}\}/g, signature(lang, p))
           .replace(/\{\{self\}\}/g, selfFor(row, lang))
