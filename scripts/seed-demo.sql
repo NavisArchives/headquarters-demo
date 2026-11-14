@@ -36,6 +36,17 @@ INSERT INTO lead_state (uid, stage, starred, notes, follow_up, looked_at, sent_a
  ('ugc-brands-demo/velvet-home', 'new', 0, '', NULL, NULL, NULL, NULL, '2026-09-01T09:00:00Z'),
  ('ugc-brands-demo/brasserie-nova', 'passed', 0, 'Budget too small.', NULL, '2026-09-08T10:00:00Z', NULL, NULL, '2026-09-08T10:30:00Z');
 
+-- Fictional sends, so Reports has a funnel (0031: batch and template as fields).
+DELETE FROM lead_events WHERE detail LIKE 'demo send%';
+INSERT INTO lead_events (uid, kind, detail, at, batch, template) VALUES
+ ('web-redesign-demo/atelier-meridian', 'sent', 'demo send', '2026-09-19T09:30:00Z', '2026-09-19-web', 'redesign-letter'),
+ ('web-redesign-demo/clinique-aurore', 'sent', 'demo send', '2026-09-16T09:00:00Z', '2026-09-16-web', 'redesign-letter'),
+ ('web-redesign-demo/maison-verhoeven', 'sent', 'demo send', '2026-09-11T09:00:00Z', '2026-09-11-web', 'redesign-short'),
+ ('web-redesign-demo/maison-verhoeven', 'sent', 'demo send', '2026-09-18T09:00:00Z', '2026-09-18-followup', 'followup'),
+ ('ugc-brands-demo/lumen-skincare', 'sent', 'demo send', '2026-08-21T09:00:00Z', '2026-08-21-ugc', 'ugc-pitch'),
+ ('ugc-brands-demo/ferme-du-soleil', 'sent', 'demo send', '2026-09-19T11:00:00Z', '2026-09-19-ugc', 'ugc-pitch'),
+ ('ugc-brands-demo/north-creators', 'sent', 'demo send', '2026-09-12T12:00:00Z', '2026-09-12-ugc', 'ugc-pitch');
+
 INSERT INTO missions (title, detail, slug, status, blocked_on, due, position, created_at, updated_at, done_at) VALUES
  ('Send Clinique Aurore the proposal for procedure pages and booking', 'They replied on Friday asking for scope and a price for twelve procedure pages plus online booking. Two-page proposal, FR.', NULL, 'in_progress', NULL, '2026-09-24', 1, '2026-09-20T14:20:00Z', '2026-09-21T08:00:00Z', NULL),
  ('Prepare the Thursday call with Maison Verhoeven', 'Rooms, restaurant and events on one site in NL, FR and EN; booking without the widget. Bring two references.', NULL, 'in_progress', NULL, '2026-09-25', 2, '2026-09-19T09:00:00Z', '2026-09-21T08:00:00Z', NULL),

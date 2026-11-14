@@ -742,6 +742,29 @@ export async function renderProspect(ctx = {}, id) {
     if (p.next_tz && /T\d{2}:\d{2}/.test(String(p.next_at))) next.appendChild(el('p', 'pl-when pl-clock', zoneTimes(p.next_at, p.next_tz)));
     left2.appendChild(next);
 
+    /* what the deal is worth (0031, audit E18): the pipeline's value on Reports */
+    const worth = card('Value · €');
+    const worthForm = el('div', 'pl-next pl-worth');
+    const amount = el('input', 'text-input');
+    amount.type = 'number';
+    amount.min = '0';
+    amount.step = '1';
+    amount.inputMode = 'decimal';
+    amount.placeholder = 'What the deal is worth (€)';
+    amount.setAttribute('aria-label', 'Deal value in euros');
+    amount.value = p.value_cents == null ? '' : String(Math.round(p.value_cents / 100));
+    const saveWorth = el('button', 'btn small', 'Save');
+    saveWorth.type = 'button';
+    saveWorth.addEventListener('click', () => {
+      const raw = amount.value.trim();
+      const euros = raw === '' ? null : Number(raw);
+      if (euros !== null && (!Number.isFinite(euros) || euros < 0)) { toast('The value is a positive amount in euros'); return; }
+      patch({ value_cents: euros === null ? null : Math.round(euros * 100) }, euros === null ? 'Value cleared' : 'Value saved');
+    });
+    worthForm.append(amount, saveWorth);
+    worth.appendChild(worthForm);
+    left2.appendChild(worth);
+
     /* the client this onboarding is for (0021): linked, it leaves the pipeline */
     const forClient = card('Client');
     const pick = el('select', 'text-input');

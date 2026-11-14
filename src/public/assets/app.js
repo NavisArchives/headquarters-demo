@@ -13,6 +13,7 @@ import { renderMissions } from './screens/missions.js';
 import { renderLeads } from './screens/leads.js';
 import { renderFinance, renderInvoicePage, invoiceFonts } from './screens/finance.js';
 import { renderAdmin } from './screens/admin.js';
+import { renderReports } from './screens/reports.js';
 import { renderPipeline, renderProspect } from './screens/pipeline.js';
 import { renderOnboarding } from './screens/onboarding.js';
 import { safeViewId, safePath, enterSafeView, leaveSafeView, holdButton, onboardingIdIn } from './safe-view.js';
@@ -76,6 +77,8 @@ const NAV = [
   { path: '/leads', label: 'Leads', short: 'Leads', icon: 'leads', match: (r) => r.name === 'leads' },
   { path: '/pipeline', label: 'Pipeline', short: 'Pipeline', icon: 'pipeline', match: (r) => ['pipeline', 'prospect', 'onboarding'].includes(r.name) },
   { path: '/finance', label: 'Finance', short: 'Finance', icon: 'finance', more: true, match: (r) => r.name === 'finance' || r.name === 'invoice' },
+  // The numbers (audit E18): funnel, pipeline value, money by month. Under « More » on a phone.
+  { path: '/reports', label: 'Reports', short: 'Reports', icon: 'reports', more: true, match: (r) => r.name === 'reports' },
 ];
 
 // 24px line icons for the phone bar (stroke = currentColor), as [tag, attributes].
@@ -89,6 +92,7 @@ const NAV_ICONS = {
   pipeline: [['rect', { x: 3.5, y: 4, width: 4.5, height: 16, rx: 1.5 }], ['rect', { x: 9.75, y: 4, width: 4.5, height: 11, rx: 1.5 }], ['rect', { x: 16, y: 4, width: 4.5, height: 7, rx: 1.5 }]],
   finance: [P('M17.5 6.6A7 7 0 1 0 17.5 17.4'), P('M4.5 10.5h8.5M4.5 13.5h8.5')],
   more: [DOT(5.5), DOT(12), DOT(18.5)],
+  reports: [P('M4 20V10'), P('M10 20V4'), P('M16 20v-7'), P('M3 20.5h18')],
 };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -165,6 +169,7 @@ function parseRoute(pathname) {
   const invoice = pathname.match(/^\/finance\/(\d+)$/);
   if (invoice) return { name: 'invoice', id: invoice[1] };
   if (pathname === '/admin') return { name: 'admin' };
+  if (pathname === '/reports') return { name: 'reports' };
   return { name: 'hq' };
 }
 
@@ -285,7 +290,7 @@ window.addEventListener('popstate', () => renderRoute());
  * at once, and the header is drawn again when the two land. */
 // The screens that read nothing from it (store, merged, status); every other
 // route, the unknown ones included (they draw Home), waits for it.
-const OWN_DATA = new Set(['leads', 'pipeline', 'prospect', 'onboarding', 'finance', 'invoice']);
+const OWN_DATA = new Set(['leads', 'pipeline', 'prospect', 'onboarding', 'finance', 'invoice', 'reports']);
 let shellReady = Promise.resolve();
 
 /** A screen still loading, after a short wait: bars, no words. */
@@ -407,6 +412,7 @@ async function renderRoute() {
       case 'finance': content = await renderFinance(ctx); break;
       case 'invoice': content = await renderInvoicePage(ctx, route.id); break;
       case 'admin': content = renderAdmin(ctx); break;
+      case 'reports': content = await renderReports(ctx); break;
       case 'pipeline': content = await renderPipeline(ctx); break;
       case 'prospect': content = await renderProspect(ctx, route.id); break;
       case 'onboarding': content = await renderOnboarding(ctx, route.id, { safe: Boolean(safeId) }); break;

@@ -1087,6 +1087,29 @@
     .td-check { min-width: 44px !important; }
     .card .eyebrow a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
   }
+
+  /* Reports (audit E18) */
+  .reports .rep-tabs { margin: 6px 0 12px; }
+  .reports > .grid { margin-top: var(--gap, 16px); }
+  .reports .rep-table { overflow-x: auto; }
+  .reports .rep-table table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .reports .rep-table th {
+    text-align: left; font-family: var(--mono); font-size: var(--micro); font-weight: 500;
+    letter-spacing: .11em; text-transform: uppercase; color: var(--muted);
+    padding: 0 12px 11px; border-bottom: 1px solid var(--line);
+  }
+  .reports .rep-table td { padding: 11px 12px; border-bottom: 1px solid var(--line-soft); }
+  .reports .rep-table tbody tr.is-total td { border-bottom: 0; border-top: 1px solid var(--line); font-weight: 500; }
+  .reports .rep-table td:not(:first-child), .reports .rep-table th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .reports .rep-table .pct { color: var(--muted); margin-left: 6px; }
+  @media (max-width: 620px) {
+    .reports .rep-table th, .reports .rep-table td { padding-left: 6px; padding-right: 6px; }
+    .reports .rep-table .pct { display: block; margin-left: 0; font-size: var(--micro); }
+    /* the funnel keeps Sent, Replied and Won on a phone: the columns fit, nothing scrolls sideways */
+    .reports .rep-funnel th:nth-child(3), .reports .rep-funnel td:nth-child(3),
+    .reports .rep-funnel th:nth-child(5), .reports .rep-funnel td:nth-child(5) { display: none; }
+    .reports .rep-funnel td:first-child { overflow-wrap: anywhere; }
+  }
 </style>
 <link rel="stylesheet" href="/assets/working.css">
 <link rel="stylesheet" href="/assets/myinfo.css">
