@@ -124,9 +124,10 @@ export default {
     // `/assets/*`, which reaches the Worker because run_worker_first is on,
     // never pays for the query at all.
     let regPromise = null;
-    const getReg = () => (regPromise ??= demo
-      ? Promise.resolve({ registry: demoRegistry, skipped: [], degraded: false })
-      : effectiveRegistry(env, fileRegistry));
+    // The demo merges its own throwaway database's projects over the demo
+    // file, as live does over projects.json: a project made by Accept quote
+    // there used to vanish (« No such project », audit A6/M4; live unaffected).
+    const getReg = () => (regPromise ??= effectiveRegistry(env, demo ? demoRegistry : fileRegistry));
 
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
       const origin = request.headers.get('Origin');

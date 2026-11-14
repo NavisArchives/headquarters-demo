@@ -12,7 +12,7 @@ import fileRegistry from '../projects.json';
 import * as db from '../src/worker/db.js';
 import * as orders from '../src/worker/orders-db.js';
 import * as store from '../src/worker/registry-store.js';
-import { listProspects } from '../src/worker/prospects-db.js';
+import { listProspects, createProspect } from '../src/worker/prospects-db.js';
 import { mergeRegistry } from '../src/shared/registry.js';
 import { planAcceptQuote, acceptQuote, publicPlan } from '../src/worker/accept-quote.js';
 
@@ -135,6 +135,41 @@ describe('an invoice is linked to its project once', () => {
       expect(await db.linkInvoiceProject(database, invoiceId, 'dr-example')).toBe(true);
       expect(await db.linkInvoiceProject(database, invoiceId, 'other')).toBe(false);
       expect((await db.getInvoice(database, invoiceId)).slug).toBe('dr-example');
+    });
+  });
+
+  // Audit A6 (code-map F3, seen in use): the deal already in the pipeline has no
+  // client yet. It is that deal that is won, not a second one beside it.
+  for (const how of ['lead', 'address']) {
+    it(`closes the deal already in the pipeline, found by its ${how}`, async () => {
+      await withSignedQuote(async (database, { client, invoiceId }) => {
+        const deal = await createProspect(database, {
+          name: 'Dr Example', organisation: 'Example Clinic', stage: 'proposal', brand: 'realis',
+          ...(how === 'lead' ? { lead_uid: 'surgeons-test/example' } : { email: 'DR.example@clinic-example.be' }),
+        });
+        const plan = publicPlan(await planAcceptQuote(database, invoiceId, await registryOf(database), { slug: 'dr-example', name: 'Dr Example' }, TODAY));
+        expect(plan.steps.find((s) => s.key === 'onboarding').label).toMatch(/^Deal « Dr Example » → won/);
+
+        await acceptQuote(database, invoiceId, await registryOf(database), { slug: 'dr-example', name: 'Dr Example' }, { actor: 'test', today: TODAY });
+        const all = await listProspects(database);
+        expect(all).toHaveLength(1);
+        expect(all[0]).toMatchObject({ id: deal.id, stage: 'won', client_id: client.id });
+
+        // A second run finds it linked and changes nothing.
+        await acceptQuote(database, invoiceId, await registryOf(database), { slug: 'dr-example', name: 'Dr Example' }, { actor: 'test', today: TODAY });
+        expect(await listProspects(database)).toHaveLength(1);
+      });
+    });
+  }
+
+  it('never takes over a lost deal', async () => {
+    await withSignedQuote(async (database, { client, invoiceId }) => {
+      await createProspect(database, { name: 'Dr Example', stage: 'lost', lead_uid: 'surgeons-test/example', brand: 'realis' });
+      await acceptQuote(database, invoiceId, await registryOf(database), { slug: 'dr-example', name: 'Dr Example' }, { actor: 'test', today: TODAY });
+      const all = await listProspects(database);
+      expect(all).toHaveLength(2);
+      expect(all.find((p) => p.client_id === client.id).stage).toBe('won');
+      expect(all.find((p) => p.client_id === null).stage).toBe('lost');
     });
   });
 });

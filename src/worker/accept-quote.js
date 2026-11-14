@@ -19,7 +19,7 @@
  */
 import * as db from './db.js';
 import * as orders from './orders-db.js';
-import { createProspect, listProspects } from './prospects-db.js';
+import { createProspect, listProspects, updateProspect } from './prospects-db.js';
 import * as store from './registry-store.js';
 import { FREE_MAIL } from './api/gmail.js';
 import { slugFrom } from '../shared/registry.js';
@@ -83,7 +83,15 @@ export async function planAcceptQuote(database, invoiceId, registry, input = {},
   const name = project?.name ?? (typeof input.name === 'string' && input.name.trim() ? input.name.trim().slice(0, 80) : client.name);
 
   const order = (await orders.listOrders(database, { clientId: client.id, slug }))[0] ?? null;
-  const onboarding = (await listProspects(database)).find((p) => p.client_id === client.id) ?? null;
+  // The deal this quote closes (audit A6, code-map F3). An open pipeline deal
+  // has no client yet, so matching on client_id alone missed it: a second
+  // « won » deal was made and the real one stayed open, chased every morning.
+  // It is matched by client, then by the lead it came from, then by address.
+  const prospects = await listProspects(database);
+  const onboarding = prospects.find((p) => p.client_id === client.id) ?? null;
+  const address = String(client.email ?? '').trim().toLowerCase();
+  const openDeal = onboarding ? null : prospects.find((p) => p.client_id === null && p.stage !== 'lost'
+    && ((lead && p.lead_uid === lead.uid) || (address && String(p.email ?? '').trim().toLowerCase() === address))) ?? null;
   const todos = followUps(name, invoice, today);
   const { results: existing } = await database.prepare(
     `SELECT title FROM todos WHERE title IN (${todos.map(() => '?').join(', ')})`,
@@ -96,7 +104,9 @@ export async function planAcceptQuote(database, invoiceId, registry, input = {},
     { key: 'client', label: `Client ${client.name} → project ${slug}`, done: client.slug === slug },
     { key: 'invoice', label: `Invoice ${invoice.number} → project ${slug}`, done: invoice.slug === slug },
     { key: 'order', label: `Order « ${invoice.lines[0]?.description ?? invoice.subject ?? name} », billed on ${invoice.number}`, done: Boolean(order) },
-    { key: 'onboarding', label: `Onboarding questionnaire for ${lead?.name ?? client.name} (no link, nothing sent)`, done: Boolean(onboarding) },
+    openDeal
+      ? { key: 'onboarding', label: `Deal « ${openDeal.name} » → won, for client ${client.name} (no link, nothing sent)`, done: false }
+      : { key: 'onboarding', label: `Onboarding questionnaire for ${lead?.name ?? client.name} (no link, nothing sent)`, done: Boolean(onboarding) },
     ...todos.map((t, i) => ({ key: `todo${i}`, label: `To-do ${t.due}: ${t.title}`, done: have.has(t.title) })),
   ];
 
@@ -106,7 +116,7 @@ export async function planAcceptQuote(database, invoiceId, registry, input = {},
     lead: lead ? { uid: lead.uid, name: lead.name, stage: lead.stage } : null,
     slug, name, parent, parents, steps,
     // Not exposed on the sheet; the run needs them.
-    _ctx: { invoice, client, lead, project, todos, today },
+    _ctx: { invoice, client, lead, project, todos, today, openDeal },
   };
 }
 
@@ -152,7 +162,14 @@ export async function acceptQuote(database, invoiceId, registry, input = {}, { a
       ].join('\n'),
     });
   }
-  if (left.has('onboarding')) {
+  if (left.has('onboarding') && plan._ctx.openDeal) {
+    // The deal already in the pipeline is the one that was won: no second one.
+    await updateProspect(database, plan._ctx.openDeal.id, {
+      client_id: client.id,
+      stage: 'won',
+      next_step: 'Send the onboarding link (Andy, when he decides)',
+    });
+  } else if (left.has('onboarding')) {
     await createProspect(database, {
       name: lead?.name ?? client.name,
       organisation: client.name,
