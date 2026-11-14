@@ -353,12 +353,14 @@ function row(label, value, href) {
  */
 let setupOpen = false; // the "Tailor" panel stays open across saves
 
-async function questionnaireSetup(p, save) {
+/** The questionnaire templates; the setup still works without the list. */
+const readTemplates = () => apiFetch('/api/onboarding-templates').then((b) => b?.templates ?? []).catch(() => []);
+
+async function questionnaireSetup(p, save, templatesRead = readTemplates()) {
   const config = structuredClone(p.config);
   const box = el('div', 'pl-setup');
   const top = el('div', 'pl-setup__top');
-  let templates = [];
-  try { templates = (await apiFetch('/api/onboarding-templates')).templates; } catch { /* the setup still works without the list */ }
+  const templates = await templatesRead;
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const pick = el('select', 'text-input pl-setup__pick');
   pick.setAttribute('aria-label', 'Questionnaire template');
@@ -570,16 +572,27 @@ export async function renderProspect(ctx = {}, id) {
   const navigate = ctx.navigate;
   const root = el('div', 'pl pl-one');
 
+  // Notes typed but not saved survive any redraw (audit 14): a stage move or
+  // any other save used to rebuild the box from the server and drop them.
+  let notesDraft = null;
+
   async function paint() {
+    // The three reads go out together (audit 14); they used to run one after
+    // the other, about 1.5 s from Lima.
+    const clientsRead = apiFetch('/api/finance/clients').then((b) => b?.clients ?? []).catch(() => []);
+    const templatesRead = readTemplates();
     const { prospect: p } = await apiFetch(`/api/prospects/${id}`);
     const patch = async (body, message = 'Saved') => {
       try {
         await send(`/api/prospects/${id}`, 'PATCH', body);
-        toast(message);
-        await paint();
       } catch (error) {
         toast(error?.message || 'Could not save');
+        return false;
       }
+      if (body.notes !== undefined && notesDraft === body.notes) notesDraft = null; // saved: the server's copy is the truth again
+      toast(message);
+      try { await paint(); } catch (error) { toast(error?.message || 'Could not reload'); }
+      return true;
     };
     root.replaceChildren();
 
@@ -719,7 +732,7 @@ export async function renderProspect(ctx = {}, id) {
     const none = el('option', null, 'Not a client yet (a prospect in the pipeline)');
     none.value = '';
     pick.appendChild(none);
-    const clientList = await apiFetch('/api/finance/clients').then((b) => b?.clients ?? []).catch(() => []);
+    const clientList = await clientsRead;
     for (const c of clientList) { const o = el('option', null, c.name); o.value = String(c.id); pick.appendChild(o); }
     pick.value = p.client_id ? String(p.client_id) : '';
     pick.addEventListener('change', () => {
@@ -794,7 +807,7 @@ export async function renderProspect(ctx = {}, id) {
     const ob = card('Onboarding', 'pl-ob');
     let priceBox = null;
     const sections = resolveSections(p.config);
-    ob.appendChild(await questionnaireSetup(p, (config, message) => patch({ form_config: config }, message)));
+    ob.appendChild(await questionnaireSetup(p, (config, message) => patch({ form_config: config }, message), templatesRead));
     const { done, total } = progress(p.onboarding, sections);
     const meter = el('div', 'pl-meter');
     const fill = el('i');
@@ -918,7 +931,8 @@ export async function renderProspect(ctx = {}, id) {
     /* internal notes: never shown in safe view */
     const notes = card('Internal notes');
     const area = el('textarea', 'text-input pl-notes');
-    area.value = p.notes || '';
+    area.value = notesDraft ?? (p.notes || '');
+    area.addEventListener('input', () => { notesDraft = area.value === (p.notes || '') ? null : area.value; });
     area.rows = 6;
     area.setAttribute('aria-label', 'Internal notes');
     const saveNotes = el('button', 'btn small', 'Save notes');
