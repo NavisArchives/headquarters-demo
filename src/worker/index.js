@@ -147,7 +147,7 @@ export default {
       // Finance gets the FULL list, archived included. A finished client's
       // money page must keep opening, and every edit of its old invoices must
       // keep passing the slug check; only the boards hide an archived project.
-      const finance = await handleFinance(request, env, url, () => getReg().then((r) => r.registry));
+      const finance = await handleFinance(request, env, url, () => getReg().then((r) => r.registry), { file: demo ? demoRegistry : fileRegistry });
       if (finance) return finance;
     }
 

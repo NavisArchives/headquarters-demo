@@ -1,5 +1,6 @@
 import * as db from '../db.js';
 import * as orders from '../orders-db.js';
+import { onPrepaymentSettled } from '../deposit-paid.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -54,7 +55,7 @@ function projectHelpers(projects) {
   };
 }
 
-export async function handleFinance(request, env, url, projects) {
+export async function handleFinance(request, env, url, projects, { file = [] } = {}) {
   const path = url.pathname;
   if (!path.startsWith('/api/finance/')) return null;
   const method = request.method;
@@ -242,7 +243,13 @@ export async function handleFinance(request, env, url, projects) {
       if (action === 'payments' && method === 'POST') {
         const payment = await db.recordPayment(env.DB, id, await body(request));
         if (!payment) return result('payment', null);
-        return json({ payment, invoice: decorate(await db.getInvoice(env.DB, id)) }, 201);
+        const invoice = await db.getInvoice(env.DB, id);
+        // A settled deposit starts its project and clears its « chase » to-dos (audit B9).
+        let started = { started: false, cleared: 0 };
+        if (invoice?.kind === 'prepayment') {
+          started = await onPrepaymentSettled(env.DB, invoice, { registry: (await loadProjects()) ?? [], file });
+        }
+        return json({ payment, invoice: decorate(invoice), deposit: started }, 201);
       }
       if (method === 'POST' && action) {
         const input = await body(request);
