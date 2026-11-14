@@ -1,14 +1,11 @@
 // GET /api/intake/send-list: what MARKETING may send next, read-only, LEADS token
 // only (Andy, 14 Nov: yes to Monday's surgeon follow-up batch).
 import { describe, it, expect } from 'vitest';
-import { Miniflare } from 'miniflare';
-import { readFileSync, readdirSync } from 'node:fs';
-import { sqlStatements } from '../scripts/sql-statements.mjs';
+import { freshDatabase } from './helpers/d1.js';
 import * as db from '../src/worker/db.js';
 import { handleIntake } from '../src/worker/intake.js';
 import { messageIdFrom, parseStages } from '../src/worker/send-list.js';
 
-const MIGRATIONS = new URL('../migrations/', import.meta.url);
 const TOKENS = {
   INTAKE_TOKEN_NIRMATA: 'n'.repeat(40),
   INTAKE_TOKEN_SHORTCUT: 's'.repeat(40),
@@ -16,20 +13,14 @@ const TOKENS = {
   INTAKE_TOKEN_LEADS: 'l'.repeat(40),
 };
 
+// Each test gets its own database, booted from a template migrated once per
+// file (helpers/d1.js). Replaying every migration in every test made these
+// the slowest tests in the suite, and under load they ran past their budget.
 async function withEnv(fn) {
-  const mf = new Miniflare({
-    workers: [{ config: { name: 'hq-send-list-test', type: 'worker', compatibilityDate: '2025-07-18',
-      manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } },
-      env: { DB: { type: 'd1', id: 'DB' } } } }],
-  });
+  const { database, dispose } = await freshDatabase();
   try {
-    const database = await mf.getD1Database('DB');
-    for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
-      // eslint-disable-next-line no-await-in-loop -- migrations are ordered
-      for (const statement of sqlStatements(readFileSync(new URL(file, MIGRATIONS), 'utf8'))) await database.prepare(statement).run();
-    }
     await fn({ DB: database, ...TOKENS }, database);
-  } finally { await mf.dispose(); }
+  } finally { await dispose(); }
 }
 
 const get = (env, query, { token = TOKENS.INTAKE_TOKEN_LEADS, method = 'GET' } = {}) => handleIntake(
