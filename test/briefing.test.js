@@ -42,7 +42,7 @@ describe('the morning briefing', () => {
     expect(() => cleanBriefing({ ...GOOD, findings: [{ ...GOOD.findings[0], items: [{ label: 'x', href: 'http://evil.example/' }] }] })).toThrow(/href/);
   });
 
-  it('counts the leads and the Travel list live, new since yesterday first, and keeps Travel apart', async () => {
+  it('counts the leads live, new since yesterday first, and leaves the Travel list list out (audit C12)', async () => {
     await withDatabase(async (db) => {
       const now = Date.parse('2026-10-23T06:00:00Z');
       const fresh = '2026-10-23T01:00:00Z';
@@ -56,15 +56,14 @@ describe('the morning briefing', () => {
       await lead(db, `${TRAVEL_DATASET}/p2`, TRAVEL_DATASET, 'Warm', 60, old);
       await db.prepare(`INSERT INTO settings (key, value, updated_at) VALUES ('morning_briefing', ?, ?)`).bind(JSON.stringify(cleanBriefing(GOOD)), fresh).run();
       const out = await readBriefing(db, now);
-      expect(out.findings.map((f) => f.type)).toEqual(['leads', 'travel', 'emails', 'commits']);
+      expect(out.findings.map((f) => f.type)).toEqual(['leads', 'emails', 'commits']);
       const leads = out.findings[0];
       expect(leads.counts).toEqual({ new: 2, hot: 2, warm: 1, total: 3 });
       expect(leads.items[0].label).toBe('Name clinics/a'); // new since yesterday first
       expect(leads.items[0].href).toBe('/leads?lead=clinics%2Fa');
       expect(leads.items.some((i) => i.label.includes(TRAVEL_DATASET))).toBe(false);
-      const travel = out.findings[1];
-      expect(travel.counts).toEqual({ new: 1, hot: 1, total: 2 });
-      expect(travel.href).toBe('/leads?business=Travel%20trip');
+      // The Travel list list is personal: never a card in the work briefing.
+      expect(out.findings.some((f) => f.type === 'travel' || JSON.stringify(f).includes(TRAVEL_DATASET))).toBe(false);
     });
   });
 
@@ -119,11 +118,11 @@ describe('the pipeline card (A4)', () => {
       const { findings } = await readBriefing(db, NOW);
       const card = findings.find((f) => f.type === 'pipeline');
       expect(findings[0].type).toBe('pipeline');
-      expect(card.summary).toBe('4 open deals · 1 proposal out · 3 deals and 1 conversation need you');
+      // Dr Proposal and Dr Idle both have a next step still ahead: they are
+      // moving, so neither « chase it » nor « untouched » (audit C12, M4).
+      expect(card.summary).toBe('4 open deals · 1 proposal out · 1 deal and 1 conversation need you');
       expect(card.items.map((i) => [i.label, i.detail])).toEqual([
-        ['Dr Proposal', 'Proposal out, no movement for 8 days: chase it'],
         ['Name surgeons/quiet', 'Replied, quiet for 12 days, with no deal'],
-        ['Dr Idle', 'Untouched for 15 days'],
         ['Dr Nodate', 'No next step date'],
       ]);
       expect(card.items.every((i) => i.href.startsWith('/pipeline/') || i.href.startsWith('/leads?lead='))).toBe(true);
@@ -135,7 +134,7 @@ describe('the pipeline card (A4)', () => {
       await db.prepare("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('hotels', 'Web design', 'Hotels', 70, 50, 'x')").run();
       await db.prepare("INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, imported_at) VALUES ('hotels/verhoeven', 'hotels', 'verhoeven', 'B', 'Maison Verhoeven', '', 'Hotel', 'BE', 'events@verhoeven.example', 80, 'Hot', '{}', 'x')").run();
       await db.prepare("INSERT INTO lead_state (uid, stage, starred, notes, updated_at) VALUES ('hotels/verhoeven', 'talks', 0, '', '2026-10-01T00:00:00Z')").run();
-      await deal(db, { name: 'Maison Verhoeven', stage: 'proposal', next: '2026-11-02T10:00', updated: '2026-10-01T00:00:00Z' });
+      await deal(db, { name: 'Maison Verhoeven', stage: 'proposal', updated: '2026-10-01T00:00:00Z' });
       const card = (await readBriefing(db, NOW)).findings.find((f) => f.type === 'pipeline');
       expect(card.items.map((i) => i.label)).toEqual(['Maison Verhoeven']);
       expect(card.counts['need you']).toBe(card.items.length);
@@ -149,3 +148,49 @@ describe('the pipeline card (A4)', () => {
     });
   });
 });
+
+// The pipeline tests' deal helper, at file level for these tests.
+const dealRow = (db, { name, stage, next = null, updated, client = null, lead = null }) => db.prepare(
+  `INSERT INTO prospects (name, organisation, brand, stage, next_at, client_id, lead_uid, template, created_at, updated_at)
+   VALUES (?, '', 'realis', ?, ?, ?, ?, 'light', ?, ?)`,
+).bind(name, stage, next, client, lead, updated, updated).run();
+
+describe('the briefing runs the day (audit C12)', () => {
+  const NOW = Date.parse('2026-10-30T07:00:00Z');
+  it('chases a sent proposal only with no next step ahead, and says « answer them » when the lead wrote since', async () => {
+    await withDatabase(async (db) => {
+      await db.prepare("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('w', 'Web design', 'W', 70, 50, 'x')").run();
+      await lead(db, 'w/wrote', 'w', 'Hot', 80, '2026-10-01T00:00:00Z');
+      await db.prepare("INSERT INTO lead_state (uid, stage, starred, notes, updated_at, last_reply_at) VALUES ('w/wrote', 'talks', 0, '', '2026-10-28T00:00:00Z', '2026-10-28T09:00:00Z')").run();
+      await dealRow(db, { name: 'Dr Stale', stage: 'proposal', next: '2026-10-20T10:00', updated: '2026-10-15T00:00:00Z' });
+      await dealRow(db, { name: 'Dr Answered', stage: 'proposal', updated: '2026-10-15T00:00:00Z', lead: 'w/wrote' });
+      const card = (await readBriefing(db, NOW)).findings.find((f) => f.type === 'pipeline');
+      expect(card.items.map((i) => [i.label, i.detail])).toEqual([
+        ['Dr Answered', 'They wrote since: answer them'],
+        ['Dr Stale', expect.stringMatching(/^Proposal sent, no movement for \d+ days: chase it$/)],
+      ]);
+    });
+  });
+
+  it('opens on « Today »: overdue invoices not snoozed, then replies waiting for Andy', async () => {
+    await withDatabase(async (db) => {
+      await db.prepare("INSERT INTO clients (name, initials, country, created_at) VALUES ('Client', 'CL', 'BE', 'x')").run();
+      const ins = (number, due, snoozed = null, seq = 1) => db.prepare(
+        `INSERT INTO invoices (number, seq, year, client_id, subject, status, issued_on, due_on, currency, vat_treatment, subtotal_cents, vat_cents, total_cents, kind, notes, created_at, updated_at, chase_snoozed_until)
+         VALUES (?, ?, 2026, 1, 'Website', 'issued', '2026-09-01', ?, 'EUR', 'exempt_small', 100000, 0, 100000, 'invoice', '', 'x', 'x', ?)`,
+      ).bind(number, seq, due, snoozed).run();
+      await ins('1.R.A.CL.01', '2026-10-01');
+      await ins('2.R.A.CL.02', '2026-10-01', '2026-12-31', 2);
+      await db.prepare("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('w', 'Web design', 'W', 70, 50, 'x')").run();
+      await lead(db, 'w/aurore', 'w', 'Hot', 80, '2026-10-01T00:00:00Z');
+      await db.prepare("INSERT INTO lead_state (uid, stage, starred, notes, updated_at, last_sent_at, last_reply_at) VALUES ('w/aurore', 'replied', 0, '', '2026-10-28T00:00:00Z', '2026-10-20T00:00:00Z', '2026-10-28T09:00:00Z')").run();
+      const { findings } = await readBriefing(db, NOW);
+      expect(findings[0].type).toBe('today');
+      const labels = findings[0].items.map((i) => i.label);
+      expect(labels[0]).toBe('Chase 1.R.A.CL.01');
+      expect(labels).not.toContain('Chase 2.R.A.CL.02'); // snoozed
+      expect(findings[0].items[0].href).toMatch(/^\/finance\?invoice=\d+$/);
+    });
+  });
+});
+

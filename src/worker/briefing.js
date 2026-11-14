@@ -12,12 +12,13 @@
 //
 // Behind authenticate(): only Andy reads or writes it.
 
-import { getSetting, setSetting, nowIso } from './db.js';
+import { getSetting, setSetting, nowIso, listInvoices, listMissions, hqToday } from './db.js';
 
 export const BRIEFING_KEY = 'morning_briefing';
 export const TRAVEL_DATASET = 'travel-volunteer-stays';
 const TYPES = ['leads', 'travel', 'emails', 'commits', 'reports', 'note'];
-const ORDER = ['pipeline', 'leads', 'travel', 'emails', 'commits', 'reports', 'note'];
+// Today (the money) first; the Travel list list is personal and never in the work briefing (audit C12).
+const ORDER = ['today', 'pipeline', 'leads', 'emails', 'commits', 'reports', 'note'];
 
 const str = (value, max, field) => {
   if (value === undefined || value === null) return '';
@@ -139,8 +140,12 @@ const daysSince = (iso, now) => Math.floor((now - Date.parse(iso)) / DAY);
  */
 export async function pipelineFinding(db, now = Date.now()) {
   const [{ results: deals }, { results: quiet }] = await Promise.all([db.prepare(
-    `SELECT id, name, organisation, stage, next_at, updated_at FROM prospects
-     WHERE client_id IS NULL AND stage NOT IN ('won', 'lost')`,
+    // The lead's last reply too: a deal whose lead wrote since it was touched
+    // is not « untouched », it is waiting for Andy's answer (audit C12, M4).
+    `SELECT p.id, p.name, p.organisation, p.stage, p.next_at, p.updated_at,
+            (SELECT COALESCE(s.last_reply_at, s.replied_at) FROM lead_state s WHERE s.uid = p.lead_uid) AS lead_reply_at
+     FROM prospects p
+     WHERE p.client_id IS NULL AND p.stage NOT IN ('won', 'lost')`,
   ).all(), db.prepare(
     `SELECT s.uid, l.name, s.stage, s.updated_at FROM lead_state s JOIN leads l ON l.uid = s.uid
      WHERE s.stage IN ('replied', 'talks') AND s.updated_at < ? AND l.dataset <> ?
@@ -155,11 +160,18 @@ export async function pipelineFinding(db, now = Date.now()) {
   if (!open.length && !quiet?.length) return null;
 
   const alerts = [];
+  const nowIsoText = new Date(now).toISOString();
   for (const d of open) {
     const idle = daysSince(d.updated_at, now);
     const who = d.organisation ? `${d.name} · ${d.organisation}` : d.name;
     const href = `/pipeline/${d.id}`;
-    if (d.stage === 'proposal' && idle >= 5) alerts.push({ label: who, detail: `Proposal out, no movement for ${idle} days: chase it`, meta: 'proposal', href, idle, rank: 0 });
+    // A next step still ahead, or a reply newer than the deal's last change:
+    // the deal is moving, so never « chase it » or « untouched » (audit C12, M4).
+    const planned = d.next_at && String(d.next_at) > nowIsoText.slice(0, String(d.next_at).length);
+    const answered = d.lead_reply_at && d.lead_reply_at > d.updated_at;
+    if (answered) alerts.push({ label: who, detail: 'They wrote since: answer them', meta: d.stage, href, idle, rank: -1 });
+    else if (planned) continue;
+    else if (d.stage === 'proposal' && idle >= 5) alerts.push({ label: who, detail: `Proposal sent, no movement for ${idle} days: chase it`, meta: 'proposal', href, idle, rank: 0 });
     else if (!d.next_at) alerts.push({ label: who, detail: 'No next step date', meta: d.stage, href, idle, rank: 3 });
     else if (idle >= 7) alerts.push({ label: who, detail: `Untouched for ${idle} days`, meta: d.stage, href, idle, rank: 2 });
   }
@@ -188,14 +200,51 @@ export async function pipelineFinding(db, now = Date.now()) {
   };
 }
 
+/**
+ * « Today »: what brings money in, first (audit C12, M6). Overdue invoices not
+ * snoozed, and replies waiting for Andy's answer. The same facts Home lists,
+ * in the same words, so the two never disagree.
+ */
+export async function todayFinding(db, now = Date.now()) {
+  const day = hqToday(new Date(now));
+  const [overdue, missions] = await Promise.all([
+    listInvoices(db, { status: 'overdue' }).catch(() => []),
+    listMissions(db).catch(() => []),
+  ]);
+  const items = [];
+  for (const inv of overdue) {
+    if (inv.chase_snoozed_until && inv.chase_snoozed_until > day) continue;
+    const late = Math.max(0, Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${inv.due_on}T00:00:00Z`)) / DAY));
+    items.push({ label: `Chase ${inv.number}`, detail: `${inv.subject || 'Invoice'} · ${late} day${late === 1 ? '' : 's'} late`, meta: 'money', href: `/finance?invoice=${inv.id}` });
+  }
+  const replies = missions.filter((m) => m.lead_uid && m.turn === 'yours' && m.status !== 'done');
+  for (const m of replies) {
+    items.push({ label: m.title.replace(/ — they replied, your turn to answer$/, ''), detail: 'They replied: your turn to answer', meta: 'reply', href: `/leads?lead=${encodeURIComponent(m.lead_uid)}` });
+  }
+  if (!items.length) return null;
+  const money = items.filter((i) => i.meta === 'money').length;
+  return {
+    id: 'today', type: 'today', title: 'Today', live: true,
+    summary: [
+      money && `${money} invoice${money === 1 ? '' : 's'} to chase`,
+      replies.length && `${replies.length} repl${replies.length === 1 ? 'y' : 'ies'} to answer`,
+    ].filter(Boolean).join(' · '),
+    counts: { invoices: money, replies: replies.length },
+    href: '/',
+    items,
+  };
+}
+
 /** Everything the briefing shows: the live cards, then the pushed ones, in Andy's order. */
 export async function readBriefing(db, now = Date.now()) {
-  // Four independent reads at once: one round trip's wait instead of four (3 Nov).
+  // Independent reads at once: one round trip's wait instead of four (3 Nov).
+  // The Travel list list is personal: never in the work briefing (audit C12).
   const [pushed, ...cards] = await Promise.all([
-    getSetting(db, BRIEFING_KEY), pipelineFinding(db, now), leadsFinding(db, now), travelFinding(db, now),
+    getSetting(db, BRIEFING_KEY), todayFinding(db, now), pipelineFinding(db, now), leadsFinding(db, now),
   ]);
   const live = cards.filter(Boolean);
-  const rest = (pushed?.findings ?? []).filter((f) => !live.some((l) => l.type === f.type && (f.type === 'leads' || f.type === 'travel')));
+  const rest = (pushed?.findings ?? []).filter((f) => f.type !== 'travel'
+    && !live.some((l) => l.type === f.type && f.type === 'leads'));
   // A pushed leads/travel card adds to the live one rather than replacing it.
   for (const card of live) {
     const extra = (pushed?.findings ?? []).find((f) => f.type === card.type);

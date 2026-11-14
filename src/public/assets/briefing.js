@@ -13,7 +13,7 @@ import { el } from './dom.js';
 import { apiFetch } from './api.js';
 
 const SEEN = 'hq.briefing.seen';
-const TYPE_LABEL = { pipeline: 'Pipeline', leads: 'Leads', travel: 'Travel list', emails: 'Important emails', commits: 'Changes', reports: 'Findings', note: 'Note' };
+const TYPE_LABEL = { today: 'Today', pipeline: 'Pipeline', leads: 'Leads', travel: 'Travel list', emails: 'Important emails', commits: 'Changes', reports: 'Findings', note: 'Note' };
 
 export function ensureBriefingCss() {
   if (typeof document === 'undefined' || document.getElementById('briefing-css')) return;
@@ -95,7 +95,8 @@ function cardFor(finding, go) {
   if (finding.note) card.appendChild(el('p', 'brf-card__note', finding.note));
   // The live lists show their top 3 whole, then a link to the rest (nothing cut in half).
   // The pipeline card lists every item it counts: each is something to act on (NIRMATA F1, 30 Oct).
-  const shown = finding.live && finding.type !== 'pipeline' ? (finding.items ?? []).slice(0, 3) : (finding.items ?? []);
+  // « Today » lists every money item too: each one is cash (audit C12).
+  const shown = finding.live && !['pipeline', 'today'].includes(finding.type) ? (finding.items ?? []).slice(0, 3) : (finding.items ?? []);
   if (shown.length) {
     const list = el('ul', 'brf-items');
     for (const entry of shown) list.appendChild(item(entry, go));
@@ -106,6 +107,7 @@ function cardFor(finding, go) {
     const n = finding.type === 'travel' ? finding.counts?.total : finding.counts?.hot;
     const all = el('a', 'brf-card__all', finding.type === 'leads' ? `See all ${n ?? ''} hot leads →`.replace('  ', ' ')
       : finding.type === 'pipeline' ? 'Open the pipeline →'
+      : finding.type === 'today' ? 'Open Home →'
       : `Open the list${n ? ` (${n})` : ''} →`);
     all.href = allHref;
     all.addEventListener('click', (event) => { event.preventDefault(); go(allHref); });
@@ -113,6 +115,22 @@ function cardFor(finding, go) {
     card.allLink = all;
   }
   return card;
+}
+
+/** « Good morning / afternoon / evening » by the clock Andy is looking at
+ *  (audit C12, M5: it said « Good morning » at 20:40 in Lima). */
+export function greetingFor(now = new Date()) {
+  const h = now.getHours();
+  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+}
+
+/** Which day the briefing speaks for: today, and the date its written notes
+ *  are from when that is not today (audit C12, M5). */
+export function briefingDateLine(briefingDate, now = new Date()) {
+  const fmt = (d) => d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  if (!briefingDate || briefingDate === today(now)) return fmt(now);
+  const d = new Date(`${briefingDate}T12:00:00`);
+  return `${fmt(now)} · the written notes are from ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
 }
 
 /**
@@ -127,24 +145,26 @@ export async function openBriefing(ctx = {}, { name = 'Andy', load = () => apiFe
   const layer = el('div', 'brf is-intro');
   layer.setAttribute('role', 'dialog');
   layer.setAttribute('aria-modal', 'true');
-  layer.setAttribute('aria-label', `Good morning, ${name}`);
+  const hello = greetingFor();
+  layer.setAttribute('aria-label', `${hello}, ${name}`);
   document.documentElement.classList.add('brf-open');
 
   // 1. The neon greeting.
   const intro = el('div', 'brf-intro');
   const sign = el('h1', 'brf-neon');
-  sign.append(neon('GOOD MORNING,'), neon(name.toUpperCase(), 'is-name'));
-  const sr = el('span', 'sr-only', `Good morning, ${name}`);
+  sign.append(neon(`${hello.toUpperCase()},`), neon(name.toUpperCase(), 'is-name'));
+  const sr = el('span', 'sr-only', `${hello}, ${name}`);
   sign.appendChild(sr);
   intro.appendChild(sign);
-  intro.appendChild(el('p', 'brf-intro__date', new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })));
+  const dateLine = el('p', 'brf-intro__date', briefingDateLine(null));
+  intro.appendChild(dateLine);
   layer.appendChild(intro);
 
   // 2. The briefing itself.
   const panel = el('section', 'brf-panel');
   const head = el('header', 'brf-head');
   const mark = el('p', 'brf-head__mark');
-  mark.append(el('span', 'brf-head__neon', `Good morning, ${name}`));
+  mark.append(el('span', 'brf-head__neon', `${hello}, ${name}`));
   const step = el('span', 'brf-head__step');
   const close = el('button', 'brf-x', '✕');
   close.type = 'button';
@@ -229,12 +249,22 @@ export async function openBriefing(ctx = {}, { name = 'Andy', load = () => apiFe
   }
   intro.addEventListener('click', reveal);
 
+  let loaded = true;
   try {
-    findings = (await load()).briefing?.findings ?? [];
+    const briefing = (await load()).briefing ?? {};
+    findings = briefing.findings ?? [];
+    dateLine.textContent = briefingDateLine(briefing.date ?? null);
   } catch {
     findings = [];
+    loaded = false;
   }
-  if (!findings.length) findings = [{ id: 'quiet', type: 'note', title: 'A quiet morning', summary: 'Nothing new since yesterday. The Overview has the rest.' }];
+  // « A quiet morning » only when it really is one: a briefing that failed to
+  // load says so (audit item 16).
+  if (!findings.length) {
+    findings = [loaded
+      ? { id: 'quiet', type: 'note', title: 'A quiet day', summary: 'Nothing new since yesterday. The Overview has the rest.' }
+      : { id: 'failed', type: 'note', title: 'The briefing did not load', summary: 'Nothing is wrong with your day: HQ could not reach it. Home has the to-do list; open the briefing again later.' }];
+  }
   for (const [i, f] of findings.entries()) {
     const b = el('button', 'brf-name', f.title);
     b.type = 'button';
