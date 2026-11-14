@@ -5,7 +5,8 @@
 //   GET /api/intake/send-list?dataset=<key>[&stage=sent,replied]   (LEADS token only)
 //
 // Read only: one SELECT, no write path. Never the Travel list list, never a lead
-// whose business is Agencies, never the research text (pitch, notes).
+// whose business is Agencies, never a lead in the Netherlands or Switzerland
+// (the cold-email rule; NIRMATA, 14 Nov), never the research text (pitch, notes).
 import { ValidationError } from './db.js';
 import { langsFor } from '../shared/outreach.js';
 import { isPersonalDataset } from '../public/assets/personal-lists.js';
@@ -47,6 +48,7 @@ export async function readSendList(db, { dataset, stage } = {}) {
             EXISTS (SELECT 1 FROM email_suppression es WHERE es.email = lower(trim(l.email))) AS suppressed
      FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid
      WHERE l.dataset = ? AND l.business <> 'Agencies'
+       AND lower(trim(COALESCE(l.country, ''))) NOT IN ('nl', 'ch', 'netherlands', 'the netherlands', 'nederland', 'switzerland', 'suisse', 'schweiz')
      ORDER BY l.score DESC, l.uid`,
   ).bind(key).all();
 

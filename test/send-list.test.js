@@ -50,6 +50,8 @@ async function seed(database) {
   await lead('b', 'b@clinic.be');
   await lead('c', 'c@clinic.be');
   await lead('d', 'gone@clinic.be');
+  await run(`INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, languages, imported_at)
+     VALUES ('plastic-surgeons-belgium/nl', 'plastic-surgeons-belgium', 'nl', 'Plastic surgeons', 'Dr NL', '', 'x', 'Netherlands', 'nl@x.nl', 50, 'Warm', '{}', '["NL"]', 'x')`);
   await db.patchLeadState(database, 'plastic-surgeons-belgium/a', { stage: 'sent' });
   await run("INSERT INTO lead_events (uid, kind, detail, at) VALUES ('plastic-surgeons-belgium/a', 'sent', 'batch 2026-11-03 · template v3 · to a@clinic.be · message <CA+abc123@mail.gmail.com>', '2026-11-03T08:00:00Z')");
   await db.patchLeadState(database, 'plastic-surgeons-belgium/b', { stage: 'sent' });
@@ -75,6 +77,7 @@ describe('the send list', () => {
         sends: 1, has_followup: false, replied: false, suppressed: false, sent_message_id: '<CA+abc123@mail.gmail.com>',
       });
       expect(JSON.stringify(body)).not.toContain('secret research');
+      expect(body.leads.some((l) => l.country === 'Netherlands')).toBe(false); // never NL or CH
       expect(body.leads.find((l) => l.uid.endsWith('/b'))).toMatchObject({ sends: 2, has_followup: true, lang: 'NL' }); // HQ's own rule: NL first in Belgium when they speak it
 
       expect(body.leads.find((l) => l.uid.endsWith('/c'))).toMatchObject({ replied: true, reply_thread_id: 't-777' });
