@@ -38,8 +38,9 @@ export async function recordOwnSend(db, uid, { mode = 'email', at = nowIso() } =
     ).bind(uid, before.stage, at));
   }
   statements.push(db.prepare(
-    "INSERT INTO lead_events (uid, kind, detail, at) VALUES (?, 'sent', ?, ?) RETURNING id",
-  ).bind(uid, `${KINDS[mode]} · sent by Andy from HQ`, at));
+    // Sent by hand from the pop-up: batch « hq-popup », template = which email (0031).
+    "INSERT INTO lead_events (uid, kind, detail, at, batch, template) VALUES (?, 'sent', ?, ?, 'hq-popup', ?) RETURNING id",
+  ).bind(uid, `${KINDS[mode]} · sent by Andy from HQ`, at, mode === 'followup' ? 'followup' : 'first-email'));
   const results = await db.batch(statements);
   const eventId = results.at(-1)?.results?.[0]?.id ?? null;
 

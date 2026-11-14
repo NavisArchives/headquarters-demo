@@ -407,7 +407,9 @@ async function fileOutreach(db, input, now) {
   const detail = [`batch ${input.batch}`, input.template && `template ${input.template}`, input.to && `to ${input.to}`, input.message_id && `message ${input.message_id}`]
     .filter(Boolean).join(' · ');
   // The event first: the follow-up rhythm counts the « sent » events.
-  await db.prepare('INSERT INTO lead_events (uid, kind, detail, at) VALUES (?, ?, ?, ?)').bind(uid, 'sent', detail, at).run();
+  // Batch and template as fields too (0031): the funnel groups by them.
+  await db.prepare('INSERT INTO lead_events (uid, kind, detail, at, batch, template) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(uid, 'sent', detail, at, input.batch ?? null, input.template ?? null).run();
   await recordMailTimes(db, uid, { sentAt: at });
   const state = await db.prepare('SELECT follow_up FROM lead_state WHERE uid = ?').bind(uid).first();
   return { ref: uid, result: { lead_uid: uid, moved, follow_up: state?.follow_up ?? null } };

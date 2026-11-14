@@ -25,7 +25,7 @@ const ANSWERS_BYTES_MAX = 65536;
 const ANSWER_KEY = /^[a-z0-9_.-]{1,80}$/;
 const ENTITY_ID = /^[a-z0-9-]{1,40}$/;
 
-const LIST_COLUMNS = `p.id, p.name, p.organisation, p.email, p.phone, p.address, p.brand, p.stage, p.next_step, p.next_at, p.next_tz,
+const LIST_COLUMNS = `p.id, p.name, p.organisation, p.email, p.phone, p.address, p.brand, p.stage, p.next_step, p.next_at, p.next_tz, p.value_cents,
   p.lead_uid, p.gmail_thread, p.entities, p.notes, p.template, p.form_config, p.live_token, p.live_expires_at, p.client_id, p.onboarding_updated_at, p.lost_reason, p.position, p.created_at, p.updated_at,
   (SELECT COUNT(*) FROM json_each(p.onboarding) WHERE key NOT LIKE '%.note' AND key NOT LIKE '%.other') AS onboarding_answers,
   (SELECT COUNT(*) FROM json_each(p.onboarding) WHERE value = 'approved') AS onboarding_approved,
@@ -177,7 +177,7 @@ export async function getProspect(db, id) {
   return prospect;
 }
 
-const WRITABLE = ['name', 'organisation', 'email', 'phone', 'address', 'brand', 'stage', 'next_step', 'next_at', 'next_tz',
+const WRITABLE = ['name', 'organisation', 'email', 'phone', 'address', 'brand', 'stage', 'next_step', 'next_at', 'next_tz', 'value_cents',
   'lead_uid', 'gmail_thread', 'entities', 'notes', 'template', 'form_config', 'client_id', 'lost_reason', 'position'];
 
 async function cleanField(db, field, value) {
@@ -192,6 +192,12 @@ async function cleanField(db, field, value) {
     case 'next_step': return cleanText(value ?? '', 'next_step') ?? '';
     case 'next_at': return cleanWhen(value);
     case 'next_tz': return cleanZone(value);
+    case 'value_cents': {
+      // What the deal is worth, in cents (0031); null when not known yet.
+      if (value === null || value === '') return null;
+      if (!Number.isInteger(value) || value < 0 || value > 100_000_000) throw new ValidationError('value_cents must be a whole number of cents', 'value_cents');
+      return value;
+    }
     case 'lead_uid': return cleanLead(db, value);
     case 'gmail_thread': {
       const thread = cleanText(value, 'gmail_thread', { max: 40 });
