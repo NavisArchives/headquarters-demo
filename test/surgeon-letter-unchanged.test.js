@@ -1,5 +1,7 @@
 // Andy (13 Nov): « respect the template ». The surgeon letter and follow-up
 // must stay byte for byte what they were before audit part A (4469d23).
+// One change since, Andy's own (16 Nov 2026): the follow-up subject lost its
+// « Re: », because it goes out as a new email, never as a reply in the thread.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { compose, SECTOR_REFUSAL } from '../src/shared/outreach.js';

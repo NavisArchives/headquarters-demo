@@ -54,7 +54,7 @@ describe('A — architects, follow-up', () => {
     it(`answers the first email in ${lang}`, () => {
       const first = compose(architect(), { lang, mode: 'email', hook: HOOK[lang], history: fresh });
       const out = compose(architect(), { lang, mode: 'followup', history: sentLongAgo });
-      expect(out.subject).toBe(`Re: ${first.subject}`);
+      expect(out.subject).toBe(first.subject);
       expect(out.body).toContain(line);
     });
   }
@@ -86,7 +86,7 @@ describe('B — local businesses, first email', () => {
 
   it('uses « u » in its Dutch follow-up', () => {
     const out = compose(local(), { lang: 'NL', mode: 'followup', subject: 'Uw site toont 2015', history: { replied: false, sends: 1, lastSentAt: '2026-11-10T09:00:00.000Z', now: NOW } });
-    expect(out.subject).toBe('Re: Uw site toont 2015');
+    expect(out.subject).toBe('Uw site toont 2015');
     expect(out.body).toContain('Is dat nog een onderwerp voor u?');
     expect(out.body).toContain('en dan schrijf ik u niet meer.');
   });
@@ -179,7 +179,7 @@ describe('C — aesthetic clinics (approved 13 Nov; Andy cut the method sentence
   ]) {
     it(`follows up in ${lang}, quoting the first subject`, () => {
       const out = compose(clinic(), { lang, mode: 'followup', subject, history: { replied: false, sends: 1, lastSentAt: '2026-11-10T09:00:00.000Z', now: NOW } });
-      expect(out.subject).toBe(`Re: ${subject}`);
+      expect(out.subject).toBe(subject);
       expect(out.body).toContain(line);
     });
   }

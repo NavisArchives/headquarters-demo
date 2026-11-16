@@ -269,9 +269,9 @@ var SUBJECT_WEB_NEW = {
 };
 
 var FOLLOWUP_WEB_NEW = {
-  EN: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nBringing this back up once in case it got buried \u2014 no pressure either way.\n\nIf a site for the practice is not something you want, say so and I will leave you be. If it is, I can have that first page with you this week.\n\n" + SIGN.EN },
-  FR: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nJe remonte ce message une fois, au cas o\u00f9 il serait pass\u00e9 inaper\u00e7u \u2014 sans insistance.\n\nSi un site pour le cabinet ne vous int\u00e9resse pas, dites-le et je n'y reviendrai plus. Si c'est le cas, je peux vous envoyer cette premi\u00e8re page cette semaine.\n\n" + SIGN.FR },
-  NL: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nIk breng dit \u00e9\u00e9n keer terug naar boven, voor het geval het ondergesneeuwd raakte \u2014 geen druk.\n\nAls een site voor de praktijk niets voor u is, laat het weten en ik val u niet meer lastig. Zo ja, dan stuur ik die eerste pagina deze week door.\n\n" + SIGN.NL },
+  EN: { subject: "{{subjectRef}}", body: "{{greeting}},\n\nBringing this back up once in case it got buried \u2014 no pressure either way.\n\nIf a site for the practice is not something you want, say so and I will leave you be. If it is, I can have that first page with you this week.\n\n" + SIGN.EN },
+  FR: { subject: "{{subjectRef}}", body: "{{greeting}},\n\nJe remonte ce message une fois, au cas o\u00f9 il serait pass\u00e9 inaper\u00e7u \u2014 sans insistance.\n\nSi un site pour le cabinet ne vous int\u00e9resse pas, dites-le et je n'y reviendrai plus. Si c'est le cas, je peux vous envoyer cette premi\u00e8re page cette semaine.\n\n" + SIGN.FR },
+  NL: { subject: "{{subjectRef}}", body: "{{greeting}},\n\nIk breng dit \u00e9\u00e9n keer terug naar boven, voor het geval het ondergesneeuwd raakte \u2014 geen druk.\n\nAls een site voor de praktijk niets voor u is, laat het weten en ik val u niet meer lastig. Zo ja, dan stuur ik die eerste pagina deze week door.\n\n" + SIGN.NL },
 };
 
 var DM_WEB_NEW = {
@@ -399,17 +399,17 @@ var DM = {
 
 /* --- follow-up (language only, no segment) --- */
 var FOLLOWUP = {
-  EN: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nJust floating this back up in case it got buried — no pressure either way.\n\nIf UGC isn't something you're commissioning right now, tell me and I'll stop taking up your inbox. If it is, I can send a short sample for {{brand}} this week.\n\n" + SIGN.EN },
-  FR: { subject: "Re: {{subjectRef}}", body: "Bonjour {{name}},\n\nJe me permets de remonter ce message au cas où il serait passé inaperçu — sans insistance.\n\nSi l'UGC n'est pas d'actualité chez vous en ce moment, dites-le-moi et je n'encombrerai plus votre boîte. Si ça l'est, je peux vous envoyer un court échantillon pour {{brand}} cette semaine.\n\n" + SIGN.FR },
-  NL: { subject: "Re: {{subjectRef}}", body: "Hallo {{name}},\n\nIk breng dit even terug naar boven voor het geval het ondergesneeuwd raakte — geen druk.\n\nAls UGC nu niet aan de orde is, laat het weten en ik stop met je inbox vullen. Zo ja, dan stuur ik deze week een korte proefvideo voor {{brand}}.\n\n" + SIGN.NL }
+  EN: { subject: "{{subjectRef}}", body: "{{greeting}},\n\nJust floating this back up in case it got buried — no pressure either way.\n\nIf UGC isn't something you're commissioning right now, tell me and I'll stop taking up your inbox. If it is, I can send a short sample for {{brand}} this week.\n\n" + SIGN.EN },
+  FR: { subject: "{{subjectRef}}", body: "Bonjour {{name}},\n\nJe me permets de remonter ce message au cas où il serait passé inaperçu — sans insistance.\n\nSi l'UGC n'est pas d'actualité chez vous en ce moment, dites-le-moi et je n'encombrerai plus votre boîte. Si ça l'est, je peux vous envoyer un court échantillon pour {{brand}} cette semaine.\n\n" + SIGN.FR },
+  NL: { subject: "{{subjectRef}}", body: "Hallo {{name}},\n\nIk breng dit even terug naar boven voor het geval het ondergesneeuwd raakte — geen druk.\n\nAls UGC nu niet aan de orde is, laat het weten en ik stop met je inbox vullen. Zo ja, dan stuur ik deze week een korte proefvideo voor {{brand}}.\n\n" + SIGN.NL }
 };
 
 
 /* the same nudge for a website prospect: no UGC, no sample video */
 var FOLLOWUP_WEB = {
-  EN: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nJust floating this back up in case it got buried — no pressure either way.\n\nIf a new website isn't on the agenda right now, tell me and I'll stop taking up your inbox. If it is, I can send the visual take on {{brand}}'s homepage this week.\n\n" + SIGN.EN },
-  FR: { subject: "Re: {{subjectRef}}", body: "Bonjour {{name}},\n\nJe me permets de remonter ce message au cas où il serait passé inaperçu — sans insistance.\n\nSi un nouveau site n'est pas d'actualité pour le moment, dites-le-moi et je n'encombrerai plus votre boîte. Si ça l'est, je peux vous envoyer la proposition visuelle pour la page d'accueil de {{brand}} cette semaine.\n\n" + SIGN.FR },
-  NL: { subject: "Re: {{subjectRef}}", body: "{{greeting}},\n\nIk breng dit één keer terug naar boven voor het geval het ondergesneeuwd raakte — geen druk.\n\nAls een nieuwe website nu niet aan de orde is, laat het weten en ik val u niet meer lastig. Zo ja, dan stuur ik deze week de visuele voorzet voor de homepage van {{brand}}.\n\n" + SIGN.NL }
+  EN: { subject: "{{subjectRef}}", body: "{{greeting}},\n\nJust floating this back up in case it got buried — no pressure either way.\n\nIf a new website isn't on the agenda right now, tell me and I'll stop taking up your inbox. If it is, I can send the visual take on {{brand}}'s homepage this week.\n\n" + SIGN.EN },
+  FR: { subject: "{{subjectRef}}", body: "Bonjour {{name}},\n\nJe me permets de remonter ce message au cas où il serait passé inaperçu — sans insistance.\n\nSi un nouveau site n'est pas d'actualité pour le moment, dites-le-moi et je n'encombrerai plus votre boîte. Si ça l'est, je peux vous envoyer la proposition visuelle pour la page d'accueil de {{brand}} cette semaine.\n\n" + SIGN.FR },
+  NL: { subject: "{{subjectRef}}", body: "{{greeting}},\n\nIk breng dit één keer terug naar boven voor het geval het ondergesneeuwd raakte — geen druk.\n\nAls een nieuwe website nu niet aan de orde is, laat het weten en ik val u niet meer lastig. Zo ja, dan stuur ik deze week de visuele voorzet voor de homepage van {{brand}}.\n\n" + SIGN.NL }
 };
 
 /* ---------- assembly ---------- */
@@ -562,9 +562,9 @@ var REALIS_HAS_SITE = {
    second message introduced a studio address and a portfolio link the first
    one never mentioned. */
 var REALIS_FOLLOWUP = {
-  FR: { subject: "Re: {{subjectRef}}", body: "Bonjour Docteur {{surname}},\n\nUn bref suivi de mon pr\u00e9c\u00e9dent message.\n\nCe qui distingue nos sites : vous modifiez vous-m\u00eame vos interventions, vos textes et vos photos, quand vous le souhaitez, sans d\u00e9pendre d\u2019un prestataire. Un exemple : https://www.docteuraubin.example\n\nAuriez-vous dix minutes cette semaine pour en parler ? Un simple \u00ab non merci \u00bb me convient aussi.\n\nBien cordialement,\n\nAndy\nRealis Studio, Bruxelles\nhttps://realisstudio.com" },
-  NL: { subject: "Re: {{subjectRef}}", body: "Beste dokter {{surname}},\n\nEen korte opvolging van mijn vorige bericht.\n\nWat onze websites anders maakt: u past zelf uw behandelingen, teksten en foto\u2019s aan, wanneer u wilt, zonder afhankelijk te zijn van een externe partij. Een voorbeeld: https://www.docteuraubin.example\n\nHeeft u deze week tien minuten om het te bespreken? Een kort \u201cnee, bedankt\u201d is ook prima.\n\nMet vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\nhttps://realisstudio.com" },
-  EN: { subject: "Re: {{subjectRef}}", body: "Dear Dr {{surname}},\n\nA short follow-up to my previous message.\n\nWhat sets our websites apart: you update your procedures, texts and photos yourself, whenever you like, without depending on anyone. An example: https://www.docteuraubin.example\n\nDo you have ten minutes this week to talk about it? A simple \u201cno thanks\u201d is fine too.\n\nKind regards,\n\nAndy\nRealis Studio, Brussels\nhttps://realisstudio.com" }
+  FR: { subject: "{{subjectRef}}", body: "Bonjour Docteur {{surname}},\n\nUn bref suivi de mon pr\u00e9c\u00e9dent message.\n\nCe qui distingue nos sites : vous modifiez vous-m\u00eame vos interventions, vos textes et vos photos, quand vous le souhaitez, sans d\u00e9pendre d\u2019un prestataire. Un exemple : https://www.docteuraubin.example\n\nAuriez-vous dix minutes cette semaine pour en parler ? Un simple \u00ab non merci \u00bb me convient aussi.\n\nBien cordialement,\n\nAndy\nRealis Studio, Bruxelles\nhttps://realisstudio.com" },
+  NL: { subject: "{{subjectRef}}", body: "Beste dokter {{surname}},\n\nEen korte opvolging van mijn vorige bericht.\n\nWat onze websites anders maakt: u past zelf uw behandelingen, teksten en foto\u2019s aan, wanneer u wilt, zonder afhankelijk te zijn van een externe partij. Een voorbeeld: https://www.docteuraubin.example\n\nHeeft u deze week tien minuten om het te bespreken? Een kort \u201cnee, bedankt\u201d is ook prima.\n\nMet vriendelijke groeten,\n\nAndy\nRealis Studio, Brussel\nhttps://realisstudio.com" },
+  EN: { subject: "{{subjectRef}}", body: "Dear Dr {{surname}},\n\nA short follow-up to my previous message.\n\nWhat sets our websites apart: you update your procedures, texts and photos yourself, whenever you like, without depending on anyone. An example: https://www.docteuraubin.example\n\nDo you have ten minutes this week to talk about it? A simple \u201cno thanks\u201d is fine too.\n\nKind regards,\n\nAndy\nRealis Studio, Brussels\nhttps://realisstudio.com" }
 };
 
 /* ---------- sector copy: architects (A) and local businesses (B) ----------
@@ -596,11 +596,11 @@ var ARCHITECT_FIRST = {
   EN: { subject: "Your website, {{brand}}", body: "{{sectorGreet}}\n\nLooking at your website, {{ownHook}}\n\nI'm Andy, from Realis Studio: I build websites for architecture offices.\n\nWould you be interested in a site that shows your work better?\n\nIf it's not for you, a simple « no thanks » is enough, and I won't write again.\n\nKind regards,\n{{sectorSig}}" }
 };
 
-var SECTOR_FOLLOWUP_FR = { subject: "Re: {{subjectRef}}", body: "{{sectorGreet}}\n\nJe me permets de remonter ce message une seule fois, au cas où il vous aurait échappé.\n\nEst-ce un sujet pour vous en ce moment ?\n\nSi ce n'est pas le cas, un simple « non merci » suffit, et je ne vous écrirai plus.\n\nBien à vous,\n{{sectorSig}}" };
-var SECTOR_FOLLOWUP_EN = { subject: "Re: {{subjectRef}}", body: "{{sectorGreet}}\n\nJust bringing this back up once in case it got buried. No pressure either way.\n\nIs this something you'd like to look at right now?\n\nIf not, a simple « no thanks » is enough, and I won't write again.\n\nKind regards,\n{{sectorSig}}" };
+var SECTOR_FOLLOWUP_FR = { subject: "{{subjectRef}}", body: "{{sectorGreet}}\n\nJe me permets de remonter ce message une seule fois, au cas où il vous aurait échappé.\n\nEst-ce un sujet pour vous en ce moment ?\n\nSi ce n'est pas le cas, un simple « non merci » suffit, et je ne vous écrirai plus.\n\nBien à vous,\n{{sectorSig}}" };
+var SECTOR_FOLLOWUP_EN = { subject: "{{subjectRef}}", body: "{{sectorGreet}}\n\nJust bringing this back up once in case it got buried. No pressure either way.\n\nIs this something you'd like to look at right now?\n\nIf not, a simple « no thanks » is enough, and I won't write again.\n\nKind regards,\n{{sectorSig}}" };
 var ARCHITECT_FOLLOWUP = {
   FR: SECTOR_FOLLOWUP_FR,
-  NL: { subject: "Re: {{subjectRef}}", body: "{{sectorGreet}}\n\nIk breng dit één keer terug naar boven, voor het geval het ondergesneeuwd raakte. Geen druk.\n\nIs dat nu een onderwerp voor jullie?\n\nPast het niet, dan volstaat een kort « nee, bedankt », en dan schrijf ik jullie niet meer.\n\nGroeten,\n{{sectorSig}}" },
+  NL: { subject: "{{subjectRef}}", body: "{{sectorGreet}}\n\nIk breng dit één keer terug naar boven, voor het geval het ondergesneeuwd raakte. Geen druk.\n\nIs dat nu een onderwerp voor jullie?\n\nPast het niet, dan volstaat een kort « nee, bedankt », en dan schrijf ik jullie niet meer.\n\nGroeten,\n{{sectorSig}}" },
   EN: SECTOR_FOLLOWUP_EN
 };
 
@@ -617,7 +617,7 @@ var LOCAL_FIRST = {
 };
 var LOCAL_FOLLOWUP = {
   FR: SECTOR_FOLLOWUP_FR,
-  NL: { subject: "Re: {{subjectRef}}", body: "{{sectorGreet}}\n\nIk breng dit één keer terug naar boven, voor het geval het ondergesneeuwd raakte. Geen druk.\n\nIs dat nog een onderwerp voor u?\n\nPast het niet, dan volstaat een kort « nee, bedankt », en dan schrijf ik u niet meer.\n\nGroeten,\n{{sectorSig}}" },
+  NL: { subject: "{{subjectRef}}", body: "{{sectorGreet}}\n\nIk breng dit één keer terug naar boven, voor het geval het ondergesneeuwd raakte. Geen druk.\n\nIs dat nog een onderwerp voor u?\n\nPast het niet, dan volstaat een kort « nee, bedankt », en dan schrijf ik u niet meer.\n\nGroeten,\n{{sectorSig}}" },
   EN: SECTOR_FOLLOWUP_EN
 };
 
@@ -631,7 +631,7 @@ var CLINIC_FIRST = {
 };
 var CLINIC_FOLLOWUP = {
   FR: SECTOR_FOLLOWUP_FR,
-  NL: { subject: "Re: {{subjectRef}}", body: "{{sectorGreet}}\n\nIk breng dit \u00e9\u00e9n keer terug naar boven, voor het geval het ondergesneeuwd raakte. Geen druk.\n\nIs dat nu een onderwerp voor u?\n\nPast het niet, dan volstaat een kort \u00ab nee, bedankt \u00bb, en dan schrijf ik u niet meer.\n\nMet vriendelijke groet,\n{{sectorSig}}" },
+  NL: { subject: "{{subjectRef}}", body: "{{sectorGreet}}\n\nIk breng dit \u00e9\u00e9n keer terug naar boven, voor het geval het ondergesneeuwd raakte. Geen druk.\n\nIs dat nu een onderwerp voor u?\n\nPast het niet, dan volstaat een kort \u00ab nee, bedankt \u00bb, en dan schrijf ik u niet meer.\n\nMet vriendelijke groet,\n{{sectorSig}}" },
   EN: SECTOR_FOLLOWUP_EN
 };
 
@@ -641,7 +641,7 @@ export var SECTOR_REFUSAL = {
   generic: "No draft: this is a generic address (info@, contact@…). Cold email goes to a person's own address only.",
   hook: "Write your one line about their site first (Why them): the email says nothing it cannot back up without it.",
   subject: "Write the subject first: a few words on the problem you saw, different for each lead in a batch.",
-  subjectRef: "Type the subject your first email had, so the follow-up answers it (Re: \u2026).",
+  subjectRef: "Type the subject your first email had, so the follow-up carries the same subject.",
   replied: "No follow-up: they have replied. Answer them instead.",
   twice: "No follow-up: this lead has had its one follow-up already.",
   early: "No follow-up yet: it goes at least 7 days after the first email."
@@ -692,7 +692,7 @@ function fillSector(s, row, lang, extra) {
           .replace(/\{\{subjectRef\}\}/g, (extra && extra.subjectRef) || "");
 }
 
-/* « Re: » quotes the first email's subject. A's can be rebuilt; B's was Andy's
+/* The follow-up repeats the first email's subject (no « Re: »: it is a new email, Andy 16 Nov). A's can be rebuilt; B's was Andy's
    own, so the pop-up asks for it again (the same Subject field). */
 function followUpSubjectRef(row, sector, lang, extra) {
   var l = ARCHITECT_FIRST[lang] ? lang : "EN";
@@ -754,9 +754,9 @@ function followUp(row, lang, extra, profile) {
     set = REALIS_FOLLOWUP;
   }
   var f = set[lang] || set.EN;
-  /* "Re: " must quote the subject the first email actually carried. Without
-     this it quoted the lead's own name, so a reply thread read
-     "Re: Karim Saleh" — a line no human would ever have typed. */
+  /* The follow-up repeats the subject the first email actually carried, with
+     no « Re: »: it goes out as a new email, never inside the first one's
+     thread, so « Re: » would be a fake reply (Andy, 16 Nov 2026). */
   var ref = Object.assign({}, extra);
   if (!ref.subjectRef) ref.subjectRef = fill(tplFor(row, lang).subject, row, lang, extra, profile);
   return { subject: fill(f.subject, row, lang, ref, profile), body: fill(f.body, row, lang, ref, profile) };

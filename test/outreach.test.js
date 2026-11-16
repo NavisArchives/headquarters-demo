@@ -193,8 +193,10 @@ describe('compose', () => {
     const email = compose(webRow, { lang: 'EN', mode: 'email' });
     const followup = compose(webRow, { lang: 'EN', mode: 'followup' });
     expect(followup.body).not.toBe(email.body);
-    expect(followup.subject).not.toBe(email.subject);
-    expect(followup.subject).toMatch(/^Re:/);
+    // Same subject as the first email, never a fake « Re: » (Andy, 16 Nov 2026):
+    // HQ's follow-ups go out as new emails, not as replies in the first thread.
+    expect(followup.subject).toBe(email.subject);
+    expect(followup.subject).not.toMatch(/^\s*re\s*:/i);
   });
 
   it('returns a saved draft rather than the template', () => {
@@ -420,7 +422,7 @@ describe('a website prospect who has no website', () => {
   it('quotes the real subject in a follow-up, never the person\u2019s name', () => {
     const first = compose(noSite(), { lang: 'FR' });
     const nudge = compose(noSite(), { lang: 'FR', mode: 'followup' });
-    expect(nudge.subject).toBe(`Re: ${first.subject}`);
+    expect(nudge.subject).toBe(first.subject);
     // The French subject names the doctor on purpose; the nudge just quotes it.
   });
 
@@ -528,5 +530,12 @@ describe('the Dr letter goes to surgeons only (audit A2)', () => {
     const out = compose(row({ business: 'Plastic surgeons', name: 'Dr Jan Peeters', languages: ['NL'] }), { lang: 'NL', mode: 'email' });
     expect(out.subject).toContain('Ter attentie van Dr');
     expect(out.noDraft).toBeUndefined();
+  });
+});
+
+describe('no fake « Re: » subjects (Andy, 16 Nov 2026)', () => {
+  it('no template subject starts with « Re: »: HQ never sends inside the first thread', () => {
+    const source = readFileSync(new URL('../src/shared/outreach.js', import.meta.url), 'utf8');
+    expect(source).not.toMatch(/subject:\s*["'`]\s*re\s*:/i);
   });
 });
