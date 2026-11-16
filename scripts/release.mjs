@@ -76,7 +76,16 @@ function defaultSh(cmd, args, { cwd, quiet = false } = {}) {
     if (r.stdout) process.stdout.write(r.stdout);
     if (r.stderr) process.stderr.write(r.stderr);
   }
-  return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+  // `shown`: the output already reached the terminal, so a Stop need not repeat it.
+  return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '', shown: !quiet };
+}
+
+/** The last lines a failed command printed, for a Stop that would otherwise say only « exit 1 »
+ *  (15 Nov: « migrations list failed (exit 1) » twice, and wrangler's reason was swallowed). */
+export function outputTail(r, lines = 20) {
+  if (!r || r.shown) return '';
+  const text = [r.stderr, r.stdout].map((t) => String(t ?? '').trim()).filter(Boolean).join('\n');
+  return text ? text.split('\n').slice(-lines).join('\n') : '';
 }
 
 class Stop extends Error {}
@@ -110,12 +119,16 @@ export function isMainModule(argv1, metaUrl) {
 }
 
 export async function release(argv, {
-  sh = defaultSh, fetchImpl = fetch, log = console.log,
+  sh = defaultSh, fetchImpl = fetch, log = console.log, pause = (ms) => new Promise((done) => { setTimeout(done, ms); }),
   selfSource = () => readFileSync(fileURLToPath(import.meta.url), 'utf8'), handoff = defaultHandoff,
 } = {}) {
   const args = parseArgs(argv);
   const say = (s) => log(s);
-  const must = (r, what) => { if (r.status !== 0) throw new Stop(`${what} failed (exit ${r.status})`); return r; };
+  const must = (r, what) => {
+    if (r.status === 0) return r;
+    const tail = outputTail(r);
+    throw new Stop(`${what} failed (exit ${r.status})${tail ? `:\n${tail}` : ''}`);
+  };
   const git = (a, cwd, opts = {}) => sh('git', a, { cwd, quiet: true, ...opts });
 
   // 1. checks (read-only)
@@ -186,7 +199,17 @@ export async function release(argv, {
   say(`   live now: ${before ?? 'unknown'}`);
 
   // 3. migrations
-  const listed = must(sh('npx', ['wrangler', 'd1', 'migrations', 'list', 'hq', '--remote'], { cwd: tree, quiet: true }), 'migrations list');
+  // Read-only, so one retry is safe: a hotspot or a busy D1 can fail it once (15 Nov).
+  const listMigrations = () => sh('npx', ['wrangler', 'd1', 'migrations', 'list', 'hq', '--remote'], { cwd: tree, quiet: true });
+  let listing = listMigrations();
+  if (listing.status !== 0) {
+    say(`3. migrations list failed (exit ${listing.status}); trying once more in 10 s`);
+    const tail = outputTail(listing);
+    if (tail) say(tail);
+    await pause(10_000);
+    listing = listMigrations();
+  }
+  const listed = must(listing, 'migrations list');
   const pending = pendingMigrations(listed.stdout + listed.stderr);
   if (pending.length) {
     say(`3. pending: ${pending.join(', ')} — backup first`);

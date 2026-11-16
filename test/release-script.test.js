@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseArgs, pendingMigrations, versionId, release, isMainModule } from '../scripts/release.mjs';
+import { parseArgs, pendingMigrations, versionId, release, isMainModule, outputTail } from '../scripts/release.mjs';
 
 const SHA = 'c84501b0c84501b0c84501b0c84501b0c84501b0';
 const MAIN = mkdtempSync(join(tmpdir(), 'hq-release-test-'));
@@ -43,8 +43,9 @@ function fakeShell(over = {}) {
       mkdirSync(args[3], { recursive: true });
     }
     const key = Object.keys(answers).sort((a, b) => b.length - a.length).find((k) => line.startsWith(k));
-    const a = key === undefined ? '' : answers[key];
-    if (a && typeof a === 'object') return { status: a.status, stdout: a.stdout ?? '', stderr: '' };
+    const answer = key === undefined ? '' : answers[key];
+    const a = typeof answer === 'function' ? answer() : answer;
+    if (a && typeof a === 'object') return { status: a.status, stdout: a.stdout ?? '', stderr: a.stderr ?? '', shown: false };
     return { status: 0, stdout: a, stderr: '' };
   };
   return { sh, calls };
@@ -247,6 +248,42 @@ describe('the handed-off copy really runs (14 Nov: c27fc6a\'s copy exited 0 sile
     expect(r.stderr).toMatch(/STOPPED: unknown option --no-such-option/);
     expect(r.status).not.toBe(0);
     expect(existsSync(started)).toBe(true);
+  });
+});
+
+describe('a failed quiet command says why (15 Nov: « migrations list failed (exit 1) » and nothing else)', () => {
+  const noWait = async () => {};
+
+  it('the Stop carries the last lines the command printed', async () => {
+    const { sh } = fakeShell({
+      'npx wrangler d1 migrations list hq --remote': { status: 1, stderr: 'X [ERROR] A request to the Cloudflare API failed.\nfetch failed' },
+    });
+    const lines = [];
+    await expect(release(['c84501b'], { sh, fetchImpl: ok200, log: (l) => lines.push(l), selfSource: () => 'same', pause: noWait }))
+      .rejects.toThrow(/migrations list failed \(exit 1\):\n[\s\S]*fetch failed/);
+  });
+
+  it('migrations list is tried once more, and a second success carries on', async () => {
+    let n = 0;
+    const { sh, calls } = fakeShell({
+      'git show': 'same',
+      'npx wrangler d1 migrations list hq --remote': () => (n++ === 0 ? { status: 1, stderr: 'fetch failed' } : { status: 0, stdout: '✅ No migrations to apply!\n' }),
+    });
+    const waits = [];
+    const lines = [];
+    await release(['c84501b'], { sh, fetchImpl: ok200, log: (l) => lines.push(l), selfSource: () => 'same', pause: async (ms) => { waits.push(ms); } });
+    expect(waits).toEqual([10000]);
+    expect(calls.filter((c) => c.startsWith('npx wrangler d1 migrations list'))).toHaveLength(2);
+    expect(lines.join('\n')).toMatch(/trying once more in 10 s\nfetch failed/);
+    expect(calls).toContain('npx wrangler deploy');
+  });
+
+  it('output already shown on the terminal is not repeated, and the tail keeps the last 20 lines', () => {
+    expect(outputTail({ status: 1, stderr: 'x', shown: true })).toBe('');
+    const many = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n');
+    const tail = outputTail({ status: 1, stderr: many, stdout: '' });
+    expect(tail.split('\n')).toHaveLength(20);
+    expect(tail.startsWith('line 11')).toBe(true);
   });
 });
 
