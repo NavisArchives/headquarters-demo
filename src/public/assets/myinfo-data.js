@@ -20,7 +20,7 @@ export const DEFAULT_MYINFO = {
     { label: 'Instagram', handle: '@andyssarchives', url: 'https://www.instagram.com/andyssarchives', audience: '' },
     { label: 'YouTube', handle: '@andyssarchives', url: 'https://www.youtube.com/@andyssarchives', audience: '' },
     { label: 'LinkedIn', handle: 'owner', url: 'https://www.example.com/fieldnote', audience: '' },
-    { label: 'Portfolio — UGC', handle: 'andyssarchives.com', url: 'https://andyssarchives.com', audience: '' },
+    { label: 'Portfolio — UGC', handle: 'fieldnote.example', url: 'https://fieldnote.example', audience: '' },
     { label: 'Portfolio — websites', handle: 'realisstudio.com', url: 'https://realisstudio.com', audience: '' },
   ],
   brands: {

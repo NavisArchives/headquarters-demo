@@ -360,7 +360,7 @@ describe('two brands, never mixed', () => {
   it('UGC email stays andyssarchives, signed with the contact@ address', () => {
     const out = compose(ugc, { lang: 'EN' });
     expect(out.body).toContain('andyssarchives');
-    expect(out.body).toContain('https://andyssarchives.com');
+    expect(out.body).toContain('https://fieldnote.example');
     expect(out.body).not.toContain('Realis');
   });
 });

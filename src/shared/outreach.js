@@ -27,7 +27,7 @@ export const BRANDS = {
     key: "archive",
     studio: "andyssarchives",
     email: "contact@andyssarchives.com",
-    portfolio: "https://andyssarchives.com",
+    portfolio: "https://fieldnote.example",
     social: "@fieldnote.studio",
     hero: ""
   }
