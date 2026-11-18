@@ -186,7 +186,7 @@ describe('the pipeline board', () => {
       },
     });
     const markup = html(await renderPipeline({ navigate: () => {} }));
-    expect(markup).toContain('Pipeline');
+    expect(markup).toContain('Onboarding');
     expect(markup).toContain('Meeting at the clinic');
     expect(markup).toContain('1 Jan 18:30');
     expect(markup).toContain('2 businesses');

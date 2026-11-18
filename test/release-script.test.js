@@ -307,3 +307,12 @@ describe('the /sw.js smoke after the deploy', () => {
     }
   });
 });
+
+
+describe('mandatory release checks', () => {
+  it('stops before production access when tests fail', async () => {
+    const { sh, calls } = fakeShell({ 'npm test': { status: 1, stderr: 'regression' } });
+    await expect(release(['c84501b'], { sh, fetchImpl: ok200, log: quiet })).rejects.toThrow(/tests failed/);
+    expect(calls.some(c => /wrangler|^git merge --ff-only|^git push/.test(c))).toBe(false);
+  });
+});
