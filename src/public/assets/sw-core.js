@@ -115,3 +115,11 @@ self.addEventListener('fetch', (event) => {
   else if (route === 'asset') event.respondWith(asset(event.request));
   else if (route === 'data') event.respondWith(data(event.request));
 });
+
+// Local notifications use safe HQ paths; no email text becomes a URL.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const href=event.notification.data?.href;
+  const path=typeof href==='string' && /^\/(?!\/)/.test(href) ? href : '/outreach?view=today';
+  event.waitUntil(self.clients.openWindow(path));
+});

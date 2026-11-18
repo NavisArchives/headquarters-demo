@@ -1070,6 +1070,10 @@ export async function renderLeads(ctx) {
   }
 
   const root = el('div', 'phone-frame leads-screen');
+  const outreachTabs=el('div','tabs ow-db-tabs');
+  const overview=el('button','btn small','Outreach overview');overview.type='button';overview.addEventListener('click',()=>ctx.navigate('/outreach'));
+  const database=el('button','btn small','Database');database.type='button';database.setAttribute('aria-current','page');
+  outreachTabs.append(overview,database);root.appendChild(outreachTabs);
   root.appendChild(fragment);
   function showPane(key) {
     pane = key;

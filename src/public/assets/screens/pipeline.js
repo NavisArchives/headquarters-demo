@@ -1,3 +1,4 @@
+import { signedAgreementCard } from '../signed-agreement.js';
 // Pipeline: potential clients, from first contact to a signed contract.
 // The board shows each prospect in its stage with what happens next and
 // when; a prospect's own page holds the contact, the businesses it brings,
@@ -246,7 +247,7 @@ export async function renderPipeline(ctx = {}) {
   const root = el('div', 'pl phone-frame pl-screen');
   const head = el('div', 'pl-head');
   const left = el('div');
-  left.appendChild(el('h1', null, 'Pipeline'));
+  left.appendChild(el('h1', null, 'Onboarding'));
   const sub = el('p', 'pl-sub');
   left.appendChild(sub);
   head.appendChild(left);
@@ -789,6 +790,7 @@ export async function renderProspect(ctx = {}, id) {
     worthForm.append(amount, saveWorth);
     worth.appendChild(worthForm);
     left2.appendChild(worth);
+    if(p.stage==='won')left2.appendChild(signedAgreementCard(p));
 
     /* the client this onboarding is for (0021): linked, it leaves the pipeline */
     const forClient = card('Client');

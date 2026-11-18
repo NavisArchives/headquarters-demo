@@ -6,7 +6,7 @@
 //   'pass'   everything else is left alone: writes, login, logout, the pixel,
 //            the calendar, client pages, intake, the Gmail bridge, other origins
 // Plain functions, no imports: /sw.js inlines this file (export removed).
-export const SW_SHELL_PATHS = ['/', '/projects', '/missions', '/pipeline', '/leads', '/finance', '/admin', '/reports'];
+export const SW_SHELL_PATHS = ['/', '/projects', '/missions', '/pipeline', '/leads', '/finance', '/admin', '/reports', '/outreach'];
 export const SW_SHELL_PREFIXES = [/^\/finance\/\d+$/, /^\/pipeline\/\d+$/, /^\/onboarding\/\d+$/, /^\/p\/[a-z0-9-]+$/];
 export const SW_DATA_PATHS = ['/api/overview', '/api/todos', '/api/missions', '/api/prospects', '/api/finance/overview', '/api/finance/invoices', '/api/status', '/api/projects'];
 

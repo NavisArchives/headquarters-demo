@@ -10,6 +10,7 @@
 
 import { el, clear } from '../dom.js';
 import { apiFetch, ApiError } from '../api.js';
+import { openTimeline } from './outreach.js';
 import { identity } from '../identity.js';
 import { leadToProject } from './orders.js';
 import {
@@ -107,6 +108,7 @@ export function openLeadPopup(leads, startIndex, host) {
 
   // `toName` is the greeting name as typed, kept here so a re-render (a
   // stage change, a star) never throws away what is in the TO field.
+  modal.appendChild(smallButton('Complete timeline', () => void openTimeline(lead.uid).catch(e=>toast(e.message)), 'btn quiet'));
   const ui = { mode: 'email', lang: null, toName: null, tab: 'overview', hook: '', subjectLine: '' };
 
   /* ---------------- the wire ---------------- */
@@ -146,12 +148,15 @@ export function openLeadPopup(leads, startIndex, host) {
      « in talks » or « won ». The server moves the stage forward only, logs
      « first email » or « follow-up », and sets the next date on the 7/14
      rhythm, so « Follow-up due » clears. The toast offers Undo. */
+  const sendRequests = new Map();
   async function confirmSent(mode = ui.mode) {
     const uid = lead.uid;
     const kind = mode === 'followup' ? 'followup' : 'email';
+    const requestKey=`${uid}:${kind}`;
+    if(!sendRequests.has(requestKey))sendRequests.set(requestKey,crypto.randomUUID());
     try {
       const body = await apiFetch(`/api/leads/${uid}/sent`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: kind }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: kind, request_id: sendRequests.get(requestKey), subject: modal.querySelector('.subjbox')?.value ?? null, body: modal.querySelector('.bodybox')?.value ?? null, sender: composed?.from ?? null }),
       });
       const fresh = takeLead(body, uid);
       const next = fresh.followUp ? ` · next touch ${fresh.followUp}` : ' · no more follow-ups planned';

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,8 +13,8 @@
   // The remembered palette, applied before the first paint so the page never
   // flashes Forest on its way to Marine. The button in the top bar sets it.
   try {
-    if (localStorage.getItem('hq-theme') === 'marine') {
-      document.documentElement.dataset.theme = 'marine';
+    if (['forest','marine'].includes(localStorage.getItem('hq-theme'))) {
+      document.documentElement.dataset.theme = localStorage.getItem('hq-theme');
       document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0B1626');
     }
   } catch (e) { /* private window: Forest it is */ }
@@ -1174,13 +1174,14 @@
 <link rel="stylesheet" href="/assets/myinfo.css">
 <link rel="stylesheet" href="/assets/home.css">
 <link rel="stylesheet" href="/assets/phone.css">
+<link rel="stylesheet" href="/assets/outreach.css">
 </head>
 <body>
 
 <header class="topbar">
   <div class="wrap topbar-inner">
     <div class="brand-wrap">
-      <div class="brand"><b>HEADQUARTERS</b><i>hq.example.com</i></div>
+      <a class="brand" id="home-link" href="/" aria-label="Headquarters home"><b>HEADQUARTERS</b><i>hq.example.com</i></a>
     </div>
     <nav class="pills" id="nav" aria-label="Sections"></nav>
     <div class="topbar-end">

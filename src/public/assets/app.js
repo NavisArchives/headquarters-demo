@@ -12,6 +12,8 @@ import { setIdentity, identity } from './identity.js';
 import { renderHQ } from './screens/hq.js';
 import { renderProjectsList, renderProjectDetail } from './screens/projects.js';
 import { renderMissions } from './screens/missions.js';
+import { renderOutreach } from './screens/outreach.js';
+import { startWarmAlerts } from './warm-alerts.js';
 import { renderLeads } from './screens/leads.js';
 import { renderFinance, renderInvoicePage, invoiceFonts } from './screens/finance.js';
 import { renderAdmin } from './screens/admin.js';
@@ -21,11 +23,10 @@ import { renderOnboarding } from './screens/onboarding.js';
 import { safeViewId, safePath, enterSafeView, leaveSafeView, holdButton, onboardingIdIn } from './safe-view.js';
 
 /* ---- palette: Forest (default) or Marine, remembered per browser ---- */
-const THEMES = [['forest', '●', 'Forest', '#101613'], ['marine', '◆', 'Marine', '#0B1626']];
-function currentTheme() { return document.documentElement.dataset.theme === 'marine' ? 'marine' : 'forest'; }
+const THEMES = [['light', '○', 'Light', '#f3f4f3'], ['forest', '●', 'Forest', '#101613'], ['marine', '◆', 'Marine', '#0B1626']];
+function currentTheme() { return document.documentElement.dataset.theme || 'light'; }
 function applyTheme(name) {
-  if (name === 'marine') document.documentElement.dataset.theme = 'marine';
-  else delete document.documentElement.dataset.theme;
+  document.documentElement.dataset.theme = ['light','forest','marine'].includes(name) ? name : 'light';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEMES.find(([id]) => id === name)?.[3]);
   try { localStorage.setItem('hq-theme', name); } catch { /* private window */ }
 }
@@ -51,6 +52,10 @@ function renderUserMenu() {
       list.appendChild(b);
     }
     list.appendChild(el('hr', 'umenu__rule'));
+    const reports = el('button', 'umenu__item', 'Reports');
+    reports.type = 'button';reports.setAttribute('role','menuitem');
+    reports.addEventListener('click',()=>{toggle(false);navigate('/reports');});
+    list.appendChild(reports);
     // Admin lives here, behind the initials, not in the top menu (Andy, 16 Oct).
     const admin = el('button', 'umenu__item', 'Admin');
     admin.type = 'button';
@@ -78,14 +83,11 @@ applyTheme(currentTheme());
 // `more`: on a phone the bar holds five tabs at most (Apple's and Material's
 // limit), so the two least used on the go live behind « More » (Andy, 23 Oct).
 const NAV = [
-  { path: '/', label: 'Headquarters', short: 'Home', icon: 'home', match: (r) => r.name === 'hq' },
-  { path: '/projects', label: 'Projects', short: 'Projects', icon: 'projects', more: true, match: (r) => r.name === 'projects' || r.name === 'project-detail' },
+  { path: '/projects', label: 'Projects', short: 'Projects', icon: 'projects', more: true, match: (r) => ['projects','project-detail'].includes(r.name) },
   { path: '/missions', label: 'Missions', short: 'Missions', icon: 'missions', match: (r) => r.name === 'missions' },
-  { path: '/leads', label: 'Leads', short: 'Leads', icon: 'leads', match: (r) => r.name === 'leads' },
-  { path: '/pipeline', label: 'Pipeline', short: 'Pipeline', icon: 'pipeline', match: (r) => ['pipeline', 'prospect', 'onboarding'].includes(r.name) },
-  { path: '/finance', label: 'Finance', short: 'Finance', icon: 'finance', more: true, match: (r) => r.name === 'finance' || r.name === 'invoice' },
-  // The numbers (audit E18): funnel, pipeline value, money by month. Under « More » on a phone.
-  { path: '/reports', label: 'Reports', short: 'Reports', icon: 'reports', more: true, match: (r) => r.name === 'reports' },
+  { path: '/outreach', label: 'Outreach', short: 'Outreach', icon: 'leads', match: (r) => ['outreach','leads'].includes(r.name) },
+  { path: '/pipeline', label: 'Onboarding', short: 'Onboarding', icon: 'pipeline', match: (r) => ['pipeline','prospect','onboarding'].includes(r.name) },
+  { path: '/finance', label: 'Finance', short: 'Finance', icon: 'finance', more: true, match: (r) => ['finance','invoice'].includes(r.name) },
 ];
 
 // 24px line icons for the phone bar (stroke = currentColor), as [tag, attributes].
@@ -162,6 +164,7 @@ function parseRoute(pathname) {
   const detail = pathname.match(/^\/p\/([^/]+)\/?$/);
   if (detail) return { name: 'project-detail', slug: decodeURIComponent(detail[1]) };
   if (pathname === '/missions') return { name: 'missions' };
+  if (pathname === '/outreach') return { name: 'outreach' };
   if (pathname === '/leads') return { name: 'leads' };
   if (pathname === '/pipeline') return { name: 'pipeline' };
   const prospect = pathname.match(/^\/pipeline\/(\d+)$/);
@@ -204,6 +207,7 @@ function initials(email) {
 }
 
 watchBarScroll();
+document.getElementById('home-link')?.addEventListener('click',(event)=>{event.preventDefault();navigate('/');});
 // Offline reloads (design approved 14 Nov): on the live HQ only, after the first paint.
 if (typeof window !== 'undefined') window.addEventListener('load', () => { registerServiceWorker({ toast }); });
 
@@ -423,6 +427,7 @@ async function renderRoute() {
       case 'projects': content = renderProjectsList(ctx); break;
       case 'project-detail': content = await renderProjectDetail(ctx, route.slug); break;
       case 'missions': content = await renderMissions(ctx); break;
+      case 'outreach': content = await renderOutreach(ctx); break;
       case 'leads': content = await renderLeads(ctx); break;
       case 'finance': content = await renderFinance(ctx); break;
       case 'invoice': content = await renderInvoicePage(ctx, route.id); break;
@@ -469,3 +474,6 @@ async function renderRoute() {
   await renderRoute();
   watchLeadBatches();
 })();
+
+// Read-only polling, no mail scans or sends.
+startWarmAlerts();
