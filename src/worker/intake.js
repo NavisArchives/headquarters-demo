@@ -14,7 +14,7 @@
 //                  reply review with its proposed missions, and the lead moved
 //                  to « replied ». Idempotent on the Gmail message id.
 //   outreach_sent  one outreach email that went out: the lead moved to « sent »,
-//                  its follow-up dated, the template and batch on record.
+//                  its follow-up dated, the template, batch and subject on record.
 //                  Idempotent on (lead, batch).
 //
 // What a caller can file is narrow on purpose. A mission is created as a
@@ -255,12 +255,14 @@ function validateOutreach(body) {
     batch,
     template: text(body.template, 'template', LIMITS.batch),
     message_id: text(body.message_id, 'message_id', LIMITS.key),
+    // The subject the email really carried (0035): a follow-up repeats it, never a rebuilt one.
+    subject: text(body.subject, 'subject', LIMITS.subject),
     to: address(body.to, 'to'),
     sent_at: timestamp(body.sent_at, 'sent_at'),
   };
 }
 
-/** Every send of one batch: { batch, template?, sent: [{ lead_uid, to?, sent_at?, message_id? }] }.
+/** Every send of one batch: { batch, template?, sent: [{ lead_uid, to?, sent_at?, message_id?, subject? }] }.
  *  Each send is filed as its own outreach_sent, under the same (lead, batch) key,
  *  so a batch logged twice, or partly logged one by one, moves each lead once. */
 function validateOutreachBatch(body) {
@@ -436,8 +438,9 @@ async function fileOutreach(db, input, now) {
   // Batch and template as fields too (0031): the funnel groups by them.
   // The address it went to (0032): the one the log names, else the lead's address now.
   const sentTo = await sentToFor(db, uid, input.to);
-  await db.prepare('INSERT INTO lead_events (uid, kind, detail, at, batch, template, sent_to) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(uid, 'sent', detail, at, input.batch ?? null, input.template ?? null, sentTo).run();
+  // And the subject it carried (0035), so a follow-up repeats the real one.
+  await db.prepare('INSERT INTO lead_events (uid, kind, detail, at, batch, template, sent_to, subject) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(uid, 'sent', detail, at, input.batch ?? null, input.template ?? null, sentTo, input.subject ?? null).run();
   await recordMailTimes(db, uid, { sentAt: at });
   // The closer (Andy, 14 Nov: « the 3rd round is a small reminder and a closer, you have been
   // removed from the prospect list »): once it is logged, the lead is closed for good.

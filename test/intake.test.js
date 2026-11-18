@@ -441,6 +441,30 @@ describe('outreach_sent (one email that went out)', () => {
     });
   });
 
+  it('keeps the subject the email really carried (0035), on a single send and in a batch log', async () => {
+    await withEnv(async (env, database) => {
+      await aLead(database, { stage: 'shortlist' });
+      await call(env, { body: sent({ subject: 'À l’attention du Dr Morel' }) });
+      await call(env, { body: { kind: 'outreach_batch', batch: 'b-second', template: 'v3-short', sent: [{ lead_uid: 'clinics/morel', subject: 'À l’attention du Dr Morel', sent_at: '2026-11-03T08:00:00Z' }] } });
+      await call(env, { body: sent({ batch: 'b-none' }) });
+      const rows = (await database.prepare("SELECT batch, subject FROM lead_events WHERE uid = 'clinics/morel' AND kind = 'sent' ORDER BY id").all()).results;
+      expect(rows).toEqual([
+        { batch: '2026-10-27-b2', subject: 'À l’attention du Dr Morel' },
+        { batch: 'b-second', subject: 'À l’attention du Dr Morel' },
+        { batch: 'b-none', subject: null },
+      ]);
+    });
+  });
+
+  it('refuses a subject longer than the limit', async () => {
+    await withEnv(async (env, database) => {
+      await aLead(database, { stage: 'shortlist' });
+      const res = await call(env, { body: sent({ subject: 'x'.repeat(501) }) });
+      expect(res.status).toBe(400);
+      expect(await database.prepare("SELECT COUNT(*) AS n FROM lead_events WHERE kind = 'sent'").first()).toEqual({ n: 0 });
+    });
+  });
+
   it('the same lead and batch filed twice moves it once; a new batch is a new send', async () => {
     await withEnv(async (env, database) => {
       await aLead(database, { stage: 'shortlist' });

@@ -81,7 +81,7 @@ describe('the send list flags a lead whose address changed since it was written 
       await add('moved', 'clinic@uz.example');
       await add('same', 'same@x.example');
       await add('none', 'none@x.example');
-      await run("INSERT INTO lead_events (uid, kind, detail, at, sent_to) VALUES ('plastic-surgeons-belgium/moved', 'sent', 'batch a', '2026-09-30T15:00:00Z', 'home@mail.example')");
+      await run("INSERT INTO lead_events (uid, kind, detail, at, sent_to, subject) VALUES ('plastic-surgeons-belgium/moved', 'sent', 'batch a', '2026-09-30T15:00:00Z', 'home@mail.example', 'À l’attention du Dr moved')");
       await run("INSERT INTO lead_events (uid, kind, detail, at, sent_to) VALUES ('plastic-surgeons-belgium/moved', 'sent', 'batch b', '2026-10-07T15:00:00Z', 'clinic@uz.example')");
       await run("INSERT INTO lead_events (uid, kind, detail, at, sent_to) VALUES ('plastic-surgeons-belgium/same', 'sent', 'batch a', '2026-09-30T15:00:00Z', 'same@x.example')");
       await run("INSERT INTO lead_events (uid, kind, detail, at) VALUES ('plastic-surgeons-belgium/none', 'sent', 'batch a', '2026-09-30T15:00:00Z')");
@@ -92,6 +92,9 @@ describe('the send list flags a lead whose address changed since it was written 
       expect(by.moved).toMatchObject({ first_sent_to: 'home@mail.example', address_changed_since_send: true });
       expect(by.same).toMatchObject({ first_sent_to: 'same@x.example', address_changed_since_send: false });
       expect(by.none).toMatchObject({ first_sent_to: null, address_changed_since_send: false });
+      // The first letter's real subject (0035), for a follow-up to repeat; null when never logged.
+      expect(by.moved.first_subject).toBe('À l’attention du Dr moved');
+      expect(by.none.first_subject).toBeNull();
       expect(body.counts.address_changed_since_send).toBe(1);
     } finally { await dispose(); }
   });

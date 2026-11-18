@@ -50,6 +50,7 @@ export async function readSendList(db, { dataset, stage } = {}) {
             (SELECT e.detail FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'sent' ORDER BY e.at DESC, e.id DESC LIMIT 1) AS last_sent_detail,
             (SELECT MAX(e.at) FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'linkedin') AS linkedin_sent_at,
             (SELECT e.sent_to FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'sent' AND e.sent_to IS NOT NULL ORDER BY e.at ASC, e.id ASC LIMIT 1) AS first_sent_to,
+            (SELECT e.subject FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'sent' ORDER BY e.at ASC, e.id ASC LIMIT 1) AS first_subject,
             (SELECT r.thread_id FROM reply_reviews r WHERE r.uid = l.uid ORDER BY r.received_at DESC, r.id DESC LIMIT 1) AS reply_thread_id,
             EXISTS (SELECT 1 FROM email_suppression es WHERE es.email = lower(trim(l.email))) AS suppressed
      FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid
@@ -134,6 +135,9 @@ export async function readSendList(db, { dataset, stage } = {}) {
       // Andy's own LinkedIn message (NIRMATA, 14 Nov): context for the email, never a send by HQ.
       linkedin_sent_at: r.linkedin_sent_at ?? null,
       first_sent_to: r.first_sent_to ?? null,
+      // The subject the first letter really carried (0035); null for sends logged before it.
+      // A follow-up or closer repeats it, with no « Re: » (Andy, 16 Nov).
+      first_subject: r.first_subject ?? null,
       address_changed_since_send: Boolean(r.first_sent_to && r.email && r.first_sent_to !== r.email),
       legal_form: r.legal_form ?? null,
       personalised_only: isCH(r.country),
