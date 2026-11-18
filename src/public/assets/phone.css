@@ -12,10 +12,12 @@
 /* Space kept for the phone tab bar. Above 480 px the sections are pills in the
    header, so nothing is kept. At 480 px and under, the bar floats over the
    content: a framed screen stops above it (--bar-space = 0 under the regions,
-   which run on beneath the glass and end with --region-end). */
+   which run on beneath the glass and end with --region-end). The bar floats
+   18 px above the safe area (Andy, 18 Nov: « a tiny bit up »; was 8 px), so it
+   sits clear of the iPhone home indicator. */
 :root { --bar-space: 0px; --region-end: 0px; }
 @media (max-width: 480px) {
-  :root { --bar-h: 64px; --bar-gap: 8px; --region-end: calc(var(--bar-h) + var(--bar-gap) + 12px + env(safe-area-inset-bottom, 0px)); }
+  :root { --bar-h: 64px; --bar-gap: 18px; --region-end: calc(var(--bar-h) + var(--bar-gap) + 12px + env(safe-area-inset-bottom, 0px)); }
   main#main { padding-bottom: var(--region-end); }
 }
 
