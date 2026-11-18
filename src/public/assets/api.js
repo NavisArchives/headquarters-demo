@@ -1,7 +1,7 @@
 // Fetch wrapper shared by app.js and the screens.
 //
 // Every route is same-origin, authenticated already, and answers JSON. A 401
-// or 403 means the session ended (Access or the password-mode cookie expired
+// means the session ended (Access or the password-mode cookie expired
 // mid-use) — there is nothing a screen can usefully do about that itself, so
 // this fires a global event and lets app.js take over the whole page.
 import { noteOfflineCopy } from './sw-client.js';
@@ -92,7 +92,7 @@ export const REQUEST_TIMEOUT_MS = 15_000;
 
 /** What a failed request says, in words Andy can act on (audit D16, P1, P2). */
 export function offlineMessage(error, online = globalThis.navigator?.onLine !== false) {
-  if (error?.name === 'AbortError') return 'No answer after 15 s: check the connection. Nothing was saved; what you typed is kept.';
+  if (error?.name === 'AbortError') return 'No answer after 15 s: the outcome is unknown. Check the record before retrying; what you typed is kept.';
   if (!online) return 'No connection: nothing was saved. What you typed is kept on this device.';
   return error?.message && error.message !== 'Failed to fetch' ? error.message : 'HQ could not be reached: nothing was saved. Try again in a moment.';
 }
@@ -115,7 +115,7 @@ async function request(url, options, onRaw) {
 
   noteOfflineCopy(response);
 
-  if (response.status === 401 || response.status === 403) {
+  if (response.status === 401) {
     window.dispatchEvent(new CustomEvent('hq:session-ended'));
     throw new ApiError('your session ended', { status: response.status });
   }

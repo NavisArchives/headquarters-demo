@@ -49,7 +49,8 @@ export function funnelCard(data, by, onBy) {
     tabs.appendChild(b);
   }
   card.appendChild(tabs);
-  const groups = data?.groups ?? [];
+  if (!data) { card.appendChild(emptyState('Report unavailable', 'HQ could not load this report. Reload to try again.')); return card; }
+  const groups = data.groups ?? [];
   if (!groups.length) {
     card.appendChild(emptyState('Nothing sent yet', 'Once a send is logged (the send log, « Mark as sent » or the Gmail back-fill), it counts here.'));
     return card;
@@ -68,7 +69,8 @@ export function funnelCard(data, by, onBy) {
 export function pipelineCard(data) {
   const card = el('section', 'card');
   card.appendChild(el('p', 'eyebrow', 'Pipeline value · open deals'));
-  const open = data?.open ?? [];
+  if (!data) { card.appendChild(emptyState('Report unavailable', 'HQ could not load pipeline values. Reload to try again.')); return card; }
+  const open = data.open ?? [];
   if (!open.length) {
     card.appendChild(emptyState('No open deal', 'Deals on the Pipeline board count here.'));
     return card;
@@ -89,7 +91,8 @@ export function pipelineCard(data) {
 export function moneyCard(data) {
   const card = el('section', 'card');
   card.appendChild(el('p', 'eyebrow', `Money by month · ${data?.year ?? ''} · invoiced (issue date) and received (payment date)`));
-  const months = data?.months ?? [];
+  if (!data) { card.appendChild(emptyState('Report unavailable', 'HQ could not load money totals. Reload to try again.')); return card; }
+  const months = data.months ?? [];
   if (!months.length) {
     card.appendChild(emptyState('Nothing this year', 'Issued invoices and recorded payments count here.'));
     return card;

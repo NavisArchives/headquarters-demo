@@ -79,3 +79,17 @@ describe('the read cache', () => {
     expect(await apiFetch('/api/missions')).toEqual({ n: 1 });
   });
 });
+
+
+describe('policy errors', () => {
+  it('preserves suppression errors without ending the session', async () => {
+    let ended = 0;
+    const previous = window.dispatchEvent;
+    window.dispatchEvent = () => { ended += 1; };
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: 'This address is suppressed' }), { status: 403 });
+    try {
+      await expect(apiFetch('/api/gmail/drafts', { method: 'POST', body: '{}' })).rejects.toMatchObject({ status: 403, message: 'This address is suppressed' });
+      expect(ended).toBe(0);
+    } finally { window.dispatchEvent = previous; }
+  });
+});
