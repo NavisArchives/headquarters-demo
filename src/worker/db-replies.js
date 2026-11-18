@@ -104,6 +104,8 @@ export async function fileReviewWithProposals(db, input = {}, proposals = []) {
   if (typeof input.intent !== 'string' || !input.intent) {
     throw new ValidationError('a review needs an intent', 'intent');
   }
+  const automaticDecline=input.intent==='not_interested';
+  if(automaticDecline)proposals=[];
   const titled = proposals.map((p) => ({ ...p, title: String(p?.title ?? '').trim() }));
   if (titled.some((p) => !p.title)) throw new ValidationError('a proposal needs a title', 'title');
 
@@ -131,8 +133,9 @@ export async function fileReviewWithProposals(db, input = {}, proposals = []) {
       JSON.stringify(Array.isArray(input.asks) ? input.asks : []),
       typeof input.language === 'string' ? input.language : 'other',
       at,
-      REVIEW_STATUSES.includes(input.status) ? input.status : 'open',
+      automaticDecline ? 'handled' : REVIEW_STATUSES.includes(input.status) ? input.status : 'open',
     ),
+    ...(automaticDecline ? declineStatements(db,input,at) : []),
     ...titled.map((p) => db.prepare(
       `INSERT INTO missions
          (title, detail, slug, status, blocked_on, due, position, created_at, updated_at, done_at, source_review_id, source, source_ref)
@@ -258,15 +261,12 @@ export function proposalTitle(kind, ask, who) {
   }
 }
 
-/** Intents that mean this lead is going nowhere, so "mark as passed" is offered. */
-const PASSED_INTENTS = new Set(['not_interested', 'sign_up_elsewhere']);
-
 /**
  * Every proposal a reading produces, as plain objects. Pure: no database, no
  * clock, so a test can read the whole funnel off one classification.
  */
 export function proposalsFor(classification, { who, slug = null } = {}) {
-  if (!classification || classification.intent === 'auto_reply') return [];
+  if (!classification || ['auto_reply','not_interested'].includes(classification.intent)) return [];
   const name = who || 'them';
   const out = [];
 
@@ -280,14 +280,6 @@ export function proposalsFor(classification, { who, slug = null } = {}) {
     });
   }
 
-  if (PASSED_INTENTS.has(classification.intent)) {
-    out.push({
-      title: `Mark ${name} as passed`,
-      detail: classification.summary || '',
-      slug,
-      due: null,
-    });
-  }
 
   if (!out.length) {
     // Never silence. An unclear reply still gets a line that says so, rather
@@ -301,4 +293,30 @@ export function proposalsFor(classification, { who, slug = null } = {}) {
   }
 
   return out;
+}
+
+
+// A definite refusal is housekeeping, never a proposed mission. Preserve clients.
+function declineStatements(db,input,at) {
+  const email=String(input.from_email || '').trim().toLowerCase();
+  if(!email.includes('@'))throw new ValidationError('A decline needs the actual sender address','from_email');
+  const eligible=`SELECT l.uid FROM leads l WHERE lower(trim(l.email))=?
+    AND NOT EXISTS(SELECT 1 FROM clients c WHERE lower(trim(c.email))=lower(trim(l.email)))
+    AND NOT EXISTS(SELECT 1 FROM prospects p WHERE p.lead_uid=l.uid AND p.client_id IS NOT NULL)`;
+  return [
+    db.prepare("INSERT OR IGNORE INTO email_suppression(email,reason,source,at) VALUES(?,'declined outreach','reply',?)").bind(email,at),
+    db.prepare(`INSERT INTO lead_state(uid,stage,passed_at,updated_at) SELECT uid,'passed',?,? FROM (${eligible}) WHERE 1
+      ON CONFLICT(uid) DO UPDATE SET stage=CASE WHEN lead_state.stage='won' THEN 'won' ELSE 'passed' END,follow_up=NULL,
+      passed_at=CASE WHEN lead_state.stage='won' THEN lead_state.passed_at ELSE COALESCE(lead_state.passed_at,excluded.passed_at) END,updated_at=excluded.updated_at`).bind(at,at,email),
+    db.prepare(`UPDATE lead_state SET follow_up=NULL,updated_at=? WHERE uid IN (SELECT uid FROM leads WHERE lower(trim(email))=?)`).bind(at,email),
+    db.prepare(`INSERT INTO lead_events(uid,kind,detail,at,message_key,provenance)
+      SELECT uid,'declined','Declined outreach; future contact stopped',?,? || ':' || uid,'reply' FROM leads WHERE lower(trim(email))=?
+      ON CONFLICT(message_key) WHERE message_key IS NOT NULL DO NOTHING`).bind(at,`decline:${input.message_id}`,email),
+    db.prepare(`UPDATE prospects SET stage='lost',lost_reason='Declined outreach',next_at=NULL,updated_at=?
+      WHERE client_id IS NULL AND stage NOT IN ('won','lost') AND lower(trim(email))=?
+      AND NOT EXISTS(SELECT 1 FROM clients c WHERE lower(trim(c.email))=lower(trim(prospects.email)))`).bind(at,email),
+    db.prepare(`UPDATE outreach_batches SET status='cancelled',cancelled_at=? WHERE status IN ('draft','approved')
+      AND id IN (SELECT batch_id FROM outreach_batch_items WHERE recipient=?)`).bind(at,email),
+    db.prepare("DELETE FROM outreach_reservations WHERE batch_id IN (SELECT id FROM outreach_batches WHERE status='cancelled')"),
+  ];
 }

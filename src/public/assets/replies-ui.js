@@ -2,9 +2,9 @@
 //
 // One module because the same three things are drawn in two places: the
 // proposal tray on Missions and the "What they said" block in a lead's popup.
-// Everything here is read-only until the owner presses Accept or Decline —
-// there is no code path that acts on a reply by itself, and no link from an
-// email is ever followed, only shown.
+// Action proposals still require the owner. Clear refusals are handled by
+// the backend automatically and appear in history, without a mission.
+// Links from email are displayed; never followed automatically.
 
 import { el } from './dom.js';
 import { apiFetch, ApiError } from './api.js';

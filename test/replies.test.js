@@ -201,7 +201,7 @@ describe('an email that tries to give orders', () => {
     expect(Object.keys(out).sort()).toEqual(['asks', 'intent', 'language', 'summary']);
   });
 
-  it('reaches the review row and nothing else', async () => {
+  it('keeps email instructions in the review while applying only fixed decline rules', async () => {
     const writes = [];
     const db = fakeDb([
       { match: /SELECT .* FROM reply_reviews WHERE message_id/, first: null },
@@ -226,7 +226,7 @@ describe('an email that tries to give orders', () => {
     expect(sqlWithText[0].sql).toMatch(/INSERT INTO reply_reviews/);
 
     for (const c of db.calls) {
-      expect(c.sql).not.toMatch(/UPDATE lead_state|INSERT INTO lead_state|lead_drafts/);
+      expect(c.sql).not.toMatch(/lead_drafts|INSERT INTO missions/);
     }
     // Only the Mac was asked: the replies, and the reading. No API, nothing else.
     for (const c of fetchImpl.calls) {
@@ -259,12 +259,9 @@ describe('what a reading proposes', () => {
     expect(first.detail).toContain('https://www.influencer.com/join');
   });
 
-  it('adds "mark as passed" when the door closed', () => {
-    for (const intent of ['not_interested', 'sign_up_elsewhere']) {
-      const titles = of({ intent }).map((p) => p.title);
-      expect(titles).toContain('Mark Lumen as passed');
-    }
-    expect(of({ intent: 'interested' }).map((p) => p.title)).not.toContain('Mark Lumen as passed');
+  it('never proposes administrative decline missions', () => {
+    expect(of({intent:'not_interested'})).toEqual([]);
+    expect(of({intent:'sign_up_elsewhere'}).map(p=>p.title)).not.toContain('Mark Lumen as passed');
   });
 
   it('dates a follow-up from what the email hinted', () => {

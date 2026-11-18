@@ -20,6 +20,7 @@ function fakeKv(initial = {}) {
 function fakeDb(rows) {
   return {
     prepare(sql) {
+      if(sql.startsWith('INSERT OR IGNORE INTO outreach_delivery_events'))return {bind(){return {async run(){return {meta:{changes:1}};}};}};
       expect(sql).toMatch(/FROM leads WHERE lower\(trim\(email\)\) = \?/);
       return {
         bind(email) {
@@ -154,5 +155,15 @@ describe('stop events: never email this lead again (A5)', () => {
       expect((await database.prepare("SELECT detail FROM lead_events WHERE uid = 'arch/b' AND kind = 'stop'").first()).detail).toBe('Brevo: unsubscribed');
       expect(await stage(database, 'arch/a')).toBe('sent');
     });
+  });
+});
+
+
+describe('durable provider receipt',()=>{
+  it('requests a retry when the database cannot persist the event',async()=>{
+    const env={BREVO_HOOK_TOKEN:TOKEN,DB:{prepare(){throw new Error('temporary database failure');}}};
+    const response=await call(`/hooks/brevo/${TOKEN}`,env,{event:'delivered',email:'a@example.com',ts_event:1791450000});
+    expect(response.status).toBe(503);
+    expect((await response.json()).ok).toBe(false);
   });
 });

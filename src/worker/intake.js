@@ -1,3 +1,4 @@
+import { logMessage } from './message-log.js';
 // The intake door: one route where machines file missions into HQ.
 //
 //   POST /api/intake                   file a mission (see docs/api.md)
@@ -255,10 +256,13 @@ function validateOutreach(body) {
     batch,
     template: text(body.template, 'template', LIMITS.batch),
     message_id: text(body.message_id, 'message_id', LIMITS.key),
-    // The subject the email really carried (0035): a follow-up repeats it, never a rebuilt one.
-    subject: text(body.subject, 'subject', LIMITS.subject),
     to: address(body.to, 'to'),
     sent_at: timestamp(body.sent_at, 'sent_at'),
+    sender: address(body.sender, 'sender'),
+    // The subject the email really carried (0035): a follow-up repeats it, never a rebuilt one.
+    subject: text(body.subject, 'subject', LIMITS.subject),
+    body: text(body.body, 'body', LIMITS.detail),
+    thread_id: text(body.thread_id, 'thread_id', LIMITS.key),
   };
 }
 
@@ -371,7 +375,7 @@ async function fileReply(db, input, now) {
   // The lead's side first: moving forward and recording the time are both safe
   // to repeat, so a retry after a failure further down just does them again.
   let moved = false;
-  if (uid && input.reading.intent !== 'auto_reply') {
+  if (uid && !['auto_reply','not_interested'].includes(input.reading.intent)) {
     const at = input.received_at ?? now.toISOString();
     moved = await forward(db, uid, 'replied', at);
     await recordMailTimes(db, uid, { repliedAt: at });
@@ -431,20 +435,13 @@ async function fileOutreach(db, input, now) {
   if (isPersonalUid(uid)) throw new ValidationError(PERSONAL_REFUSAL, 'lead_uid');
   if (await getLeadStage(db, uid) === null) throw new ValidationError('no lead with that uid', 'lead_uid');
   const at = input.sent_at ?? now.toISOString();
-  const moved = await forward(db, uid, 'sent', at);
-  const detail = [`batch ${input.batch}`, input.template && `template ${input.template}`, input.to && `to ${input.to}`, input.message_id && `message ${input.message_id}`]
-    .filter(Boolean).join(' · ');
-  // The event first: the follow-up rhythm counts the « sent » events.
-  // Batch and template as fields too (0031): the funnel groups by them.
-  // The address it went to (0032): the one the log names, else the lead's address now.
-  const sentTo = await sentToFor(db, uid, input.to);
-  // And the subject it carried (0035), so a follow-up repeats the real one.
-  await db.prepare('INSERT INTO lead_events (uid, kind, detail, at, batch, template, sent_to, subject) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(uid, 'sent', detail, at, input.batch ?? null, input.template ?? null, sentTo, input.subject ?? null).run();
-  await recordMailTimes(db, uid, { sentAt: at });
-  // The closer (Andy, 14 Nov: « the 3rd round is a small reminder and a closer, you have been
-  // removed from the prospect list »): once it is logged, the lead is closed for good.
-  const closed = input.template === CLOSER_TEMPLATE ? await closeAfterCloser(db, uid, at) : false;
+  const prior=await getLeadStage(db,uid);
+  const detail = [`batch ${input.batch}`, input.template && `template ${input.template}`, input.to && `to ${input.to}`, input.message_id && `message ${input.message_id}`].filter(Boolean).join(' · ');
+  const sentTo=await sentToFor(db,uid,input.to);
+  const saved=await logMessage(db,uid,{key:input.message_id?`gmail:${input.sender || 'unknown'}:${input.message_id}`:`batch:${uid}:${input.batch}`,at,detail,batch:input.batch,template:input.template,to:sentTo,sender:input.sender,subject:input.subject,body:input.body,thread_id:input.thread_id,provenance:input.message_id?'provider_reported':'reported'});
+  const current=await getLeadStage(db,uid);
+  const moved=prior!==current;
+  const closed=current==='passed' && prior!=='passed';
   const state = await db.prepare('SELECT follow_up FROM lead_state WHERE uid = ?').bind(uid).first();
   return { ref: uid, result: { lead_uid: uid, moved, follow_up: state?.follow_up ?? null, ...(closed ? { closed: true } : {}) } };
 }
@@ -504,7 +501,7 @@ export async function fileIntake(db, source, body, now = new Date()) {
     // stopped before it could free the key). Filing a reply is safe to repeat,
     // so it simply goes through again. (Not an outreach: each run would add a
     // « sent » event, and the follow-up rhythm counts those.)
-    const unfinished = input.kind === 'reply' && earlier && earlier.ref == null && earlier.mission_id == null;
+    const unfinished = mailKind && earlier && earlier.ref == null && earlier.mission_id == null;
     if (mailKind && !unfinished) return { status: 200, body: { duplicate: true, kind: input.kind, ref: earlier?.ref ?? null } };
     if (!unfinished) {
       const mission = earlier?.mission_id ? await getMission(db, earlier.mission_id) : null;

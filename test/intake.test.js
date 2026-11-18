@@ -385,15 +385,15 @@ describe('reply (a reply a chat session read; no AI in HQ)', () => {
     });
   });
 
-  it('an outreach claim left unfinished is not filed twice (it would add a second « sent »)', async () => {
+  it('recovers an unfinished outreach claim with one authoritative send', async () => {
     await withEnv(async (env, database) => {
       await aLead(database, { stage: 'new' });
       await call(env, { body: mission('m1') });
       const { source } = await database.prepare('SELECT source FROM intake_requests LIMIT 1').first();
       await database.prepare("INSERT INTO intake_requests (source, idempotency_key, kind, mission_id, received_at) VALUES (?, 'sent:clinics/morel:b1', 'outreach_sent', NULL, '2026-10-28T09:16:00Z')").bind(source).run();
       const res = await call(env, { body: { kind: 'outreach_sent', lead_uid: 'clinics/morel', batch: 'b1' } });
-      expect(await res.json()).toMatchObject({ duplicate: true });
-      expect((await database.prepare("SELECT COUNT(*) AS n FROM lead_events WHERE kind = 'sent'").first()).n).toBe(0);
+      expect(await res.json()).toMatchObject({ duplicate: false });
+      expect((await database.prepare("SELECT COUNT(*) AS n FROM lead_events WHERE kind = 'sent'").first()).n).toBe(1);
     });
   });
 

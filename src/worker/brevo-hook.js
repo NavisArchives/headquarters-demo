@@ -12,6 +12,7 @@
 // Access header. The secret in the path (env.BREVO_HOOK_TOKEN) is the only
 // gate, so an unset token or a wrong one answers 404 like any unknown path.
 
+import { sha256Hex } from './lead-batches.js';
 import { getLeadStage, patchLeadState } from './db.js';
 
 const PATH = /^\/hooks\/brevo\/([^/]+)$/;
@@ -89,7 +90,7 @@ export async function recordStop(db, uid, reason, iso) {
   const stage = await getLeadStage(db, uid);
   if (stage === null) return false;
   if (stage !== 'won' && stage !== 'passed') await patchLeadState(db, uid, { stage: 'passed', follow_up: null }, iso);
-  await db.prepare('INSERT INTO lead_events (uid, kind, detail, at) VALUES (?, ?, ?, ?)').bind(uid, 'stop', detail, iso).run();
+  await db.prepare("INSERT INTO lead_events (uid,kind,detail,at,message_key) VALUES (?,'stop',?,?,?) ON CONFLICT(message_key) WHERE message_key IS NOT NULL DO NOTHING").bind(uid,detail,iso,`stop:${uid}:${reason}:${iso}`).run();
   return true;
 }
 
@@ -110,6 +111,18 @@ export async function handleBrevoHook(request, env, url) {
 
   let recorded = 0;
   let stopped = 0;
+  let failed = false;
+  // Store provider facts before processing. Retries repair incomplete effects.
+  if(env.DB) {
+    for(const event of events) {
+      if(!event || typeof event!=='object')continue;
+      try {
+        const key=await sha256Hex(JSON.stringify(event));
+        await env.DB.prepare('INSERT OR IGNORE INTO outreach_delivery_events(event_key,email,kind,happened_at,received_at) VALUES(?,?,?,?,?)')
+          .bind(key,String(event.email || '').trim().toLowerCase(),String(event.event || '').toLowerCase(),eventTime(event),new Date().toISOString()).run();
+      }catch(error){failed=true;console.error('brevo receipt:',error);}
+    }
+  }
   if (env.DB) {
     for (const event of events) {
       const reason = STOP_EVENTS[String(event?.event || '').toLowerCase()];
@@ -122,6 +135,7 @@ export async function handleBrevoHook(request, env, url) {
           if (await recordStop(env.DB, uid, reason, iso)) stopped += 1;
         }
       } catch (error) {
+        failed = true;
         console.error('brevo hook (stop):', error);
       }
     }
@@ -135,12 +149,14 @@ export async function handleBrevoHook(request, env, url) {
           if (await recordOpen(env.OPENS, uid, iso)) recorded += 1;
         }
       } catch (error) {
+        failed = true;
         console.error('brevo hook:', error);
       }
     }
   }
-  // Always 200 for a valid token, so Brevo doesn't retry events we chose to skip.
-  return new Response(JSON.stringify({ ok: true, recorded, stopped }), {
+  // A failed write must be retried; unknown event kinds are still acknowledged.
+  return new Response(JSON.stringify({ ok: !failed, recorded, stopped }), {
+    status: failed ? 503 : 200,
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
   });
 }

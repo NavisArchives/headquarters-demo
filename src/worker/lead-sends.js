@@ -10,51 +10,18 @@
 // « sent » event names what went out, and recordMailTimes sets the next date
 // on the cadence, or ends it after the third email. It can be undone.
 import { getLead, getLeadStage, recordMailTimes, nowIso, ValidationError, STATE_STAGES } from './db.js';
+import { logMessage } from './message-log.js';
 import { movesForward } from './api/gmail.js';
 
 const KINDS = Object.freeze({ email: 'first email', followup: 'follow-up' });
 
 /** Records one email Andy sent. Returns the lead after it, and what undoes it. */
-export async function recordOwnSend(db, uid, { mode = 'email', at = nowIso() } = {}) {
+export async function recordOwnSend(db, uid, { mode = 'email', at = nowIso(), request_id = crypto.randomUUID(), subject = null, body = null, sender = null } = {}) {
   if (!Object.prototype.hasOwnProperty.call(KINDS, mode)) throw new ValidationError('mode must be email or followup', 'mode');
-  const before = await db.prepare(
-    `SELECT COALESCE(s.stage, 'new') AS stage, s.follow_up, s.last_sent_at
-     FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid WHERE l.uid = ?`,
-  ).bind(uid).first();
-  if (!before) return null;
-
-  const statements = [];
-  if (movesForward(before.stage, 'sent')) {
-    statements.push(db.prepare(
-      `INSERT INTO lead_state (uid, stage, sent_at, updated_at) VALUES (?, 'sent', ?, ?)
-       ON CONFLICT(uid) DO UPDATE SET stage = 'sent', sent_at = COALESCE(lead_state.sent_at, excluded.sent_at), updated_at = excluded.updated_at`,
-    ).bind(uid, at, at));
-    statements.push(db.prepare('INSERT INTO lead_events (uid, kind, detail, at) VALUES (?, ?, ?, ?)').bind(uid, 'stage', 'sent', at));
-  } else {
-    // A lead already further on (replied, in talks, won) keeps its stage; the
-    // state row still has to exist for the times below.
-    statements.push(db.prepare(
-      "INSERT INTO lead_state (uid, stage, updated_at) VALUES (?, ?, ?) ON CONFLICT(uid) DO NOTHING",
-    ).bind(uid, before.stage, at));
-  }
-  statements.push(db.prepare(
-    // Sent by hand from the pop-up: batch « hq-popup », template = which email (0031).
-    // sent_to (0032): Andy writes from the pop-up to the lead's address as it is now.
-    "INSERT INTO lead_events (uid, kind, detail, at, batch, template, sent_to) VALUES (?, 'sent', ?, ?, 'hq-popup', ?, (SELECT lower(trim(email)) FROM leads WHERE uid = ? AND trim(COALESCE(email, '')) <> '')) RETURNING id",
-  ).bind(uid, `${KINDS[mode]} · sent by Andy from HQ`, at, mode === 'followup' ? 'followup' : 'first-email', uid));
-  const results = await db.batch(statements);
-  const eventId = results.at(-1)?.results?.[0]?.id ?? null;
-
-  await recordMailTimes(db, uid, { sentAt: at });
-  return {
-    lead: await getLead(db, uid),
-    undo: {
-      event_id: eventId,
-      stage: before.stage,
-      follow_up: before.follow_up ?? null,
-      last_sent_at: before.last_sent_at ?? null,
-    },
-  };
+  const row=await db.prepare('SELECT email FROM leads WHERE uid=?').bind(uid).first();
+  if (!row) return null;
+  const saved=await logMessage(db,uid,{ key:`popup:${uid}:${request_id}`,at,detail:`${KINDS[mode]} · sent by Andy from HQ`,batch:'hq-popup',template:mode==='followup'?'followup':'first-email',to:row.email?.trim().toLowerCase() || null,subject,body,sender,provenance:'self_reported' });
+  return {lead:await getLead(db,uid),duplicate:saved.duplicate,undo:saved.duplicate?null:{event_id:saved.id,stage:saved.before.stage,follow_up:saved.before.follow_up ?? null,last_sent_at:saved.before.last_sent_at ?? null}};
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;

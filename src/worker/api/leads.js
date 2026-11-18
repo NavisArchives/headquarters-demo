@@ -494,7 +494,7 @@ export async function handleLeads(request, env, url) {
       const refusal = outreachRefusal(lead);
       if (refusal) return json({ error: refusal }, 403);
       const body = await readJsonObject(request);
-      return json(await recordOwnSend(env.DB, uid, { mode: body.mode ?? 'email' }));
+      return json(await recordOwnSend(env.DB, uid, { mode: body.mode ?? 'email', request_id: body.request_id, subject: body.subject ?? null, body: body.body ?? null, sender: body.sender ?? null }));
     }
     if (suffix === 'sent/undo') {
       if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
