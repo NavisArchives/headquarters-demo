@@ -1,7 +1,7 @@
 -- Additive renovation. Historical events remain untouched; unknown mail facts stay NULL.
 ALTER TABLE lead_events ADD COLUMN message_key TEXT;
 ALTER TABLE lead_events ADD COLUMN sender TEXT;
-ALTER TABLE lead_events ADD COLUMN subject TEXT;
+-- lead_events.subject already exists (0035_lead_events_subject, live since 19 Nov).
 ALTER TABLE lead_events ADD COLUMN body TEXT;
 ALTER TABLE lead_events ADD COLUMN thread_id TEXT;
 ALTER TABLE lead_events ADD COLUMN provenance TEXT;

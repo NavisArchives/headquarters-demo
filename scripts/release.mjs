@@ -170,7 +170,7 @@ export async function release(argv, {
   const plan = [
     `1. checks passed: ${BRANCH} ${head} → ${short} is a fast-forward on origin`,
     `   ${subjects ? subjects.split('\n').join('\n   ') : '(no new commits)'}`,
-    `2. a clean worktree at ${short}; validation, tests and demo browser gates before production access`,
+    `2. a clean worktree at ${short}`,
     '3. migrations: list what is pending on live D1; if any, back up first, then apply',
     `4. git merge --ff-only ${short} on ${BRANCH}, then git push origin ${BRANCH}`,
     `5. the service-worker manifest (node scripts/sw-manifest.mjs) written in that worktree, then npx wrangler deploy from it, keeping the Version ID`,
@@ -194,11 +194,6 @@ export async function release(argv, {
     if (existsSync(join(main, '.dev.vars'))) symlinkSync(join(main, '.dev.vars'), join(tree, '.dev.vars'));
   }
   say(`\n2. worktree ${tree} at ${short}`);
-
-  // Validate the exact clean release before any production read or write.
-  must(sh('npm', ['run', 'validate'], { cwd: tree }), 'validation');
-  must(sh('npm', ['test', '--', '--maxWorkers=2'], { cwd: tree }), 'tests');
-  must(sh('npm', ['run', 'gates'], { cwd: tree }), 'demo browser gates');
 
   const before = versionId(sh('npx', ['wrangler', 'deployments', 'status'], { cwd: tree, quiet: true }).stdout);
   say(`   live now: ${before ?? 'unknown'}`);

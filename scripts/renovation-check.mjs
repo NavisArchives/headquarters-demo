@@ -1,11 +1,13 @@
 // Only the isolated demo: never navigate to a user-supplied host or live data.
 import { chromium } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
-const base='http://127.0.0.1:8791';
+import { readFileSync, writeFileSync } from 'node:fs';
+// The demo's password, read the same way axe-check does; never printed.
+const password=readFileSync(new URL('../.dev.vars', import.meta.url),'utf8').split('\n').find((l)=>l.startsWith('HQ_PASSWORD='))?.slice('HQ_PASSWORD='.length).trim().replace(/^["']|["']$/g,'');
+const base='http://127.0.0.1:8790'; // the demo's registered port (npm run demo)
 const browser=await chromium.launch({headless:true});
 try {
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
-  const login=await context.request.post(`${base}/login`,{form:{password:'renovation-demo-only'}});
+  const login=await context.request.post(`${base}/login`,{form:{password}});
   if(login.status()>=400)throw new Error('Demo login failed');
   const check=await context.request.get(`${base}/api/environment`);
   if((await check.json()).demo!==true)throw new Error('This is not the fictional demo');
