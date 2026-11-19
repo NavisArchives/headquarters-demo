@@ -584,7 +584,7 @@ async function handleBatchRoute(route, request, env, url, source) {
     try { body = JSON.parse(raw); } catch { return json({ error: 'the body must be JSON', field: 'body' }, 400); }
     return json(await approveBatch(env.DB, source, body), 201);
   } catch (error) {
-    if (error instanceof ValidationError) return json({ error: error.message, field: error.field }, 400);
+    if (error instanceof ValidationError) return json({ error: error.message, field: error.field }, error.status === 422 ? 422 : 400);
     if (isReadLimit(error)) return readLimitResponse();
     throw error;
   }
@@ -609,7 +609,7 @@ export async function handleIntake(request, env, url) {
         : await listMissions(env.DB, { status: wanted });
       return json({ missions });
     } catch (error) {
-      if (error instanceof ValidationError) return json({ error: error.message, field: error.field }, 400);
+      if (error instanceof ValidationError) return json({ error: error.message, field: error.field }, error.status === 422 ? 422 : 400);
       throw error;
     }
   }
@@ -629,7 +629,7 @@ export async function handleIntake(request, env, url) {
     const result = await fileIntake(env.DB, source, body);
     return json(result.body, result.status, result.retryAfter ? { 'Retry-After': String(result.retryAfter) } : {});
   } catch (error) {
-    if (error instanceof ValidationError) return json({ error: error.message, field: error.field }, 400);
+    if (error instanceof ValidationError) return json({ error: error.message, field: error.field }, error.status === 422 ? 422 : 400);
     throw error;
   }
 }

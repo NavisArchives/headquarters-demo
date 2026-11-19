@@ -42,7 +42,7 @@ function notFound() {
 }
 
 function badRequest(error) {
-  return json({ error: error.message, field: error.field ?? null }, 400);
+  return json({ error: error.message, field: error.field ?? null }, error.status === 422 ? 422 : 400);
 }
 
 /** A database error can carry fragments of the query. That is for the logs. */
