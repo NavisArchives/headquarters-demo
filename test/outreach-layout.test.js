@@ -102,11 +102,11 @@ for (const width of [1440, 1280, 390]) it(`keeps Planner, Review and After sendi
       if (width === 390) expect(metrics.barGap).toBe('18px');
     };
     await page.goto('https://hq.test/outreach?view=planner');
-    await page.getByRole('button', { name: 'Review full batch', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Review and approve', exact: true }).waitFor();
     await page.evaluate(() => document.fonts.ready);
     await check();
     await capture('planner');
-    await page.getByRole('button', { name: 'Review full batch', exact: true }).click();
+    await page.getByRole('button', { name: 'Review and approve', exact: true }).click();
     await page.getByRole('dialog', { name: 'Review exact emails', exact: true }).waitFor();
     await check(true);
     await capture('review');

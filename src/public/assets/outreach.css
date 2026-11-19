@@ -128,3 +128,47 @@ a.brand:hover b{color:var(--green)}
     bottom: calc(78px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* One screen (NIRMATA U1, 19 Nov): the page never scrolls; each view's main
+   card takes the room that is left and only its list scrolls. */
+.ow-body{display:flex;flex-direction:column;overflow:hidden}
+.ow-view{flex:1;min-height:0}
+.ow-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+.ow-head h2{margin:0}
+.ow-fill{flex:1;min-height:0;display:flex;flex-direction:column}
+.ow-fill .ow-list{flex:1;min-height:0;max-height:none;overflow:auto}
+.ow-tiles{flex:0 0 auto;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.ow-tile{display:flex;flex-direction:column;justify-content:space-between;gap:6px;margin:0;padding:14px 16px;min-width:0}
+.ow-tile-label{font-size:12px;color:var(--muted)}
+.ow-tile .ow-number{font-size:26px;line-height:1.1;overflow-wrap:anywhere}
+.ow-planner{flex:1;min-height:0;display:grid;grid-template-columns:minmax(260px,320px) minmax(0,1fr);gap:16px}
+.ow-side{display:flex;flex-direction:column;gap:16px;min-height:0;overflow:auto}
+.ow-side .ow-field{margin-bottom:0}
+.ow-sender{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;min-width:0}
+.ow-sender span{min-width:0;overflow-wrap:anywhere}
+.ow-draft+.ow-draft{margin-top:16px}
+.ow-draft-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--line-soft)}
+.ow-draft-head .ow-actions{margin-top:0}
+.ow-list .row .who small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ow-head .btn,.ow-actions .btn,.ow-sender .btn,.ow-list>.btn,.ow-side .btn{min-height:44px}
+@media(max-width:1100px){.ow-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){
+  .ow-tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .ow-tile{padding:10px 12px}.ow-tile .ow-number{font-size:20px}.ow-tile-label{font-size:11px}
+  .ow-planner{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+  /* Phone: the draft gets the room. Building is one compact card; senders are set on the Mac. */
+  .ow-side>.ow-card.ow-senders{display:none}
+  .ow-planner>.ow-fill>.ow-head{display:none}
+  .ow-side{overflow:visible}
+  .ow-side>.ow-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:12px}
+  .ow-side>.ow-card>.ow-head{display:none}
+  .ow-side>.ow-card>select{grid-column:1/-1}
+  .ow-side .ow-field>span{display:none}
+}
+/* Home: a reply is one line (name, state, actions); its summary, if any, under it. */
+.home-reply{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:10px;padding-block:6px}
+.home-reply>p{grid-column:1/-1;font-size:13px;color:var(--ink-2)}
+.home-reply .ow-actions{grid-column:2;grid-row:1;margin-top:0}
+.home-reply-who{display:flex;flex-direction:column;min-width:0}
+.home-reply-who small{font-size:12px;color:var(--muted)}
+.home-reply:last-child{border-bottom:0}

@@ -1,6 +1,6 @@
 import { el, emptyState } from '../dom.js';
 import { apiFetch } from '../api.js';
-import { toast } from '../leads-ui.js';
+import { openModal, toast } from '../leads-ui.js';
 
 const request = (path, body, method = 'POST') => apiFetch(path, {
   method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -24,105 +24,153 @@ function field(parent, label, value, type = 'text') {
   parent.append(wrap);
   return input;
 }
-function card(title) {
-  const node = el('section', 'card ow-card');
-  node.append(el('h2', null, title));
+function card(title, { fill = false, actions = [] } = {}) {
+  const node = el('section', `card ow-card${fill ? ' ow-fill' : ''}`);
+  const head = el('div', 'ow-head');
+  head.append(el('h2', null, title), ...actions);
+  node.append(head);
   return node;
+}
+
+const plainReason = (reason) => String(reason).replaceAll('_', ' ');
+
+/** One email of a draft, edited in a pop-up; every change is saved at once. */
+function editEmail(state, item, repaint) {
+  const { modal, close } = openModal({ label: 'Edit this email', className: 'ow-modal' });
+  modal.append(el('h2', null, item.name || item.recipient));
+  modal.append(el('p', 'hint', `${item.recipient} · ${item.step === 1 ? 'First email' : `Email ${item.step}`} · ${item.lang}`));
+  const subject = field(modal, 'Subject', item.subject);
+  subject.readOnly = item.step > 1;
+  const body = field(modal, 'Email', item.body, 'textarea');
+  body.rows = 14;
+  const persist = () => {
+    state.pending = state.pending.then(async () => {
+      const saved = await request(`/api/outreach/batches/${state.batch.id}`, {
+        uid: item.uid, subject: subject.value, body: body.value, content_hash: state.batch.content_hash,
+      }, 'PATCH');
+      state.batch = saved.batch;
+    }).catch((error) => toast(`Not saved: ${error.message}`));
+  };
+  subject.addEventListener('input', persist);
+  body.addEventListener('input', persist);
+  const actions = el('div', 'ow-actions');
+  actions.append(button('Done', async () => { await state.pending; close(); repaint(); }, true), button('Remove from batch', async () => {
+    await state.pending;
+    const saved = await request(`/api/outreach/batches/${state.batch.id}`, {
+      uid: item.uid, content_hash: state.batch.content_hash, remove: true,
+    }, 'PATCH');
+    state.batch = saved.batch;
+    toast('Email removed');
+    close();
+    repaint();
+  }));
+  modal.append(actions);
+}
+
+function heldList(skipped) {
+  const { modal, close } = openModal({ label: 'Held back', className: 'ow-modal' });
+  modal.append(el('h2', null, `${skipped.length} held back`));
+  const list = el('div', 'ow-review');
+  for (const row of skipped) list.append(el('p', null, `${row.name || row.uid} · ${row.reasons.map(plainReason).join(', ')}`));
+  modal.append(list, button('Close', close));
+}
+
+function senderEditor(refresh) {
+  const { modal, close } = openModal({ label: 'Add a sender', className: 'ow-modal' });
+  modal.append(el('h2', null, 'Add a sender'));
+  const email = field(modal, 'Sender address', '', 'email');
+  const limit = field(modal, 'Emails a day (0–280)', '20', 'number');
+  modal.append(button('Save, paused', async () => {
+    await request('/api/outreach/senders', { email: email.value, daily_limit: Number(limit.value), paused: true, reason: 'New sender' }, 'PUT');
+    toast('Sender saved, paused. Your drafts are kept.');
+    close();
+    await refresh();
+  }, true));
 }
 
 export async function renderDailyPlanner({ refresh, reviewBatch }) {
   const [{ senders }, { batches }, { day }] = await Promise.all([
     apiFetch('/api/outreach/senders'), apiFetch('/api/outreach/batches'), apiFetch('/api/outreach/cockpit'),
   ]);
-  const root = el('div', 'ow-stack');
-  const planner = card('Today’s batch');
-  planner.append(el('p', 'hint', 'HQ builds the draft from approved templates. Your edits are saved immediately. Review and approval come before any external scheduling.'));
+  const root = el('div', 'ow-planner');
+  const side = el('div', 'ow-side');
+
+  const build = card('Build a batch');
   const sender = el('select', 'text-input');
-  sender.setAttribute('aria-label', 'Batch sender');
+  sender.setAttribute('aria-label', 'Sender');
   for (const account of senders) {
-    const option = el('option', null, `${account.email} · ${account.daily_limit}/day${account.paused ? ' · paused' : ''}`);
+    const option = el('option', null, `${account.email} · ${account.daily_limit} a day${account.paused ? ' · paused' : ''}`);
     option.value = account.email;
     sender.append(option);
   }
-  planner.append(sender);
-  const chosenDay = field(planner, 'Day', day, 'date');
-  planner.append(button("Build today's batch", async () => {
-    if (!sender.value) { toast('Configure a sender first'); return; }
+  if (!senders.length) sender.append(el('option', null, 'Add a sender first'));
+  build.append(sender);
+  // The next day's batch is built the afternoon before (10:00 Brussels = 04:00 Lima).
+  const tomorrow = new Date(Date.parse(`${day}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  const chosenDay = field(build, 'For', tomorrow, 'date');
+  build.append(button('Build the batch', async () => {
+    if (!senders.length) { senderEditor(refresh); return; }
     const { batch } = await request('/api/outreach/batches/build', { day: chosenDay.value, sender: sender.value });
-    toast(`${batch.items.length} emails saved in your draft`);
+    toast(`${batch.items.length} emails in your draft`);
     await refresh();
   }, true));
-  root.append(planner);
+  side.append(build);
 
-  for (const summary of batches.filter((batch) => batch.status === 'draft')) {
-    let { batch } = await apiFetch(`/api/outreach/batches/${summary.id}`);
-    let pending = Promise.resolve();
-    const draft = card(`${batch.day} · ${batch.items.length} draft emails`);
-    draft.dataset.batchId = batch.id;
-    draft.dataset.draftCount = String(batch.items.length);
-    draft.append(el('p', 'hint', `From ${batch.sender} · kept on the server`));
-    const hash = el('p', 'hint');
-    hash.style.overflowWrap = 'anywhere';
-    hash.textContent = `sha256 ${batch.content_hash}`;
-    draft.append(hash);
-    const list = el('div', 'ow-review');
-    if (!batch.items.length) list.append(emptyState('No eligible emails', 'Read the held reasons below, or review your sender and lead records.'));
-    for (const item of batch.items) {
-      const row = el('article', 'ow-message');
-      row.append(el('h3', null, `${item.recipient} · Step ${item.step} · ${item.lang}`));
-      const subject = field(row, 'Subject', item.subject);
-      subject.readOnly = item.step > 1;
-      const body = field(row, 'Full email', item.body, 'textarea');
-      body.rows = 10;
-      const persist = () => {
-        const patch = { uid: item.uid, subject: subject.value, body: body.value };
-        pending = pending.then(async () => {
-          const saved = await request(`/api/outreach/batches/${batch.id}`, { ...patch, content_hash: batch.content_hash }, 'PATCH');
-          batch = saved.batch;
-          hash.textContent = `sha256 ${batch.content_hash}`;
-        }).catch((error) => toast(`Edit was not saved: ${error.message}`));
-      };
-      subject.addEventListener('input', persist);
-      body.addEventListener('input', persist);
-      row.append(button('Remove', async () => {
-        await pending;
-        const saved = await request(`/api/outreach/batches/${batch.id}`, {
-          uid: item.uid, content_hash: batch.content_hash, remove: true,
-        }, 'PATCH');
-        batch = saved.batch;
-        toast('Email removed');
-        await refresh();
-      }));
-      list.append(row);
-    }
-    draft.append(list, button('Review full batch', async () => {
-      await pending;
-      await reviewBatch(batch.id, refresh);
+  const accounts = card('Senders', { actions: [button('Add', () => senderEditor(refresh))] });
+  accounts.classList.add('ow-senders');
+  if (!senders.length) accounts.append(el('p', 'hint', 'No sender yet.'));
+  for (const account of senders) {
+    const row = el('div', 'ow-sender');
+    row.append(el('span', null, `${account.email} · ${account.daily_limit} a day`), button(account.paused ? 'Allow' : 'Pause', async () => {
+      await request('/api/outreach/senders', { ...account, paused: !account.paused }, 'PUT');
+      toast(account.paused ? 'Sender allowed. Your drafts are kept.' : 'Sender paused. Your drafts are kept.');
+      await refresh();
     }));
-    const skipped = JSON.parse(batch.skipped_json || '[]');
-    if (skipped.length) {
-      const details = el('details');
-      details.append(el('summary', null, `${skipped.length} held or outside the sender limit`));
-      for (const row of skipped) details.append(el('p', 'hint', `${row.name || row.uid}: ${row.reasons.join(' · ').replaceAll('_', ' ')}`));
-      draft.append(details);
-    }
-    root.append(draft);
+    accounts.append(row);
   }
+  side.append(accounts);
+  root.append(side);
 
-  const config = card('Sender limits');
-  const email = field(config, 'Sender email', '', 'email');
-  const limit = field(config, 'Daily limit (0–280)', '20', 'number');
-  const reason = field(config, 'Pause reason', 'Review warm-up and sender health');
-  config.append(button('Save paused sender', async () => {
-    await request('/api/outreach/senders', { email: email.value, daily_limit: Number(limit.value), paused: true, reason: reason.value }, 'PUT');
-    toast('Sender saved paused. Your drafts are kept.');
-    await refresh();
-  }));
-  for (const account of senders) config.append(button(`${account.paused ? 'Allow approval' : 'Pause'} · ${account.email}`, async () => {
-    await request('/api/outreach/senders', { ...account, paused: !account.paused }, 'PUT');
-    toast('Sender settings saved. Your drafts are kept.');
-    await refresh();
-  }));
-  root.append(config);
+  const drafts = batches.filter((batch) => batch.status === 'draft');
+  const main = card(drafts.length ? 'Draft' : 'No draft yet', { fill: true });
+  const list = el('div', 'ow-list');
+  main.append(list);
+  if (!drafts.length) list.append(emptyState('Nothing drafted', 'Build a batch: follow-ups first, then leads with no website, then the rest.'));
+  for (const summary of drafts) {
+    const state = { batch: (await apiFetch(`/api/outreach/batches/${summary.id}`)).batch, pending: Promise.resolve() };
+    const section = el('div', 'ow-draft');
+    section.dataset.batchId = state.batch.id;
+    const head = el('div', 'ow-draft-head');
+    const title = el('b');
+    const skipped = JSON.parse(state.batch.skipped_json || '[]');
+    const actions = el('div', 'ow-actions');
+    if (skipped.length) actions.append(button(`${skipped.length} held back`, () => heldList(skipped)));
+    actions.append(button('Review and approve', async () => { await state.pending; await reviewBatch(state.batch.id, refresh); }, true));
+    head.append(title, actions);
+    const rows = el('div');
+    const repaint = () => {
+      section.dataset.draftCount = String(state.batch.items.length);
+      title.textContent = `${state.batch.day} · ${state.batch.items.length} emails · ${state.batch.sender}`;
+      rows.replaceChildren();
+      if (!state.batch.items.length) rows.append(el('p', 'hint', 'No email qualifies for this day.'));
+      for (const item of state.batch.items) {
+        rows.append(attention(`${item.name || item.recipient}`, `${item.step === 1 ? 'First email' : `Email ${item.step}`} · ${item.lang} · ${item.subject}`, () => editEmail(state, item, repaint)));
+      }
+    };
+    repaint();
+    section.append(head, rows);
+    list.append(section);
+  }
+  root.append(main);
   return root;
+}
+
+function attention(who, sub, onClick) {
+  const row = el('button', 'row');
+  row.type = 'button';
+  const text = el('div', 'who');
+  text.append(document.createTextNode(who), el('small', null, sub));
+  row.append(el('i', 'dot d-idle'), text, el('span', 'when', 'Edit'));
+  row.addEventListener('click', onClick);
+  return row;
 }

@@ -114,7 +114,7 @@ export async function saveSender(db, input) {
 export async function batchDetail(db,id) {
   const batch = await db.prepare('SELECT * FROM outreach_batches WHERE id=?').bind(id).first();
   if (!batch) return null;
-  return { ...batch, items: (await db.prepare('SELECT * FROM outreach_batch_items WHERE batch_id=? ORDER BY uid').bind(id).all()).results || [] };
+  return { ...batch, items: (await db.prepare('SELECT i.*, l.name FROM outreach_batch_items i LEFT JOIN leads l ON l.uid = i.uid WHERE i.batch_id = ? ORDER BY i.uid').bind(id).all()).results || [] };
 }
 
 async function validateItems(db, items, now = new Date()) {
