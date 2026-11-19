@@ -4,6 +4,7 @@ import {
 } from '../db.js';
 import { outreachRefusal, SUPPRESSED_REFUSAL } from '../../public/assets/personal-lists.js';
 import { isReadLimit, readLimitResponse } from '../d1-limit.js';
+import { recordMailboxRead } from '../freshness.js';
 
 /* ------------------------------------------------------------------------
  * Gmail, through the Mac.
@@ -305,7 +306,18 @@ export async function handleGmail(request, env, url, { fetchImpl = fetch, timeou
   try {
     if (route === ACTIVITY) {
       if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
-      return await syncActivity(base, env, { fetchImpl, timeoutMs });
+      // Freshness (src/worker/freshness.js): success is recorded only after the
+      // read and its writes succeeded; a failure never moves the last success.
+      let response;
+      try {
+        response = await syncActivity(base, env, { fetchImpl, timeoutMs });
+      } catch (error) {
+        await recordMailboxRead(env?.STATUS, false, new Date(), 'HQ could not save what the mailbox said').catch(() => {});
+        throw error;
+      }
+      await recordMailboxRead(env?.STATUS, response.status === 200, new Date(),
+        response.status === 503 ? 'the Mac did not answer' : `the mailbox read answered ${response.status}`).catch(() => {});
+      return response;
     }
     if (!PROXY_ROUTES[route].accept.includes(request.method)) {
       return json({ error: 'method not allowed' }, 405);

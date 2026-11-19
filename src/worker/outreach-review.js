@@ -101,6 +101,9 @@ export async function exportDailyDraft(db, id) {
   const batch = await readDraft(db, id);
   if (!batch || batch.status !== 'approved') throw new ValidationError('Export requires an approved batch', 'status');
   if (await draftHash(batch.items, batch.day) !== batch.content_hash) throw new ValidationError('Approved text changed; approve again', 'content_hash');
+  // A paused sender (by hand, or by a failed stop rule) releases nothing, even from a batch approved earlier.
+  const account = await db.prepare('SELECT paused, reason FROM outreach_senders WHERE email = ?').bind(batch.sender).first();
+  if (!account || account.paused) throw new ValidationError(`Export blocked: the sender is paused${account?.reason ? ` · ${account.reason}` : ''}`, 'sender');
   const facts = await factsFor(db, batch.items);
   const held = [];
   const groups = { 'first-touch': [], followups: [] };

@@ -84,6 +84,9 @@ export function summarizeDelivery(batch, sendLog, events, spamSubjects = []) {
   }
   const counts = { delivered: 0, soft_bounce: 0, hard_bounce: 0, spam: 0, blocked: 0 };
   const delivered = [];
+  // Addresses that must never be written to again: a hard bounce, a complaint, a block.
+  // A soft bounce is temporary and only counts toward the 3 % rule.
+  const stops = [];
   let pending = 0;
   for (const [messageId, message] of messages) {
     const kinds = message.events;
@@ -91,6 +94,8 @@ export function summarizeDelivery(batch, sendLog, events, spamSubjects = []) {
     else if (kinds.has('soft_bounce')) counts.soft_bounce += 1;
     if (kinds.has('spam')) counts.spam += 1;
     if (kinds.has('blocked')) counts.blocked += 1;
+    const stopKind = ['hard_bounce', 'spam', 'blocked'].find((kind) => kinds.has(kind));
+    if (stopKind) stops.push({ uid: message.uid, kind: stopKind });
     if (kinds.has('delivered') && !['hard_bounce', 'soft_bounce', 'spam', 'blocked'].some((kind) => kinds.has(kind))) {
       counts.delivered += 1;
       delivered.push({ uid: message.uid, messageId, at: kinds.get('delivered') });
@@ -105,7 +110,7 @@ export function summarizeDelivery(batch, sendLog, events, spamSubjects = []) {
   if (subjects.length >= 2) reasons.push('two_spam_tagged_subjects');
   return { counts, total, bounce_rate: bounceRate, failed: Boolean(reasons.length), reasons,
     pending, api_failed: apiFailed, not_in_log: known.size - seen.size,
-    unmatched_events: unmatched, ignored_events: ignored, spam_subjects: subjects.length, delivered };
+    unmatched_events: unmatched, ignored_events: ignored, spam_subjects: subjects.length, delivered, stops };
 }
 
 async function approvedBatch(db, id) {
@@ -142,7 +147,35 @@ export async function saveVerification(db, id, input, now = new Date()) {
     WHERE id = ? AND status = 'approved' AND content_hash = ? AND verification_json = ?
   `).bind(JSON.stringify(verification), id, batch.content_hash, batch.verification_json).run();
   if (!result.meta.changes) throw new ValidationError('Batch changed; reload', 'content_hash');
+  await applyStops(db, batch, summary, now);
   return verification;
+}
+
+const STOP_REASON = { hard_bounce: 'hard bounce', spam: 'spam complaint', blocked: 'blocked by the provider' };
+export const STOP_HOLD_PREFIX = 'Stop rule failed';
+
+/**
+ * What a verification decides, enforced in HQ (the external Brevo runner has no
+ * guard of its own; HQ's export is the gate). Both writes only ever add:
+ *   - every hard-bounced, complained or blocked address is suppressed for good;
+ *   - a failed stop rule pauses the sender until Andy resumes it with a review note.
+ * A later partial upload re-derives the summary from all evidence kept so far, so
+ * it can add a stop but never lift one; a repeated click changes nothing.
+ */
+export async function applyStops(db, batch, summary, now = new Date()) {
+  const at = now.toISOString();
+  const recipients = new Map(batch.items.map((item) => [item.uid, item.recipient]));
+  const writes = summary.stops.filter((stop) => recipients.get(stop.uid)).map((stop) => db.prepare(
+    'INSERT OR IGNORE INTO email_suppression (email, reason, source, at) VALUES (?, ?, ?, ?)',
+  ).bind(String(recipients.get(stop.uid)).trim().toLowerCase(), STOP_REASON[stop.kind], `verification:${batch.id}`, at));
+  if (summary.failed) {
+    const note = `${STOP_HOLD_PREFIX} on batch ${batch.id} (${summary.reasons.join(', ')}). Review delivery before resuming.`;
+    writes.push(db.prepare(`UPDATE outreach_senders SET paused = 1, updated_at = ?,
+        reason = CASE WHEN instr(reason, ?) > 0 THEN reason ELSE substr(? || CASE WHEN paused = 1 AND reason <> '' THEN ' · ' || reason ELSE '' END, 1, 300) END
+      WHERE email = ?`).bind(at, `batch ${batch.id} `, note, batch.sender));
+  }
+  if (writes.length) await db.batch(writes);
+  return { suppressed: summary.stops.length, paused: summary.failed };
 }
 
 export async function logVerifiedDelivered(db, id, hash, now = new Date(), offset = 0, verificationId = null) {

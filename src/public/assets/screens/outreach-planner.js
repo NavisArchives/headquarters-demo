@@ -76,6 +76,20 @@ function heldList(skipped) {
   modal.append(list, button('Close', close));
 }
 
+// A sender paused by a failed stop rule resumes only with a review note (the API refuses otherwise).
+const STOP_HOLD = 'Stop rule failed';
+function resumeAfterStop(account, refresh) {
+  const { modal, close } = openModal({ label: 'Resume sender', className: 'ow-modal' });
+  modal.append(el('h2', null, `Resume ${account.email}?`), el('p', 'hint', account.reason));
+  const note = field(modal, 'What you reviewed', '', 'textarea');
+  modal.append(button('Resume sender', async () => {
+    await request('/api/outreach/senders', { ...account, paused: false, review_note: note.value }, 'PUT');
+    toast('Sender resumed. Your review note is on record.');
+    close();
+    await refresh();
+  }, true), button('Keep paused', close));
+}
+
 function senderEditor(refresh) {
   const { modal, close } = openModal({ label: 'Add a sender', className: 'ow-modal' });
   modal.append(el('h2', null, 'Add a sender'));
@@ -122,7 +136,10 @@ export async function renderDailyPlanner({ refresh, reviewBatch }) {
   if (!senders.length) accounts.append(el('p', 'hint', 'No sender yet.'));
   for (const account of senders) {
     const row = el('div', 'ow-sender');
-    row.append(el('span', null, `${account.email} · ${account.daily_limit} a day`), button(account.paused ? 'Allow' : 'Pause', async () => {
+    const stopped = account.paused && String(account.reason || '').includes(STOP_HOLD);
+    if (stopped) row.classList.add('is-stopped');
+    row.append(el('span', null, `${account.email} · ${account.daily_limit} a day${stopped ? ' · stopped' : ''}`), button(account.paused ? (stopped ? 'Review' : 'Allow') : 'Pause', async () => {
+      if (stopped) { resumeAfterStop(account, refresh); return; }
       await request('/api/outreach/senders', { ...account, paused: !account.paused }, 'PUT');
       toast(account.paused ? 'Sender allowed. Your drafts are kept.' : 'Sender paused. Your drafts are kept.');
       await refresh();

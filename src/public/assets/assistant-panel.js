@@ -43,8 +43,10 @@ export async function runTool(name, input, navigate) {
       return { result: { lead: l && { uid: l.uid, name: l.name, city: l.city, stage: l.state?.stage, follow_up: l.state?.follow_up, notes: l.state?.notes }, history: await call() }, tray: l ? [leadItem(l)] : [] };
     }
     case 'list_replies': {
-      const r = await call(); const all = [...(r.warm ?? []), ...(r.declined ?? [])];
-      return { result: r, tray: all.map((x) => ({ title: x.name, sub: words(x.stage), act: 'Open', go: `/leads?lead=${encodeURIComponent(x.uid)}` })) };
+      // Whose turn, as Home and Outreach show it (src/shared/turn.js).
+      const r = await call(); const all = [...(r.warm ?? []), ...(r.check ?? []), ...(r.declined ?? [])];
+      return { result: { your_turn: r.warm ?? [], check: r.check ?? [], said_no: r.declined ?? [], waiting_for_them: (r.waiting ?? []).length, mailbox: r.freshness?.mailbox?.state ?? 'unknown' },
+        tray: all.map((x) => ({ title: x.name, sub: x.can_pass ? 'Said no' : (x.label ?? words(x.stage)), act: 'Open', go: x.uid ? `/leads?lead=${encodeURIComponent(x.uid)}` : '/missions' })) };
     }
     case 'list_invoices': {
       const r = await call(); const list = r.invoices ?? r ?? [];

@@ -90,6 +90,9 @@ export async function syncMailbox() {
   };
 }
 
+// A throttle only: the time an automatic read was last STARTED on this device.
+// It is never shown as « last synced »; the last successful read is recorded by
+// the Worker after it succeeded (src/worker/freshness.js).
 const AUTO_SYNC_KEY = 'hq.mailboxSyncedAt';
 export const AUTO_SYNC_EVERY_MS = 10 * 60 * 1000;
 

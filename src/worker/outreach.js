@@ -3,10 +3,16 @@ import { compose } from '../shared/outreach.js';
 import { eligibility } from './outreach-policy.js';
 import { responseDeadline } from './business-hours.js';
 import { sha256Hex } from './lead-batches.js';
+import { conversationTurns } from './conversations.js';
+import { STOP_HOLD_PREFIX } from './outreach-verification.js';
+import { needsAndy } from '../shared/turn.js';
+
+const CHECK_REASONS = { reply_not_linked: 'reply not linked to a lead', unreadable_time: 'a mail time is unreadable',
+  same_time_both_ways: 'sent and received at the same time', no_mail_times: 'no mail on record either way',
+  no_reply_time: 'marked as replied, but no reply is on record', same_day_order_unknown: 'sent and replied the same day; the order is not on record' };
 
 const LIMIT = 280;
 const emailOf = (x) => String(x || '').trim().toLowerCase();
-const WARM = "'interested','wants_info','wants_call','asks_rate'";
 function required(value, field, max = 200) {
   if (typeof value !== 'string' || !value.trim() || value.length > max) throw new ValidationError(`${field} is required (maximum ${max} characters)`, field);
   return value.trim();
@@ -38,11 +44,7 @@ export async function candidates(db, day = hqToday(), now = new Date()) {
 export async function todayQueue(db, zone = 'America/Lima', now = new Date()) {
   const day = hqToday(now);
   const [warm, follow, deals, approvals, blockers, unpaid] = await Promise.all([
-    db.prepare(`SELECT r.id,r.uid,r.from_email,r.summary,r.received_at,r.reviewed_at,l.name FROM reply_reviews r
-      LEFT JOIN leads l ON l.uid=r.uid LEFT JOIN lead_state s ON s.uid=r.uid
-      WHERE r.status='open' AND r.intent IN (${WARM})
-      AND (s.last_sent_at IS NULL OR s.last_sent_at<COALESCE(r.received_at,r.reviewed_at))
-      ORDER BY COALESCE(r.received_at,r.reviewed_at) LIMIT 80`).all(),
+    conversationTurns(db, now),
     db.prepare(`SELECT s.uid,l.name,s.follow_up,(SELECT COUNT(*) FROM lead_events e WHERE e.uid=s.uid AND e.kind='sent') AS sends
       FROM lead_state s JOIN leads l ON l.uid=s.uid WHERE s.follow_up<=? AND s.stage NOT IN ('passed','won','replied','talks')
       AND l.dataset<>'travel-volunteer-stays' AND l.business<>'Agencies'
@@ -54,8 +56,12 @@ export async function todayQueue(db, zone = 'America/Lima', now = new Date()) {
     db.prepare("SELECT id,number,subject,due_on FROM invoices WHERE status='sent' AND due_on<? LIMIT 50").bind(day).all(),
   ]);
   return [
-    ...(warm.results || []).map((r) => ({ key: `reply:${r.id}`, kind: 'warm_reply', title: r.name || r.from_email, detail: r.summary,
-      due: responseDeadline(r.received_at || r.reviewed_at, zone), priority: 0, href: r.uid ? `/leads?lead=${encodeURIComponent(r.uid)}` : '/missions', action: 'Answer this reply' })),
+    // Whose turn: the same read model as Home's replies (src/worker/conversations.js).
+    ...warm.rows.filter((r) => needsAndy(r.turn)).map((r) => ({
+      key: r.review_id ? `reply:${r.review_id}` : `turn:${r.uid}`, kind: r.turn === 'yours' ? 'warm_reply' : 'check_conversation',
+      title: r.name, detail: r.turn === 'yours' ? r.summary : `${r.label} · ${CHECK_REASONS[r.reason] || r.reason}`,
+      due: r.turn === 'yours' && r.last_in ? responseDeadline(r.last_in, zone) : null, priority: 0,
+      href: r.uid ? `/leads?lead=${encodeURIComponent(r.uid)}` : '/missions', action: r.turn === 'yours' ? 'Answer this reply' : 'Check this conversation' })),
     ...(deals.results || []).map((r) => ({ key: `deal:${r.id}`, kind: 'sales', title: r.name, detail: r.next_step || 'Set the next action', due: r.next_at, priority: 1, href: `/pipeline/${r.id}`, action: 'Open opportunity' })),
     ...(follow.results || []).map((r) => ({ key: `follow:${r.uid}`, kind: 'follow_up', title: r.name, detail: r.sends === 1 ? 'Second email is due' : r.sends === 2 ? 'Closer is due · check sector rules' : 'Review incomplete or finished sequence', due: r.follow_up, priority: 2, href: `/leads?lead=${encodeURIComponent(r.uid)}`, action: 'Review follow-up' })),
     ...(approvals.results || []).map((r) => ({ key: `batch:${r.id}`, kind: 'approval', title: 'Batch waiting for your approval', detail: r.day, priority: 3, href: '/outreach?view=batches', action: 'Review exact emails' })),
@@ -106,9 +112,20 @@ export async function saveSender(db, input) {
   const limit = Number(input.daily_limit);
   if (!Number.isInteger(limit) || limit<0 || limit>LIMIT) throw new ValidationError('daily_limit must be between 0 and 280','daily_limit');
   if (typeof input.paused !== 'boolean') throw new ValidationError('paused must be true or false','paused');
+  const current = await db.prepare('SELECT paused,reason FROM outreach_senders WHERE email=?').bind(email).first();
+  let reason = String(input.reason || '').slice(0,300);
+  // A stop-rule hold is lifted only by an explicit review: Andy says what he checked.
+  // The stop and its evidence stay on the batch's verification record.
+  const stopHold = current?.paused && String(current.reason || '').includes(STOP_HOLD_PREFIX);
+  if (stopHold && input.paused) reason = current.reason; // editing the limit keeps the hold's words
+  if (stopHold && !input.paused) {
+    const note = typeof input.review_note === 'string' ? input.review_note.trim() : '';
+    if (note.length < 10) throw new ValidationError('This sender was paused by a failed stop rule. Say what you reviewed before resuming (at least 10 characters).','review_note');
+    reason = `Resumed ${nowIso().slice(0,10)} after stop-rule review: ${note}`.slice(0,300);
+  }
   await db.prepare(`INSERT INTO outreach_senders(email,daily_limit,paused,reason,updated_at) VALUES(?,?,?,?,?)
     ON CONFLICT(email) DO UPDATE SET daily_limit=excluded.daily_limit,paused=excluded.paused,reason=excluded.reason,updated_at=excluded.updated_at`)
-    .bind(email,limit,input.paused?1:0,String(input.reason || '').slice(0,300),nowIso()).run();
+    .bind(email,limit,input.paused?1:0,reason,nowIso()).run();
 }
 
 export async function batchDetail(db,id) {
