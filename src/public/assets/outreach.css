@@ -25,6 +25,8 @@ a.brand{text-decoration:none;color:var(--ink)}
 a.brand:hover b{color:var(--green)}
 /* Phone: the brand is a link now, so it needs a full tap target (44px). */
 @media (max-width:480px){a.brand{display:inline-flex;align-items:center;min-height:44px}}
+/* Seven menu items with « Outreach » and « Onboarding » need the room: the address under the brand goes below 1100px, as it already does on the phone. */
+@media (max-width:1100px){.brand i{display:none}}
 .ow-db-tabs{display:flex;gap:8px;flex-shrink:0;margin-top:10px}
 .ow-db-tabs [aria-current="page"]{background:var(--green-soft);color:var(--green-deep)}
 
