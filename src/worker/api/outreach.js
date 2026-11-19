@@ -1,3 +1,4 @@
+import { buildDailyDraft, editDraft } from '../outreach-drafts.js';
 import { ValidationError } from '../db.js';
 import { isReadLimit, readLimitResponse } from '../d1-limit.js';
 import {
@@ -19,7 +20,7 @@ async function bodyOf(request) {
   return body;
 }
 
-export async function handleOutreach(request, env, url, identity = {}) {
+export async function handleOutreach(request, env, url, identity = {}, now = new Date()) {
   const path = url.pathname;
   if (!path.startsWith('/api/outreach/')) return null;
   try {
@@ -58,6 +59,9 @@ export async function handleOutreach(request, env, url, identity = {}) {
         return json({ saved: true });
       }
     }
+    if (path === '/api/outreach/batches/build' && request.method === 'POST') {
+      return json({ batch: await buildDailyDraft(env.DB, await bodyOf(request), now) }, 201);
+    }
     if (path === '/api/outreach/batches') {
       if (request.method === 'GET') {
         return json({ batches: (await env.DB.prepare(`
@@ -69,6 +73,9 @@ export async function handleOutreach(request, env, url, identity = {}) {
     }
     const batch = /^\/api\/outreach\/batches\/([a-zA-Z0-9-]+)(?:\/(approve|cancel|send))?$/.exec(path);
     if (batch) {
+      if (request.method === 'PATCH' && !batch[2]) {
+        return json({ batch: await editDraft(env.DB, batch[1], await bodyOf(request)) });
+      }
       if (request.method === 'GET' && !batch[2]) {
         const value = await batchDetail(env.DB, batch[1]);
         return value ? json({ batch: value }) : json({ error: 'Unknown batch' }, 404);

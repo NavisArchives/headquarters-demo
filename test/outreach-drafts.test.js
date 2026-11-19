@@ -3,6 +3,7 @@ import { freshDatabase } from './helpers/d1.js';
 import { buildDailyDraft, editDraft, readDraft } from '../src/worker/outreach-drafts.js';
 import { saveSender } from '../src/worker/outreach.js';
 import { setHqTimeZone } from '../src/worker/db.js';
+import { handleOutreach } from '../src/worker/api/outreach.js';
 import { composeLead } from '../src/worker/lead-compose.js';
 
 const now = new Date('2026-11-18T15:00:00Z');
@@ -28,7 +29,31 @@ async function fixture(fn) {
 }
 const build = (db) => buildDailyDraft(db, { sender: 'demo@example.com', day: '2026-11-18' }, now);
 
+async function call(db, path, method = 'GET', body) {
+  const request = new Request(`https://hq.test${path}`, {
+    method, headers: { 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return handleOutreach(request, { DB: db }, new URL(request.url), {}, now);
+}
+
 describe('persisted daily drafts', () => {
+  it('builds through the API and survives a paused sender save and an API reload', () => fixture(async (db) => {
+    const response = await call(db, '/api/outreach/batches/build', 'POST', { sender: 'demo@example.com', day: '2026-11-18' });
+    expect(response.status).toBe(201);
+    const { batch } = await response.json();
+    expect(batch.items).toHaveLength(2);
+    expect((await call(db, '/api/outreach/senders', 'PUT', { email: 'demo@example.com', daily_limit: 5, paused: true })).status).toBe(200);
+    const refreshed = await (await call(db, `/api/outreach/batches/${batch.id}`)).json();
+    expect(refreshed.batch.items).toHaveLength(2);
+    const changed = await call(db, `/api/outreach/batches/${batch.id}`, 'PATCH', {
+      uid: batch.items[0].uid, content_hash: batch.content_hash, subject: 'A saved edit', body: 'Saved exact copy.\n',
+    });
+    expect(changed.status).toBe(200);
+    const again = await (await call(db, `/api/outreach/batches/${batch.id}`)).json();
+    expect(again.batch.items.find((row) => row.uid === batch.items[0].uid).body).toBe('Saved exact copy.\n');
+  }));
+
   it('stores verbatim compose copy and survives sender settings, reload, editing and removing', () => fixture(async (db) => {
     const batch = await build(db);
     expect(batch.items).toHaveLength(2);
