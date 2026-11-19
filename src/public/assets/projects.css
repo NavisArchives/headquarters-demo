@@ -483,3 +483,14 @@
 @media (min-width: 481px) { a.rx-a { min-height: 24px; display: inline-flex; align-items: center; } }
 /* The « ? » next to a fact: a finger-sized target on a phone. */
 @media (max-width: 480px) { .rx-help > summary { width: 40px; height: 40px; } }
+
+/* A project page on a desktop: the title stays, the rest scrolls inside the
+   screen, as on the phone and the project list (S1: 19px over at 1280×720). */
+@media (min-width: 761px) {
+  #main > .page-frame.rx-detail { height: calc(100dvh - 104px); min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+  .page-frame.rx-detail > .page-body { display: grid; gap: var(--gap); align-content: start; min-height: 0; overflow: auto; padding-bottom: 16px; }
+}
+/* S2: on a phone the project name is a full-size tap target. */
+@media (max-width: 760px) {
+  .pcard h3 .pcard__open { display: inline-flex; align-items: center; min-height: 44px; }
+}

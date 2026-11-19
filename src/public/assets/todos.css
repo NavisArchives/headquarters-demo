@@ -104,3 +104,8 @@
 @media (max-width: 760px) {
   .td-add__pick, .td-add .btn.small, .td-text { min-height: 44px; }
 }
+
+/* S3: a full tap size for the quick-add field and its date on a phone. */
+@media (max-width: 760px) {
+  .td-add__title, .td-add__pick { min-height: 44px; }
+}
