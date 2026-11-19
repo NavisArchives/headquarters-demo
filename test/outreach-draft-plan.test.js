@@ -24,6 +24,16 @@ describe('server draft planning', () => {
     expect(result.items.map((row) => row.step)).toEqual([2, 3, 1, 1]);
   });
 
+  it('uses existing no-site facts and holds a changed recipient', async () => {
+    const result = await plan([
+      lead('site', { website: 'https://example.com', score: 99 }),
+      lead('no-site', { website: 'https://directory.example.com', category: 'No site' }),
+      follow('changed', 1, { first_sent_to: 'previous@example.com' }),
+    ]);
+    expect(result.items.map((row) => row.uid)).toEqual(['no-site', 'site']);
+    expect(result.skipped[0].reasons).toContain('recipient_changed');
+  });
+
   it('respects the sender limit and the absolute ceiling', async () => {
     expect((await plan([lead('a'), lead('b')], { limit: 1 })).items).toHaveLength(1);
     expect((await plan(Array.from({ length: 290 }, (_, i) => lead(`demo-${i}`)), { limit: 999 })).items).toHaveLength(280);

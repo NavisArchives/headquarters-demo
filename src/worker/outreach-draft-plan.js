@@ -1,4 +1,5 @@
 import { eligibility } from './outreach-policy.js';
+import { hasSite } from '../shared/outreach.js';
 
 const REPLY_PREFIX = /^\s*(re|tr|fw|fwd|aw|wg|antw)\s*:/i;
 
@@ -6,7 +7,9 @@ function priority(row) {
   const sends = Number(row.sends || 0);
   if (sends === 1) return 0;
   if (sends === 2) return 1;
-  return String(row.website || '').trim() ? 3 : 2;
+  let payload = {};
+  try { payload = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload || {}; } catch { /* unknown */ }
+  return String(row.website || '').trim() && hasSite({ ...payload, ...row }) ? 3 : 2;
 }
 
 /** Select approved copy only. Persistence and HTTP responses belong to the caller. */
@@ -21,7 +24,11 @@ export async function planDraftRows(rows, { day, limit, composeLead, now = new D
   const inboxes = new Set();
 
   for (const row of ordered) {
-    const policy = eligibility({ ...row, today: day }, now);
+    const policy = eligibility({
+      ...row, today: day,
+      address_changed_since_send: Boolean(row.first_sent_to)
+        && row.first_sent_to.toLowerCase().trim() !== String(row.email || '').toLowerCase().trim(),
+    }, now);
     const reasons = [...policy.reasons];
     if (row.open_batch_id) reasons.push('already_in_open_batch');
     if (inboxes.has(policy.email)) reasons.push('shared_inbox_in_plan');
