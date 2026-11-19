@@ -1,0 +1,111 @@
+// HQ assistant — the local helper (Mac only).
+// It alone reads Andy's key (~/.config/headquarters/anthropic-key) and talks to the
+// Claude API. The HQ page runs the tools with Andy's session and sends only stripped
+// facts here. The key is never in the Worker, a secret, wrangler config, .dev.vars,
+// the repo or D1 (Andy's rule of 19 Nov, CLAUDE.md §6 exception).
+//
+//   node assistant/helper.mjs        (started by the HQ Dock app; dies with it)
+//
+// Listens on 127.0.0.1 only. Answers only http://localhost:8787 (Origin), with the
+// per-launch token from GET /session. Body capped, 200 requests a day, the key never
+// returned or logged.
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { toolDefinitions, TOOL_NAMES } from '../src/public/assets/assistant-tools.js';
+
+export const HELPER_LIMITS = Object.freeze({ body: 65_536, perDay: 200, messages: 40, maxTokens: 2048 });
+export const MODEL = 'claude-haiku-5-5'; // lowest-cost current model (claude-api reference, 19 Nov 2026)
+const ORIGIN = 'http://localhost:8787';
+const CONFIG = join(homedir(), '.config', 'headquarters');
+
+export const SYSTEM = [
+  'You are the assistant inside Headquarters (HQ), Andy\'s agency app. Help him start things fast.',
+  'Use only the tools. Answer from tool results only; if nothing matches, say so. Never invent leads, numbers or dates.',
+  'Short answers in Andy\'s language (French, Dutch or English, as he writes). No praise, no filler.',
+  'You cannot send, schedule, approve or export emails or batches, pass or delete leads, touch invoices or deploy: say so and open the right screen instead.',
+  'build_draft_batch builds a DRAFT only; tell Andy to review and approve it himself in Outreach → Approvals.',
+  'draft_reply only puts text in the composer; Andy sends it himself.',
+].join('\n');
+
+const json = (status, body, extra = {}) => ({ status, headers: { 'content-type': 'application/json', ...extra }, body: JSON.stringify(body) });
+const cors = { 'access-control-allow-origin': ORIGIN, 'access-control-allow-headers': 'content-type, x-hq-assistant-token', 'access-control-allow-methods': 'GET, POST' };
+const sameToken = (a, b) => {
+  const x = Buffer.from(String(a || '')); const y = Buffer.from(String(b || ''));
+  return x.length === y.length && x.length > 0 && timingSafeEqual(x, y);
+};
+
+/** The request handler, with everything it depends on passed in (tests use fakes). */
+export function createHelper({ key, token, callModel, usage, today, saveUsage = () => {}, log = () => {} }) {
+  const scrub = (s) => String(s).split(key || '\u0000').join('[key]').replace(/sk-ant-[A-Za-z0-9_-]+/g, '[key]');
+  return async function handle({ method, path, headers = {}, body = '' }) {
+    if (headers.origin !== ORIGIN) return json(403, { error: 'Only HQ on this Mac can use the assistant.' });
+    if (method === 'OPTIONS') return { status: 204, headers: cors, body: '' };
+    if (method === 'GET' && path === '/session') return json(200, { token, model: MODEL }, cors);
+    if (method !== 'POST' || path !== '/assistant') return json(404, { error: 'Not found' }, cors);
+    if (!sameToken(headers['x-hq-assistant-token'], token)) return json(403, { error: 'Reload HQ to reconnect the assistant.' }, cors);
+    if (body.length > HELPER_LIMITS.body) return json(413, { error: 'That request is too long.' }, cors);
+    if (!key) return json(503, { error: 'The assistant key file is missing on this Mac.' }, cors);
+    let input;
+    try { input = JSON.parse(body); } catch { return json(400, { error: 'Bad request.' }, cors); }
+    if (!input || !Array.isArray(input.messages) || !input.messages.length || input.messages.length > HELPER_LIMITS.messages) return json(400, { error: 'Bad request.' }, cors);
+    // The page may not bring its own instructions or tools: the helper owns both.
+    if ('system' in input || 'tools' in input || 'model' in input) return json(400, { error: 'Bad request.' }, cors);
+    const day = today();
+    if (usage.day !== day) { usage.day = day; usage.count = 0; }
+    if (usage.count >= HELPER_LIMITS.perDay) return json(429, { error: `Today's ${HELPER_LIMITS.perDay} questions are used up. It resets tomorrow.` }, cors);
+    usage.count += 1; saveUsage(usage);
+    try {
+      const out = await callModel({
+        model: MODEL, max_tokens: HELPER_LIMITS.maxTokens,
+        system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
+        tools: toolDefinitions().map((t, i, all) => (i === all.length - 1 ? { ...t, cache_control: { type: 'ephemeral' } } : t)),
+        messages: input.messages,
+        output_config: { effort: 'low' },
+      });
+      // A call for a tool outside the closed list is dropped, never run.
+      const content = (out.content || []).filter((b) => b.type !== 'tool_use' || TOOL_NAMES.includes(b.name));
+      return json(200, { content, stop_reason: out.stop_reason, used_today: usage.count, limit: HELPER_LIMITS.perDay }, cors);
+    } catch (error) {
+      log('assistant: model call failed:', scrub(error?.status ?? ''), scrub(error?.message ?? error));
+      return json(502, { error: 'The assistant could not answer just now. HQ works as usual.' }, cors);
+    }
+  };
+}
+
+function readKey() {
+  try { return readFileSync(join(CONFIG, 'anthropic-key'), 'utf8').trim(); } catch { return ''; }
+}
+
+async function main() {
+  const port = Number(process.env.HQ_ASSISTANT_PORT || 8789);
+  const key = readKey();
+  const usageFile = join(CONFIG, 'assistant-usage.json');
+  let usage = { day: '', count: 0 };
+  try { if (existsSync(usageFile)) usage = JSON.parse(readFileSync(usageFile, 'utf8')); } catch { /* fresh count */ }
+  const saveUsage = (u) => { try { mkdirSync(CONFIG, { recursive: true }); writeFileSync(usageFile, JSON.stringify(u), { mode: 0o600 }); } catch { /* count stays in memory */ } };
+  const { default: Anthropic } = await import('@anthropic-ai/sdk');
+  const client = key ? new Anthropic({ apiKey: key }) : null;
+  const handle = createHelper({
+    key, token: randomBytes(32).toString('hex'), usage, saveUsage,
+    today: () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date()),
+    callModel: (req) => client.messages.create(req),
+    log: (...a) => console.error(...a),
+  });
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > HELPER_LIMITS.body + 1) req.destroy(); });
+    req.on('end', async () => {
+      const out = await handle({ method: req.method, path: req.url, headers: req.headers, body });
+      res.writeHead(out.status, out.headers); res.end(out.body);
+    });
+  });
+  server.listen(port, '127.0.0.1', () => console.error(`assistant helper on 127.0.0.1:${port}${key ? '' : ' (no key file: answers 503)'}`));
+  // Dies with the Dock app: when the parent goes away, so does the helper.
+  const parent = process.ppid;
+  setInterval(() => { if (process.ppid !== parent || process.ppid === 1) process.exit(0); }, 5000).unref();
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) main();
