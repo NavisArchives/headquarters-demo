@@ -58,11 +58,11 @@ export async function homeRepliesPanel() {
       if (!panel.hidden) {
         panel.append(heading);
         if (fresh) {
-          const line = el('p', `hint home-replies-fresh is-${fresh.state}`, fresh.text);
+          const line = el('p', `home-replies-fresh is-${fresh.state}`, fresh.text);
           line.title = 'Warm-reply alerts run only while HQ is open.';
           panel.append(line);
         }
-        if (!mine.length && !inbox.declined.length) panel.append(el('p', 'hint', 'No replies on record.'));
+        if (!mine.length && !inbox.declined.length) panel.append(el('p', 'home-replies-note', 'No replies on record.'));
       }
       const append = (row) => {
         const item = el('article', 'home-reply');
@@ -92,7 +92,7 @@ export async function homeRepliesPanel() {
       const waiting = inbox.waiting || [];
       if (!panel.hidden && waiting.length) {
         const due = waiting.filter((row) => row.turn === 'follow_up_due').length;
-        panel.append(el('p', 'hint home-replies-waiting', `${waiting.length} waiting for their answer${due ? ` · ${due} follow-up due` : ''}`));
+        panel.append(el('p', 'home-replies-waiting', `${waiting.length} waiting for their answer${due ? ` · ${due} follow-up due` : ''}`));
       }
     } catch (error) {
       count(1);

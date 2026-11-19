@@ -114,7 +114,7 @@ export async function renderDailyPlanner({ refresh, reviewBatch }) {
   const sender = el('select', 'text-input');
   sender.setAttribute('aria-label', 'Sender');
   for (const account of senders) {
-    const option = el('option', null, `${account.email} · ${account.daily_limit} a day${account.paused ? ' · paused' : ''}`);
+    const option = el('option', null, `${account.email} · ${account.daily_limit} a day${account.paused ? (String(account.reason || '').includes(STOP_HOLD) ? ' · stopped, review in Senders' : ' · paused') : ''}`);
     option.value = account.email;
     sender.append(option);
   }
