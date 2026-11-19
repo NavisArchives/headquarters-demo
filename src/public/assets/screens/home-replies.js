@@ -13,20 +13,18 @@ function button(label, action) {
   return node;
 }
 
-const stamp = (iso) => new Date(iso).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-/** How fresh this list is, per what HQ actually recorded (src/worker/freshness.js). Never a guess. */
+/** How fresh the list is, in plain words (U2/S1: no engineer text). Only what HQ
+ *  recorded (src/worker/freshness.js); nothing at all when no read is on record. */
 export function freshnessLine(freshness, now = Date.now()) {
   const m = freshness?.mailbox;
-  if (!m) return null;
-  if (m.state === 'fresh') {
-    const minutes = Math.max(0, Math.round((now - Date.parse(m.last_success_at)) / 60000));
-    return { state: 'fresh', text: `Mailbox read ${minutes < 1 ? 'just now' : `${minutes} min ago`}` };
-  }
-  if (m.state === 'stale') return { state: 'stale', text: `Mailbox last read ${stamp(m.last_success_at)} · newer replies are not here yet` };
-  if (m.state === 'failed') {
-    return { state: 'failed', text: `Mailbox read failed ${stamp(m.last_attempt_at)} (${m.error}) · ${m.last_success_at ? `last good read ${stamp(m.last_success_at)}` : 'never read'}` };
-  }
-  return { state: 'unknown', text: 'No mailbox read on record · replies come from intake only' };
+  if (!m || m.state === 'unknown') return null;
+  if (m.state === 'failed') return { state: 'failed', text: 'Could not check replies' };
+  const at = Date.parse(m.last_success_at);
+  if (!Number.isFinite(at)) return null;
+  if (new Date(at).toDateString() !== new Date(now).toDateString()) return { state: 'stale', text: 'Replies not checked today' };
+  const minutes = Math.max(0, Math.round((now - at) / 60000));
+  const ago = minutes < 1 ? 'just now' : minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`;
+  return { state: m.state, text: `Replies checked ${ago}` };
 }
 
 export async function homeRepliesPanel() {
@@ -53,7 +51,7 @@ export async function homeRepliesPanel() {
       panel.replaceChildren();
       // An empty list is only shown as « nothing » when the mailbox was read recently.
       const fresh = freshnessLine(inbox.freshness);
-      const unsure = fresh && fresh.state !== 'fresh';
+      const unsure = fresh && (fresh.state === 'failed' || fresh.state === 'stale');
       panel.hidden = !mine.length && !inbox.declined.length && !unsure;
       if (!panel.hidden) {
         panel.append(heading);

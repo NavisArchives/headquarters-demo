@@ -141,6 +141,12 @@ function openNavSheet(route) {
     b.addEventListener('click', () => { close(); navigate(item.path); });
     panel.appendChild(b);
   }
+  // The assistant runs only on the Mac (assistant-panel.js); on the phone it is named here, not floated over the page.
+  const assistant = el('button', 'navsheet__item');
+  assistant.type = 'button';
+  assistant.disabled = true;
+  assistant.append(el('span', 'navsheet__glyph', '✦'), el('span', null, 'Assistant · on the Mac'));
+  panel.appendChild(assistant);
   sheet.append(backdrop, panel);
   document.body.appendChild(sheet);
   document.addEventListener('keydown', onKey);

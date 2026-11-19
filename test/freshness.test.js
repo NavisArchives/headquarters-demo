@@ -55,12 +55,13 @@ describe('mailbox freshness record', () => {
 });
 
 describe('the Home line says only what is recorded', () => {
-  it('fresh, stale, failed and unknown read differently, never « up to date » by default', () => {
-    expect(freshnessLine({ mailbox: { state: 'fresh', last_success_at: at('09:50').toISOString() } }, at('10:02').getTime()).text).toBe('Mailbox read 12 min ago');
-    expect(freshnessLine({ mailbox: { state: 'stale', last_success_at: at('06:00').toISOString() } }).text).toMatch(/^Mailbox last read .* newer replies are not here yet$/);
-    expect(freshnessLine({ mailbox: { state: 'failed', last_attempt_at: at('09:40').toISOString(), error: 'the Mac did not answer', last_success_at: null } }).text)
-      .toMatch(/^Mailbox read failed .*\(the Mac did not answer\) · never read$/);
-    expect(freshnessLine({ mailbox: { state: 'unknown' } }).text).toBe('No mailbox read on record · replies come from intake only');
+  it('plain states only: checked N ago, not checked today, could not check, or nothing', () => {
+    const now = at('10:02').getTime();
+    expect(freshnessLine({ mailbox: { state: 'fresh', last_success_at: at('09:50').toISOString() } }, now).text).toBe('Replies checked 12 min ago');
+    expect(freshnessLine({ mailbox: { state: 'stale', last_success_at: at('07:40').toISOString() } }, now).text).toBe('Replies checked 2 h ago');
+    expect(freshnessLine({ mailbox: { state: 'stale', last_success_at: '2026-11-18T09:00:00Z' } }, now).text).toBe('Replies not checked today');
+    expect(freshnessLine({ mailbox: { state: 'failed', last_attempt_at: at('09:40').toISOString(), error: 'the Mac did not answer' } }, now).text).toBe('Could not check replies');
+    expect(freshnessLine({ mailbox: { state: 'unknown' } }, now)).toBeNull();
     expect(freshnessLine(undefined)).toBeNull();
   });
 });

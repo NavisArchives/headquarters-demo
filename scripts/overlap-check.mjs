@@ -119,7 +119,31 @@ const AUDIT = `(() => {
     }
   }
 
+  // Floating buttons (position: fixed, e.g. the assistant ✦) are skipped above,
+  // as popovers are. But a floating button that sits on a button or link of the
+  // page hides it (NIRMATA S2, 20 Nov: the ✦ over « Open missions » at 390).
+  // Check each one against every visible in-flow button and link.
+  const floaters = [...document.querySelectorAll('button, a')].filter((n) => {
+    const cs = getComputedStyle(n);
+    if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') return false;
+    if (n.closest('#nav, nav, [role="dialog"], .navsheet, .toast, .scrim')) return false;
+    const r = n.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  });
+  for (const f of floaters) {
+    const fr = f.getBoundingClientRect();
+    for (const b of boxes) {
+      if (!b.n.matches('button, a') || f.contains(b.n) || b.n.contains(f)) continue;
+      const ix = Math.min(fr.right, b.r.right) - Math.max(fr.left, b.r.left);
+      const iy = Math.min(fr.bottom, b.r.bottom) - Math.max(fr.top, b.r.top);
+      if (ix > 1 && iy > 1) findings.push({ a: sel(f) + ' (floating)', b: b.sel,
+        aBox: { x: Math.round(fr.left), y: Math.round(fr.top), w: Math.round(fr.width), h: Math.round(fr.height) },
+        bBox: { x: Math.round(b.r.left), y: Math.round(b.r.top), w: Math.round(b.r.width), h: Math.round(b.r.height) } });
+    }
+  }
+
   return {
+    floaters: floaters.length,
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
     findings,

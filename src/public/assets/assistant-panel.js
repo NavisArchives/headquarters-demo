@@ -121,7 +121,9 @@ export function mountAssistant(navigate) {
   const button = el('button', 'as-fab', '✦');
   button.type = 'button';
   button.setAttribute('aria-label', 'Assistant');
-  document.body.append(button);
+  // In the header, before « Mac online »; never a floating button over the page.
+  const end = document.querySelector('.topbar-end');
+  if (end) end.prepend(button); else document.body.append(button);
   if (!onMac()) { button.disabled = true; button.title = 'On the Mac'; return; }
   let token = null; let busy = false;
   const panel = el('section', 'as-panel'); panel.hidden = true; panel.setAttribute('aria-label', 'Assistant');
