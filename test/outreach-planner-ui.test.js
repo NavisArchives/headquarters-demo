@@ -6,7 +6,7 @@ import { handleOutreach } from '../src/worker/api/outreach.js';
 import { saveSender } from '../src/worker/outreach.js';
 import { setHqTimeZone } from '../src/worker/db.js';
 
-it('keeps a built draft after Save paused sender, editing and a browser reload', async () => {
+it('keeps a built draft after Save paused sender, editing, reload, approval and delivery logging', async () => {
   const { database: db, dispose } = await freshDatabase();
   let browser;
   try {
@@ -66,6 +66,18 @@ it('keeps a built draft after Save paused sender, editing and a browser reload',
     await page.getByRole('button', { name: 'Download first-touch · 2 emails', exact: true }).waitFor();
     expect(await page.getByRole('button', { name: 'Send', exact: true }).count()).toBe(0);
     expect(await page.getByText('Review sha256:', { exact: false }).count()).toBe(1);
+    await page.getByRole('button', { name: 'After sending', exact: true }).click();
+    const sendLog = ['a', 'b'].map((id) => ({ uids: [`plastic-surgeons-demo/${id}`], status: 201, messageId: `<demo-${id}@example.com>` }));
+    await page.getByLabel('Send log JSON', { exact: true }).setInputFiles({ name: 'demo-log.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(sendLog)) });
+    await page.getByLabel('Brevo events CSV or JSON', { exact: true }).setInputFiles({ name: 'demo-events.csv', mimeType: 'text/csv', buffer: Buffer.from('messageId,event,date\n<demo-a@example.com>,delivered,2026-11-19T14:00:00Z\n') });
+    await page.getByRole('button', { name: 'Verify delivery', exact: true }).click();
+    await page.getByRole('button', { name: 'Log delivered in HQ', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.toast')?.textContent.startsWith('1 logged'));
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM lead_events WHERE kind = 'sent'").first()).n).toBe(1);
+    await page.getByRole('button', { name: 'Log delivered in HQ', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.toast')?.textContent.startsWith('0 logged'));
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM lead_events WHERE kind = 'sent'").first()).n).toBe(1);
+
 
   } finally {
     await browser?.close();

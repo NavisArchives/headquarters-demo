@@ -121,6 +121,7 @@ export async function editDraft(db, id, input) {
     db.prepare(`
       UPDATE outreach_batches SET status = 'draft', content_hash = ?, approved_at = NULL, approved_by = NULL
       WHERE id = ? AND content_hash = ? AND status IN ('draft', 'approved')
+        AND COALESCE(json_extract(verification_json, '$.summary.total'), 0) = 0
         AND NOT EXISTS (SELECT 1 FROM lead_events e WHERE e.batch = outreach_batches.id AND e.kind = 'sent')
     `).bind(hash, id, batch.content_hash),
     db.prepare(`
@@ -135,6 +136,6 @@ export async function editDraft(db, id, input) {
         AND EXISTS (SELECT 1 FROM outreach_batches WHERE id = ? AND status = 'draft' AND content_hash = ?)
     `).bind(input.subject, input.body, id, input.uid, id, hash),
   ]);
-  if (!result[0].meta.changes) throw new ValidationError('Batch changed or sending was already logged; reload', 'content_hash');
+  if (!result[0].meta.changes) throw new ValidationError('Batch changed or sending has already been verified; reload', 'content_hash');
   return readDraft(db, id);
 }

@@ -1,3 +1,4 @@
+import { showAfterSending } from './outreach-verification.js';
 import { el } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { download, openModal, toast } from '../leads-ui.js';
@@ -68,6 +69,7 @@ export async function reviewBatch(id, refresh) {
   }
   modal.append(list);
   if (batch.status === 'approved') {
+    modal.append(button('After sending', () => showAfterSending(id, refresh)));
     const exported = await apiFetch(`/api/outreach/batches/${id}/export`).catch((error) => {
       toast(error.message);
       return null;

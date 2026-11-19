@@ -476,6 +476,12 @@ async function fileOutreachBatch(db, source, input, now) {
   return { status: result.filed ? 201 : 200, body: result };
 }
 
+/** Authenticated HQ verification uses the same validator, claims and logging loop.
+ * This is internal only: no new intake token or externally selectable source. */
+export async function fileVerifiedOutreachBatch(db, body, now = new Date()) {
+  return fileOutreachBatch(db, 'hq', validateOutreachBatch(body), now);
+}
+
 /** Files one request. Returns { status, body }. */
 export async function fileIntake(db, source, body, now = new Date()) {
   const input = validateIntake(body, source);

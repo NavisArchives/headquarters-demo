@@ -1,3 +1,4 @@
+import { saveVerification, logVerifiedDelivered } from '../outreach-verification.js';
 import { approveDailyDraft, exportDailyDraft } from '../outreach-review.js';
 import { buildDailyDraft, editDraft, draftHash } from '../outreach-drafts.js';
 import { ValidationError } from '../db.js';
@@ -72,7 +73,7 @@ export async function handleOutreach(request, env, url, identity = {}, now = new
       }
       if (request.method === 'POST') return json({ batch: await createBatch(env.DB, await bodyOf(request)) }, 201);
     }
-    const batch = /^\/api\/outreach\/batches\/([a-zA-Z0-9-]+)(?:\/(approve|cancel|send|export))?$/.exec(path);
+    const batch = /^\/api\/outreach\/batches\/([a-zA-Z0-9-]+)(?:\/(approve|cancel|send|export|verify|log-delivered))?$/.exec(path);
     if (batch) {
       if (request.method === 'PATCH' && !batch[2]) {
         return json({ batch: await editDraft(env.DB, batch[1], await bodyOf(request)) });
@@ -80,6 +81,14 @@ export async function handleOutreach(request, env, url, identity = {}, now = new
       if (request.method === 'GET' && !batch[2]) {
         const value = await batchDetail(env.DB, batch[1]);
         return value ? json({ batch: value }) : json({ error: 'Unknown batch' }, 404);
+      }
+      if (request.method === 'POST' && batch[2] === 'verify') {
+        return json({ verification: await saveVerification(env.DB, batch[1], await bodyOf(request), now) });
+      }
+      if (request.method === 'POST' && batch[2] === 'log-delivered') {
+        const body = await bodyOf(request);
+        if (typeof body.verification_id !== 'string') throw new ValidationError('Reload the saved delivery verification first', 'verification_id');
+        return json({ logging: await logVerifiedDelivered(env.DB, batch[1], body.content_hash, now, body.offset ?? 0, body.verification_id) });
       }
       if (request.method === 'GET' && batch[2] === 'export') {
         return json(await exportDailyDraft(env.DB, batch[1]));
