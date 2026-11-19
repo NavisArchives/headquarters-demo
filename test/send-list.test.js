@@ -182,16 +182,17 @@ describe('read cost (14 Nov: D1 free daily row-read limit)', () => {
   it('one call reads a few rows per lead, not every « sent » event per lead', async () => {
     await withEnv(async (env, database) => {
       await database.prepare("INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at) VALUES ('plastic-surgeons-belgium', 'Plastic surgeons', 'BE', 70, 50, 'x'), ('other', 'x', 'O', 70, 50, 'x')").run();
-      const st = [];
-      for (let i = 0; i < 400; i += 1) {
-        const ds = i < 200 ? 'plastic-surgeons-belgium' : 'other';
-        const uid = `${ds}/l${i}`;
-        st.push(database.prepare(`INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, languages, imported_at)
-          VALUES (?, ?, ?, 'Plastic surgeons', ?, '', 'x', 'Belgium', ?, 50, 'Warm', '{}', '["FR"]', 'x')`).bind(uid, ds, `l${i}`, `Dr Name${i} Test`, `l${i}@x.example`));
-        st.push(database.prepare("INSERT INTO lead_events (uid, kind, detail, at, sent_to) VALUES (?, 'sent', 'batch a', '2026-10-01T00:00:00Z', ?)").bind(uid, `l${i}@x.example`));
-        st.push(database.prepare("INSERT INTO lead_events (uid, kind, detail, at) VALUES (?, 'stage', 'sent', '2026-10-01T00:00:00Z')").bind(uid));
-      }
-      await database.batch(st);
+      // 400 leads, each with one « sent » and one stage event, in three set-based
+      // statements (1,200 single inserts took ~20 s on a busy disk; same rows).
+      await database.prepare(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 399)
+        INSERT INTO leads (uid, dataset, id, business, name, website, category, country, email, score, tier, payload, languages, imported_at)
+        SELECT CASE WHEN i < 200 THEN 'plastic-surgeons-belgium' ELSE 'other' END || '/l' || i,
+          CASE WHEN i < 200 THEN 'plastic-surgeons-belgium' ELSE 'other' END, 'l' || i, 'Plastic surgeons',
+          'Dr Name' || i || ' Test', '', 'x', 'Belgium', 'l' || i || '@x.example', 50, 'Warm', '{}', '["FR"]', 'x' FROM n`).run();
+      await database.prepare(`INSERT INTO lead_events (uid, kind, detail, at, sent_to)
+        SELECT uid, 'sent', 'batch a', '2026-10-01T00:00:00Z', email FROM leads WHERE dataset IN ('plastic-surgeons-belgium', 'other') ORDER BY uid`).run();
+      await database.prepare(`INSERT INTO lead_events (uid, kind, detail, at)
+        SELECT uid, 'stage', 'sent', '2026-10-01T00:00:00Z' FROM leads WHERE dataset IN ('plastic-surgeons-belgium', 'other') ORDER BY uid`).run();
       let rows = 0;
       const counted = new Proxy(database, { get(t, k) {
         if (k !== 'prepare') { const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; }
