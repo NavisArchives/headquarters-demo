@@ -15,7 +15,7 @@ import { openBriefing, firstVisitToday, ensureBriefingCss } from '../briefing.js
 import { reachPills, ensureProjectStyles } from './projects.js';
 import { shortMoney } from '../finance-lib.js';
 import {
-  ensureTodosCss, homeItems, dueBadge, localDay, checkBox, quickAdd, openTodoEditor, openCalendarLink, todosApi,
+  ensureTodosCss, homeItems, withoutShownReplies, dueBadge, localDay, checkBox, quickAdd, openTodoEditor, openCalendarLink, todosApi,
 } from '../todos.js';
 
 
@@ -380,10 +380,12 @@ function todoCard(store, home, navigate, replies) {
 
   function paint() {
     const today = localDay();
-    const items = homeItems({
+    let shown = [];
+    try { shown = JSON.parse(replies.dataset.replyUids || '[]'); } catch { /* none shown */ }
+    const items = withoutShownReplies(homeItems({
       todos: home.todos, missions: home.missions, overview: home.overview,
       overdue: home.overdue, failures: home.failures, down, prospects: home.prospects, today,
-    });
+    }), shown);
     const replyCount = Number(replies.dataset.attentionCount || 0);
     state.count = items.length + replyCount;
     state.late = items.filter((i) => i.kind === 'alert' || dueBadge(i.due, today).cls === 'late').length;

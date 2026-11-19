@@ -81,7 +81,7 @@ export function homeItems({
     const yours = m.turn === 'yours';
     if (!yours && m.due && String(m.due).slice(0, 10) > tomorrow) continue;
     list.push({
-      kind: 'lead', id: m.id, title: m.title, sub: 'Lead · opens the lead', due: yours ? today : (m.due || today),
+      kind: 'lead', id: m.id, uid: m.lead_uid, title: m.title, sub: 'Lead · opens the lead', due: yours ? today : (m.due || today),
       status: m.status, blocked_on: m.blocked_on ?? null,
       to: `/leads?lead=${encodeURIComponent(m.lead_uid)}`, order: order++,
     });
@@ -126,6 +126,13 @@ export function homeItems({
   }
   list.sort(byDue);
   return [...alerts, ...list];
+}
+
+/** Home's list without the lead rows whose reply already has its card in
+ *  « Replies first », so a reply shows (and counts) once. */
+export function withoutShownReplies(items, shownUids = []) {
+  const shown = new Set(shownUids);
+  return items.filter((item) => !(item.kind === 'lead' && shown.has(item.uid)));
 }
 
 /* ------------------------------------------------------------ API --- */

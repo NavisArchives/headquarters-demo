@@ -16,7 +16,11 @@ function button(label, action) {
 export async function homeRepliesPanel() {
   const panel = el('section', 'home-replies');
   panel.setAttribute('aria-label', 'Replies first');
-  const count = (value) => { panel.dataset.attentionCount = String(value); panel.dispatchEvent(new CustomEvent('hq:reply-count')); };
+  const count = (value, uids = []) => {
+    panel.dataset.attentionCount = String(value);
+    panel.dataset.replyUids = JSON.stringify(uids);
+    panel.dispatchEvent(new CustomEvent('hq:reply-count'));
+  };
   let loading = false;
   let queued = false;
   const paint = async () => {
@@ -24,7 +28,7 @@ export async function homeRepliesPanel() {
     loading = true;
     try {
       const inbox = await apiFetch('/api/outreach/replies');
-      count(inbox.warm.length + inbox.declined.length);
+      count(inbox.warm.length + inbox.declined.length, [...inbox.warm, ...inbox.declined].map((row) => row.uid));
       panel.replaceChildren(el('h3', null, 'Replies first'), el('p', 'hint', inbox.mail_sync));
       if (!inbox.warm.length && !inbox.declined.length) panel.append(el('p', 'hint', 'No recorded conversations need an answer.'));
       const append = (row) => {
