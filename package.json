@@ -9,7 +9,7 @@
     "deploy": "npm run validate && npx vitest run && npm run gates && npx wrangler deploy",
     "release": "node scripts/release.mjs",
     "gates": "node scripts/gates.mjs",
-    "dev": "X_LOCAL_OBSERVABILITY=false wrangler dev --port 8787",
+    "dev": "node scripts/dev.mjs",
     "db:migrate:local": "wrangler d1 migrations apply hq --local",
     "backup": "node scripts/backup-d1.mjs",
     "backup:check": "node scripts/backup-d1.mjs check",

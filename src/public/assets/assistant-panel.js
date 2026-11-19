@@ -139,7 +139,7 @@ export function mountAssistant(navigate) {
     panel.hidden = false; input.focus();
     if (!token) {
       try { token = (await (await fetch(`${HELPER}/session`)).json()).token; meta.textContent = ''; }
-      catch { meta.textContent = 'The assistant helper is not running on this Mac.'; }
+      catch { meta.textContent = 'The assistant is not installed or not running on this Mac.'; }
     }
   };
   const close = () => { panel.hidden = true; button.focus(); };
