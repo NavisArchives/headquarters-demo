@@ -1,5 +1,5 @@
-import { hqToday, ValidationError } from './db.js';
-import { canonicalRows, draftHash, readDraft } from './outreach-drafts.js';
+import { ValidationError } from './db.js';
+import { buildableDays, canonicalRows, draftHash, readDraft } from './outreach-drafts.js';
 import { sha256Hex } from './lead-batches.js';
 import { eligibility } from './outreach-policy.js';
 import { messageIdFrom } from './send-list.js';
@@ -26,7 +26,7 @@ async function factsFor(db, items) {
 export async function approveDailyDraft(db, id, hash, actor, now = new Date()) {
   const batch = await readDraft(db, id);
   if (!batch || batch.status !== 'draft' || batch.content_hash !== hash) throw new ValidationError('Batch changed or already reviewed; reload', 'content_hash');
-  if (batch.day !== hqToday(now)) throw new ValidationError('This batch is stale; build today’s batch again', 'day');
+  if (!buildableDays(now).includes(batch.day)) throw new ValidationError('This batch is stale; build today’s batch again', 'day');
   if (!batch.items.length || batch.items.length > 280) throw new ValidationError('Approve 1–280 emails', 'items');
   if (await draftHash(batch.items, batch.day) !== hash) throw new ValidationError('Batch text changed; reload', 'content_hash');
   const facts = await factsFor(db, batch.items);

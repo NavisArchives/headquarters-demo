@@ -5,6 +5,19 @@ import { planDraftRows } from './outreach-draft-plan.js';
 import { messageIdFrom } from './send-list.js';
 
 const normalizeEmail = (value) => String(value || '').trim().toLowerCase();
+const nextDay = (day) => new Date(Date.parse(`${day}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+
+/** Today and tomorrow in HQ's zone. A 10:00 Brussels batch leaves at 04:00 Lima,
+ *  so it is built and approved the day before (Andy: ready by 14:00 Brussels). */
+export function buildableDays(now = new Date()) {
+  const today = hqToday(now);
+  return [today, nextDay(today)];
+}
+
+// A no-website lead, as hasSite() in shared/outreach.js decides it.
+const NO_SITE_SQL = `(trim(COALESCE(l.website, '')) = ''
+      OR lower(trim(COALESCE(l.category, ''))) = 'no site'
+      OR (json_valid(l.payload) AND lower(trim(COALESCE(json_extract(l.payload, '$.extra.Need'), ''))) = 'no website'))`;
 const OPEN_OTHER_BATCH = `
   SELECT b.id FROM outreach_batch_items i
   JOIN outreach_batches b ON b.id = i.batch_id
@@ -44,7 +57,9 @@ export async function readDraft(db, id) {
 
 export async function buildDailyDraft(db, input, now = new Date()) {
   cleanDay(input.day, 'day');
-  if (input.day !== hqToday(now)) throw new ValidationError('Build today; future plans need fresh checks on their day', 'day');
+  if (!buildableDays(now).includes(input.day)) {
+    throw new ValidationError('Build for today or tomorrow; further ahead needs fresh checks on its day', 'day');
+  }
   const sender = normalizeEmail(input.sender);
   const account = await db.prepare('SELECT * FROM outreach_senders WHERE email = ?').bind(sender).first();
   if (!account) throw new ValidationError('Configure the sender first', 'sender');
@@ -61,7 +76,7 @@ export async function buildDailyDraft(db, input, now = new Date()) {
         LIMIT 1) AS inbox_written_via
     FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid
     WHERE l.dataset <> 'travel-volunteer-stays' AND l.business <> 'Agencies'
-    ORDER BY CASE WHEN s.follow_up <= ? THEN 0 ELSE 1 END, l.score DESC, l.uid
+    ORDER BY CASE WHEN s.follow_up <= ? THEN 0 WHEN ${NO_SITE_SQL} THEN 1 ELSE 2 END, l.score DESC, l.uid
     LIMIT 2000
   `).bind(input.day).all();
   const rows = (results || []).map((row) => {
