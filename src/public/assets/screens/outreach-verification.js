@@ -27,7 +27,7 @@ function upload(parent, label, accept) {
 export async function showAfterSending(id, refresh) {
   const { batch } = await apiFetch(`/api/outreach/batches/${id}`);
   if (batch.status !== 'approved') { toast('After-sending checks need an approved batch'); return; }
-  const { modal, close } = openModal({ label: 'After sending', className: 'ow-modal' });
+  const { modal, close } = openModal({ label: 'After sending', className: 'ow-modal ow-verification-dialog' });
   const reload = async () => { close(); await refresh(); await showAfterSending(id, refresh); };
   modal.append(el('h2', null, 'After sending'), el('p', 'hint', `${batch.day} · ${batch.sender} · ${batch.items.length} approved emails`));
   const content = el('div', 'ow-verification');

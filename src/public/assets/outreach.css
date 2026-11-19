@@ -34,3 +34,102 @@ a.brand{text-decoration:none;color:var(--ink)}
 a.brand:hover b{color:var(--green)}
 .ow-db-tabs{display:flex;gap:8px;flex-shrink:0;margin-top:10px}
 .ow-db-tabs [aria-current="page"]{background:var(--green-soft);color:var(--green-deep)}
+
+/* Keep one scrolling content region; form fields retain their own native editing. */
+.ow-body .ow-review {
+  max-height: none;
+  overflow: visible;
+}
+.ow-review-dialog,
+.ow-verification-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+.ow-review-dialog > h2,
+.ow-verification-dialog > h2 {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.ow-review-body,
+.ow-verification-dialog > .ow-verification {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ow-review-body > * {
+  flex-shrink: 0;
+}
+.ow-review-dialog > .ow-actions,
+.ow-verification-dialog > button {
+  flex: 0 0 auto;
+}
+.ow-message h3,
+.ow-message b,
+.ow-fingerprint,
+.home-reply {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ow-verification .ow-stats {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-block: 12px;
+}
+.ow-verification .ow-stats h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.ow-verification .ow-stats .ow-card {
+  padding: 14px;
+}
+.home-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.home-replies h3,
+.home-replies p {
+  margin: 0;
+}
+.home-replies h3 {
+  font-size: 14px;
+}
+.home-reply {
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.home-reply .ow-actions {
+  margin-top: 8px;
+  gap: 6px;
+}
+@media (max-width: 760px) {
+  .ow-verification .ow-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.ow-modal .hint {
+  font-family: var(--sans);
+  background: none;
+  padding: 0;
+  max-width: none;
+  letter-spacing: 0;
+  line-height: 1.5;
+}
+@media (max-width: 760px) {
+  .modal.ow-modal {
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+  body:has(.ow-modal) > .toast {
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  }
+}

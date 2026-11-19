@@ -44,7 +44,7 @@ function editRow(batch, item, done) {
 
 export async function reviewBatch(id, refresh) {
   const { batch } = await apiFetch(`/api/outreach/batches/${id}`);
-  const { modal, close } = openModal({ label: 'Review exact emails', className: 'ow-modal' });
+  const { modal, close } = openModal({ label: 'Review exact emails', className: 'ow-modal ow-review-dialog' });
   const reload = async () => { close(); await refresh(); await reviewBatch(id, refresh); };
   const stepCounts = new Map();
   const languageCounts = new Map();
@@ -52,13 +52,16 @@ export async function reviewBatch(id, refresh) {
     stepCounts.set(item.step, (stepCounts.get(item.step) || 0) + 1);
     languageCounts.set(item.lang, (languageCounts.get(item.lang) || 0) + 1);
   }
-  modal.append(el('h2', null, 'Review every email'),
+  modal.append(el('h2', null, 'Review every email'));
+  const content = el('div', 'ow-review-body');
+  modal.append(content);
+  content.append(
     el('p', 'hint', `${batch.day} · From ${batch.sender} · ${batch.items.length} emails · ${batch.status}`),
     el('p', 'hint', [...stepCounts].map(([step, count]) => `Step ${step}: ${count}`).join(' · ')),
     el('p', 'hint', [...languageCounts].map(([lang, count]) => `${lang}: ${count}`).join(' · ')),
     fingerprint('Review sha256', batch.content_hash),
     el('p', 'ow-notice', 'Approval freezes these exact messages. HQ does not send emails. External scheduling happens after approval.'));
-  const list = el('div', 'ow-review');
+  const list = el('div', 'ow-messages');
   for (const item of batch.items) {
     const row = el('article', 'ow-message');
     row.append(el('h3', null, `${item.recipient} · Step ${item.step} · ${item.lang}`),
@@ -67,9 +70,9 @@ export async function reviewBatch(id, refresh) {
     if (batch.status !== 'cancelled') row.append(button('Edit email', () => editRow(batch, item, reload)));
     list.append(row);
   }
-  modal.append(list);
+  content.append(list);
   if (batch.status === 'approved') {
-    modal.append(button('After sending', () => showAfterSending(id, refresh)));
+    content.append(button('After sending', () => showAfterSending(id, refresh)));
     const exported = await apiFetch(`/api/outreach/batches/${id}/export`).catch((error) => {
       toast(error.message);
       return null;
@@ -86,7 +89,7 @@ export async function reviewBatch(id, refresh) {
       hashes.append(el('summary', null, 'Row fingerprints'));
       for (const [uid, hash] of Object.entries(exported.row_hashes)) hashes.append(fingerprint(uid, hash));
       exports.append(hashes);
-      modal.append(exports);
+      content.append(exports);
     }
   }
   const actions = el('div', 'ow-actions');
