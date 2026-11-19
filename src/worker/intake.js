@@ -49,14 +49,14 @@ export const INTAKE_SOURCES = Object.freeze({
  *  worker files propositions, warm replies, and Andy's own mission@ mails. */
 const KINDS_FOR = Object.freeze({
   // The Claude sessions (« check the mail ») file through NIRMATA's token.
-  nirmata: ['mission', 'proposition', 'warm_lead', 'reply', 'outreach_sent', 'outreach_batch'],
+  nirmata: ['mission', 'proposition', 'warm_lead', 'reply', 'outreach_sent', 'outreach_batch', 'suppression'],
   shortcut: ['mission'],
   email: ['mission', 'proposition', 'warm_lead', 'reply'],
   // MARKETING logs what it sent with its own token and allowance (audit 10, 13 Nov):
   // a 50-email batch logged on NIRMATA's shared 20 a minute hit 429 from the 21st.
-  leads: ['outreach_sent', 'outreach_batch'],
+  leads: ['outreach_sent', 'outreach_batch', 'suppression'],
 });
-export const INTAKE_KINDS = Object.freeze(['mission', 'proposition', 'warm_lead', 'reply', 'outreach_sent', 'outreach_batch']);
+export const INTAKE_KINDS = Object.freeze(['mission', 'proposition', 'warm_lead', 'reply', 'outreach_sent', 'outreach_batch', 'suppression']);
 
 export const PROPOSITION_CATEGORIES = Object.freeze({
   brand_deal: 'brand deal',
@@ -168,6 +168,7 @@ export function validateIntake(body, source) {
   if (kind === 'reply') return validateReply(body);
   if (kind === 'outreach_sent') return validateOutreach(body);
   if (kind === 'outreach_batch') return validateOutreachBatch(body);
+  if (kind === 'suppression') return validateSuppression(body);
 
   const key = text(body.idempotency_key, 'idempotency_key', LIMITS.key, { required: true });
   const out = {
@@ -283,6 +284,52 @@ function validateOutreachBatch(body) {
     return one;
   });
   return { kind: 'outreach_batch', batch, sends };
+}
+
+const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Addresses never to be written to again (bounces, declines, do-not-contact).
+ *  Replaces the hand-written SQL files (Andy, 19 Nov). One request = one audit line. */
+function validateSuppression(body) {
+  const key = text(body.idempotency_key, 'idempotency_key', LIMITS.key, { required: true });
+  const reason = text(body.reason, 'reason', LIMITS.name, { required: true });
+  if (!Array.isArray(body.emails) || !body.emails.length) throw new ValidationError('emails must be a list of addresses', 'emails');
+  if (body.emails.length > LIMITS.batchSends) throw new ValidationError(`at most ${LIMITS.batchSends} addresses in one request`, 'emails');
+  const seen = new Set();
+  const emails = body.emails.map((value, i) => {
+    const email = String(value ?? '').trim().toLowerCase();
+    if (email.length > LIMITS.email || !ADDRESS.test(email)) throw new ValidationError(`emails[${i}] is not an email address`, `emails[${i}]`);
+    if (seen.has(email)) throw new ValidationError(`emails[${i}] is in the list twice`, `emails[${i}]`);
+    seen.add(email);
+    return email;
+  });
+  return { kind: 'suppression', key, reason, emails };
+}
+
+async function fileSuppression(db, source, input, now) {
+  const at = now.toISOString();
+  // Claim the key first: the same request again changes nothing.
+  const claim = await db.prepare(
+    `INSERT INTO suppression_requests (source, idempotency_key, reason, emails, suppressed, received_at)
+     VALUES (?, ?, ?, ?, 0, ?) ON CONFLICT(source, idempotency_key) DO NOTHING RETURNING source`,
+  ).bind(source, input.key, input.reason, input.emails.length, at).first();
+  if (!claim) {
+    const earlier = await db.prepare('SELECT suppressed, emails FROM suppression_requests WHERE source = ? AND idempotency_key = ?')
+      .bind(source, input.key).first();
+    return { status: 200, body: { duplicate: true, kind: 'suppression', suppressed: earlier?.suppressed ?? 0, emails: earlier?.emails ?? 0 } };
+  }
+  try {
+    const results = await db.batch(input.emails.map((email) => db.prepare(
+      'INSERT OR IGNORE INTO email_suppression (email, reason, source, at) VALUES (?, ?, ?, ?)',
+    ).bind(email, input.reason, `intake:${source}`, at)));
+    const suppressed = results.reduce((n, r) => n + Number(r?.meta?.changes ?? 0), 0);
+    await db.prepare('UPDATE suppression_requests SET suppressed = ? WHERE source = ? AND idempotency_key = ?')
+      .bind(suppressed, source, input.key).run();
+    return { status: 201, body: { duplicate: false, kind: 'suppression', suppressed, already: input.emails.length - suppressed } };
+  } catch (error) {
+    await db.prepare('DELETE FROM suppression_requests WHERE source = ? AND idempotency_key = ?').bind(source, input.key).run();
+    throw error;
+  }
 }
 
 /** "New proposition: Jane Roe → Realis Studio: website request". Built from
@@ -489,6 +536,7 @@ export async function fileIntake(db, source, body, now = new Date()) {
   const retry = await rateLimited(db, source, now, input.kind === 'outreach_batch' ? input.sends.length : 1);
   if (retry) return { status: 429, body: { error: 'too many requests' }, retryAfter: retry };
   if (input.kind === 'outreach_batch') return fileOutreachBatch(db, source, input, now);
+  if (input.kind === 'suppression') return fileSuppression(db, source, input, now);
 
   // Claim the key first. Losing the claim means this exact request was filed
   // already: answer with what it made, never make a second one.
