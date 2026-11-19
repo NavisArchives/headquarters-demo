@@ -12,6 +12,8 @@ const HELPER = 'http://127.0.0.1:8789';
 const onMac = () => location.hostname === 'localhost' && !matchMedia('(max-width: 760px)').matches;
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date());
 const tomorrow = () => new Date(Date.parse(`${today()}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+const STATE = { replied: 'Replied', talks: 'In talks', new: 'Not contacted yet', sent: 'Waiting for them', passed: 'Passed', won: 'Won' };
+const words = (stage) => STATE[stage] ?? (stage ? stage[0].toUpperCase() + stage.slice(1) : '');
 const json = (method, path, body) => apiFetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
 
 let leadsCache = null;
@@ -28,7 +30,7 @@ export async function runTool(name, input, navigate) {
     if (!allowed(c.method, path)) throw new Error('not allowed');
     return c.method === 'GET' ? apiFetch(path) : json(c.method, path, body);
   };
-  const leadItem = (l) => ({ label: `${l.name}${l.city ? ` · ${l.city}` : ''}`, go: `/leads?lead=${encodeURIComponent(l.uid)}` });
+  const leadItem = (l) => ({ title: l.name, sub: [words(l.state?.stage ?? 'new'), l.city].filter(Boolean).join(' · '), act: 'Open', go: `/leads?lead=${encodeURIComponent(l.uid)}` });
   switch (name) {
     case 'find_leads': {
       const words = String(input.query).toLowerCase().split(/\s+/).filter(Boolean);
@@ -41,17 +43,17 @@ export async function runTool(name, input, navigate) {
     }
     case 'list_replies': {
       const r = await call(); const all = [...(r.warm ?? []), ...(r.declined ?? [])];
-      return { result: r, tray: all.map((x) => ({ label: `${x.name} · ${x.stage}`, go: `/leads?lead=${encodeURIComponent(x.uid)}` })) };
+      return { result: r, tray: all.map((x) => ({ title: x.name, sub: words(x.stage), act: 'Open', go: `/leads?lead=${encodeURIComponent(x.uid)}` })) };
     }
     case 'list_invoices': {
       const r = await call(); const list = r.invoices ?? r ?? [];
       return { result: r, tray: (Array.isArray(list) ? list : []).filter((i) => !['paid', 'void'].includes(i.status)).slice(0, 10)
-        .map((i) => ({ label: `${i.number ?? 'Draft'} · ${i.subject ?? ''}`.trim(), go: Number.isInteger(i.id) ? `/finance?invoice=${i.id}` : '/finance' })) };
+        .map((i) => ({ title: `${i.number ?? 'Draft'}${i.subject ? ` · ${i.subject}` : ''}`, sub: [i.status === 'sent' && i.due_on && i.due_on < today() ? 'Overdue' : (i.status ?? ''), i.due_on ? `due ${i.due_on}` : ''].filter(Boolean).join(' · '), act: 'Open', go: Number.isInteger(i.id) ? `/finance?invoice=${i.id}` : '/finance' })) };
     }
-    case 'list_missions': { const r = await call(); return { result: r, tray: [{ label: 'Open Missions', go: '/missions' }] }; }
+    case 'list_missions': { const r = await call(); return { result: r, tray: (r.missions ?? []).filter((m) => ['pending', 'in_progress', 'blocked'].includes(m.status)).slice(0, 8).map((m) => ({ title: m.title, sub: [m.status.replace('_', ' '), m.due ? `due ${String(m.due).slice(0, 10)}` : ''].filter(Boolean).join(' · '), act: 'Open', go: '/missions' })) }; }
     case 'find_projects': {
       const r = await call(); const list = r.projects ?? r ?? [];
-      return { result: r, tray: (Array.isArray(list) ? list : []).slice(0, 10).map((p) => ({ label: p.name, go: `/p/${p.slug}` })) };
+      return { result: r, tray: (Array.isArray(list) ? list : []).slice(0, 10).map((p) => ({ title: p.name, sub: p.state?.label ?? p.kind ?? '', act: 'Open', go: `/p/${p.slug}` })) };
     }
     case 'build_draft_batch': {
       const senders = (await apiFetch('/api/outreach/senders'))?.senders ?? [];
@@ -59,11 +61,21 @@ export async function runTool(name, input, navigate) {
       if (!sender) return { result: { error: 'No sender configured in Outreach → Planner' }, tray: [], action: { label: 'Open Planner', go: '/outreach?view=planner' } };
       const r = await call(tool.body({ sender }, { tomorrow: tomorrow() }));
       const b = r.batch;
+      if (!b) return { result: r, tray: [] };
+      const counts = {};
+      for (const sk of b.skipped) for (const reason of sk.reasons) counts[reason] = (counts[reason] ?? 0) + 1;
+      const held = Object.entries(counts).sort((x, y) => y[1] - x[1]).map(([reason, n]) => ({ title: (([t]) => t.charAt(0).toUpperCase() + t.slice(1))([String(reason).replaceAll('_', ' ').slice(0, 80)]), sub: `${n} lead${n === 1 ? '' : 's'}`, act: 'See', go: '/outreach?view=planner' }));
+      if (!b.items.length) {
+        // An empty draft helps nobody: it is removed at once, and Andy sees why.
+        await json('POST', `/api/outreach/batches/${b.id}/cancel`);
+        return { result: { day: b.day, drafts: 0, held: b.skipped.length, held_reasons: counts, note: 'no draft kept' }, tray: held,
+          action: { label: `See why ${b.skipped.length} are held`, go: '/outreach?view=planner' } };
+      }
       return {
-        result: b ? { day: b.day, drafts: b.items.length, held: b.skipped.length, held_reasons: [...new Set(b.skipped.flatMap((s) => s.reasons))].slice(0, 8) } : r,
-        tray: b ? [{ label: `Draft for ${b.day}: ${b.items.length} emails`, go: '/outreach?view=batches' }] : [],
+        result: { day: b.day, drafts: b.items.length, held: b.skipped.length, held_reasons: counts },
+        tray: [{ title: `Draft for ${b.day}`, sub: `${b.items.length} emails · ${b.skipped.length} held`, act: 'Review', go: '/outreach?view=batches' }, ...held],
         action: { label: 'Review in Approvals', go: '/outreach?view=batches' },
-        undo: b && { label: 'Undo: cancel this draft', run: () => json('POST', `/api/outreach/batches/${b.id}/cancel`) },
+        undo: { label: 'Undo: remove this draft', run: () => json('POST', `/api/outreach/batches/${b.id}/cancel`) },
       };
     }
     case 'open_screen': {
@@ -112,7 +124,12 @@ export function mountAssistant(navigate) {
   const panel = el('section', 'as-panel'); panel.hidden = true; panel.setAttribute('aria-label', 'Assistant');
   const answer = el('p', 'as-answer'); const tray = el('div', 'as-tray'); const actions = el('div', 'as-actions'); const meta = el('p', 'as-meta');
   const form = el('form', 'as-form'); const input = el('input', 'text-input'); input.placeholder = 'Ask HQ…'; input.setAttribute('aria-label', 'Ask the assistant');
-  form.append(input); panel.append(form, answer, tray, actions, meta); document.body.append(panel);
+  const head = el('div', 'as-head');
+  const fresh = el('button', 'btn small', 'New question'); fresh.type = 'button';
+  const x = el('button', 'as-close', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Close the assistant');
+  head.append(el('b', null, 'Assistant'), fresh, x);
+  form.append(input); panel.append(head, form, answer, tray, actions, meta); document.body.append(panel);
+  fresh.addEventListener('click', () => { answer.textContent = ''; tray.replaceChildren(); actions.replaceChildren(); input.value = ''; input.focus(); });
   const open = async () => {
     panel.hidden = false; input.focus();
     if (!token) {
@@ -120,7 +137,8 @@ export function mountAssistant(navigate) {
       catch { meta.textContent = 'The assistant helper is not running on this Mac.'; }
     }
   };
-  const close = () => { panel.hidden = true; };
+  const close = () => { panel.hidden = true; button.focus(); };
+  x.addEventListener('click', () => close());
   button.addEventListener('click', () => (panel.hidden ? open() : close()));
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); panel.hidden ? open() : close(); }
@@ -147,9 +165,11 @@ export function mountAssistant(navigate) {
           let r;
           try { r = await runTool(u.name, u.input, navigate); } catch (err) { r = { result: { error: err.message }, tray: [] }; }
           for (const item of r.tray ?? []) {
-            const b = el('button', 'as-item', item.label); b.type = 'button';
-            b.addEventListener('click', () => { navigate(item.go); close(); });
-            tray.append(b);
+            const row = el('div', 'as-row');
+            const who = el('div', 'as-who'); who.append(el('b', null, item.title), el('small', null, item.sub || ''));
+            const go = el('button', 'btn small', item.act || 'Open'); go.type = 'button';
+            go.addEventListener('click', () => { navigate(item.go); close(); });
+            row.append(who, go); tray.append(row);
           }
           if (r.action) {
             const b = el('button', 'btn primary', r.action.label); b.type = 'button';

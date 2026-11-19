@@ -188,7 +188,11 @@ a.brand:hover b{color:var(--green)}
 .as-form .text-input{width:100%;min-height:44px}
 .as-answer{margin:0;font-size:14px;line-height:1.5}
 .as-tray{display:flex;flex-direction:column;gap:6px}
-.as-item{text-align:left;min-height:44px;padding:8px 12px;border:1px solid var(--line-soft);border-radius:10px;background:var(--soft);color:var(--ink);cursor:pointer}
+.as-head{display:flex;align-items:center;gap:8px}.as-head b{flex:1}.as-head .btn{min-height:44px}
+.as-close{width:44px;height:44px;border:0;background:none;color:var(--muted);font-size:16px;cursor:pointer}
+.as-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding-block:6px;border-bottom:1px solid var(--line-soft)}
+.as-row:last-child{border-bottom:0}.as-row .btn{min-height:44px}
+.as-who{display:flex;flex-direction:column;min-width:0}.as-who b{overflow-wrap:anywhere}.as-who small{font-size:12px;color:var(--muted)}
 .as-actions{display:flex;flex-wrap:wrap;gap:8px}.as-actions .btn{min-height:44px}
 .as-meta{margin:0;font-size:12px;color:var(--muted)}
 @media(max-width:760px){.as-fab{bottom:calc(var(--bar-h) + var(--bar-gap) + 16px + env(safe-area-inset-bottom,0px));right:16px;width:44px;height:44px}}
