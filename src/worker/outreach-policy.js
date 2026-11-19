@@ -33,7 +33,7 @@ export function eligibility(row, now = new Date()) {
   if (!['EN','NL','FR'].includes(lang)) reasons.push('language_unavailable');
   const sector = sectorOf(full);
   if (['architect', 'local', 'clinic'].includes(sector)) {
-    const refusal = sectorRefusal(full, sector, sends ? 'followup' : 'email', { hook: row.hook || payload.extra?.hook, subject: row.subject }, { sends, replied: !!row.last_reply_at, lastSentAt: row.last_sent_at, now: now.toISOString() });
+    const refusal = sectorRefusal(full, sector, sends === 2 ? 'closer' : sends ? 'followup' : 'email', { hook: row.hook || payload.extra?.hook, subject: row.subject }, { sends, replied: !!row.last_reply_at, lastSentAt: row.last_sent_at, now: now.toISOString() });
     if (refusal) reasons.push(refusal);
   }
   return { eligible: reasons.length === 0, reasons, step: sends + 1, lang, email };

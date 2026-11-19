@@ -1,3 +1,5 @@
+import { closerBody } from './closer.js';
+
 /* Outreach — per-lead email drafts, in the lead's language, adapted to the segment.
    Generic across lists: templates are keyed by dataset `business`, so a new list
    only needs an entry in TPL.
@@ -669,6 +671,10 @@ export function sectorRefusal(row, sector, mode, extra, history) {
   if (inNlOrCh(row)) return SECTOR_REFUSAL.country;
   if (isGenericAddress(row)) return SECTOR_REFUSAL.generic;
   var h = history || {};
+  if (mode === "closer") {
+    if (h.replied) return SECTOR_REFUSAL.replied;
+    return h.sends === 2 ? null : "The closer requires exactly two logged emails.";
+  }
   if (mode === "followup") {
     if (h.replied) return SECTOR_REFUSAL.replied;
     if ((h.sends || 0) >= 2) return SECTOR_REFUSAL.twice;
@@ -775,6 +781,25 @@ export function compose(row, opts) {
   var profile = resolveProfile(opts.profile, brandFor(row));
   var saved = opts.draft;
 
+  if (mode === "closer") {
+    var history = opts.history || {};
+    var originalSubject = opts.originalSubject;
+    var noCloser = !isWebLead(row) ? "No approved closer for this sector."
+      : !["FR", "NL", "EN"].includes(lang) || !(row.languages || []).includes(lang) ? "No matching approved closer language."
+      : inNlOrCh(row) ? SECTOR_REFUSAL.country
+      : history.replied || ["replied", "talks", "won", "passed"].includes(row.stage) ? "They replied or the lead is closed."
+      : history.sends !== 2 ? "The closer requires exactly two logged emails."
+      : !originalSubject || !originalSubject.trim() ? "The original subject is unknown."
+      : /^\s*(re|tr|fw|fwd|aw|wg|antw)\s*:/i.test(originalSubject) ? "The original subject has a reply prefix."
+      : null;
+    if (noCloser) return { subject: "", body: "", noDraft: noCloser };
+    return {
+      subject: originalSubject,
+      body: closerBody({ lang: lang, name: surnameOf(row.name), medical: isSurgeonLead(row), clinic: opts.clinic === true, title: opts.title || "Dr" }),
+      toName: "", template: "closer-3rd"
+    };
+  }
+
   if (saved && (saved.body || saved.subject)) {
     var extraSaved = { name: saved.toName || "" };
     var body = personalizeGreeting(saved.body || "", row, lang, extraSaved);
@@ -798,7 +823,7 @@ export function compose(row, opts) {
     var refusal = sectorRefusal(row, sector, mode, extra, opts.history);
     if (refusal) return { subject: "", body: "", toName: "", noDraft: refusal, sector: sector };
     if (mode === "followup") {
-      extra.subjectRef = followUpSubjectRef(row, sector, lang, extra);
+      extra.subjectRef = opts.originalSubject || followUpSubjectRef(row, sector, lang, extra);
       if (!extra.subjectRef) return { subject: "", body: "", toName: "", noDraft: SECTOR_REFUSAL.subjectRef, sector: sector };
     }
     var sd = sectorDraft(row, sector, lang, mode, extra);
@@ -808,6 +833,7 @@ export function compose(row, opts) {
     return { subject: "", body: noPlaceholders(dmDraft(row, lang, extra, profile)), toName: nameFor(row, extra) };
   }
   if (mode === "followup") {
+    if (opts.originalSubject) extra.subjectRef = opts.originalSubject;
     var f = followUp(row, lang, extra, profile);
     if (!f) return { subject: "", body: "", toName: nameFor(row, extra), noDraft: NO_SECTOR_COPY };
     return { subject: f.subject, body: f.body, toName: nameFor(row, extra) };

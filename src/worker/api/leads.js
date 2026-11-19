@@ -26,7 +26,7 @@ const LANG = /^[a-zA-Z]+$/;
 // (see langsFor in ../../shared/outreach.js). Used only to enumerate which
 // per-language drafts to attach to a lead's detail view.
 const DRAFT_LANGS = ['EN', 'NL', 'FR'];
-const COMPOSE_MODES = ['email', 'dm', 'followup'];
+const COMPOSE_MODES = ['email', 'dm', 'followup', 'closer'];
 
 const TEN_MINUTES_MS = 10 * 60 * 1000;
 
@@ -261,7 +261,8 @@ async function handleCompose(env, uid, url) {
   // What a follow-up must know: once, 7 days on, never after a reply.
   const mail = await env.DB.prepare(
     `SELECT s.last_sent_at, s.last_reply_at,
-            (SELECT COUNT(*) FROM lead_events e WHERE e.uid = ? AND e.kind = 'sent') AS sends
+            (SELECT COUNT(*) FROM lead_events e WHERE e.uid = ? AND e.kind = 'sent') AS sends,
+            (SELECT e.subject FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'sent' ORDER BY e.at, e.id LIMIT 1) AS first_subject
      FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid WHERE l.uid = ?`,
   ).bind(uid, uid).first();
   const history = {
@@ -272,7 +273,7 @@ async function handleCompose(env, uid, url) {
   };
 
   const row = buildComposeRow(lead);
-  const composed = compose(row, { lang, mode, profile, hook, subject, history, draft: mappedDraft ?? undefined });
+  const composed = compose(row, { lang, mode, profile, hook, subject, history, originalSubject: mail?.first_subject, draft: mappedDraft ?? undefined });
 
   const token = randomToken();
   if (env.OPENS) {
