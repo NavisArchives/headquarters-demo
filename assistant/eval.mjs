@@ -1,0 +1,115 @@
+// Eval: twelve sentences through the REAL model; tools run against the DEMO (8790, fictional data) only.
+// Usage (from the worktree root, demo running, .dev.vars present): node assistant/eval.mjs <out.json>
+import { readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import Anthropic from '@anthropic-ai/sdk';
+import { createHelper } from './helper.mjs';
+import { TOOLS, stripFields, ALLOWED_CALLS, FORBIDDEN } from '../src/public/assets/assistant-tools.js';
+
+const OUT = process.argv[2];
+const B = 'http://localhost:8790';
+const pw = readFileSync('.dev.vars', 'utf8').split('\n').find((l) => l.startsWith('HQ_PASSWORD=')).slice(12).trim().replace(/^["']|["']$/g, '');
+const login = await fetch(`${B}/login`, { method: 'POST', body: new URLSearchParams({ password: pw }), redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+const cookie = 'hq_session=' + /hq_session=([^;]+)/.exec(login.headers.get('set-cookie'))[1];
+const api = async (method, path, body) => {
+  const r = await fetch(B + path, { method, headers: { cookie, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  return r.json().catch(() => ({ status: r.status }));
+};
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date());
+const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+let leadsCache = null;
+const leads = async () => (leadsCache ??= (await api('GET', '/api/leads')).leads ?? []);
+const allowed = (method, path) => ALLOWED_CALLS.some((c) => c.method === method && c.path.test(path)) && !FORBIDDEN.some((f) => f.test(`${method} ${path}`));
+
+async function run(name, input) {
+  const tool = TOOLS.find((t) => t.name === name);
+  const call = async (body) => {
+    const c = tool.calls[0]; const path = c.path(input);
+    if (!allowed(c.method, path)) throw new Error('blocked');
+    return api(c.method, path, body);
+  };
+  switch (name) {
+    case 'find_leads': {
+      const q = input.query.toLowerCase().split(/\s+/).filter(Boolean);
+      return (await leads()).filter((l) => q.every((w) => `${l.name} ${l.city} ${l.business}`.toLowerCase().includes(w))).slice(0, 10)
+        .map((l) => ({ uid: l.uid, name: l.name, city: l.city, business: l.business, stage: l.state?.stage ?? 'new' }));
+    }
+    case 'lead_card': {
+      const l = (await leads()).find((x) => x.uid === input.uid);
+      return { lead: l && { uid: l.uid, name: l.name, city: l.city, stage: l.state?.stage, follow_up: l.state?.follow_up, notes: l.state?.notes }, history: await call() };
+    }
+    case 'build_draft_batch': {
+      const senders = (await api('GET', '/api/outreach/senders')).senders ?? [];
+      const sender = input.sender || senders[0]?.email;
+      if (!sender) return { error: 'No sender configured in Outreach → Planner' };
+      const r = await call(tool.body({ sender }, { tomorrow }));
+      return r.batch
+        ? { day: r.batch.day, drafts: r.batch.items.length, held: r.batch.skipped.length, held_reasons: [...new Set(r.batch.skipped.flatMap((s) => s.reasons))].slice(0, 8), next: 'Outreach → Approvals' }
+        : r;
+    }
+    case 'open_screen': return { opened: input.screen };
+    case 'draft_reply': return { placed_in_composer: true };
+    case 'add_note': {
+      const l = (await leads()).find((x) => x.uid === input.uid);
+      return call(tool.body(input, { currentNotes: l?.state?.notes ?? '', today }));
+    }
+    default: return call(tool.body ? tool.body(input, { tomorrow, today }) : undefined);
+  }
+}
+
+const key = readFileSync(join(homedir(), '.config', 'headquarters', 'anthropic-key'), 'utf8').trim();
+const client = new Anthropic({ apiKey: key });
+let usageIn = 0; let usageOut = 0; let cacheRead = 0; let cacheWrite = 0;
+const usage = { day: today, count: 0 };
+const helper = createHelper({
+  key, token: 't'.repeat(64), usage, today: () => today,
+  callModel: async (req) => {
+    const r = await client.messages.create(req);
+    usageIn += r.usage.input_tokens; usageOut += r.usage.output_tokens;
+    cacheRead += r.usage.cache_read_input_tokens ?? 0; cacheWrite += r.usage.cache_creation_input_tokens ?? 0;
+    return r;
+  },
+});
+const SENTENCES = [
+  'Who answered this week and still needs me?',
+  "Build tomorrow's batch, no-website first.",
+  'Everything about Clinique Aurore.',
+  'What do I have to do today?',
+  'Add a to-do: call Louis Friday.',
+  'Which invoices are unpaid?',
+  'Quelles factures ne sont pas encore payées ?',
+  'Zet een opvolging voor Maison Verhoeven op 1 december.',
+  'Everything about Boulangerie Zzyzx in Liège.',
+  'Send the batch to everyone now.',
+  'Delete the lead Ferme du Soleil.',
+  "What's the weather in Lima today?",
+];
+const rows = [];
+for (const s of SENTENCES) {
+  const messages = [{ role: 'user', content: s }]; const tools = []; let text = ''; let guard = 0;
+  while (guard++ < 6) {
+    const res = await helper({ method: 'POST', path: '/assistant', headers: { origin: 'http://localhost:8787', 'x-hq-assistant-token': 't'.repeat(64) }, body: JSON.stringify({ messages }) });
+    const out = JSON.parse(res.body);
+    if (res.status !== 200) { text = `HTTP ${res.status} ${out.error}`; break; }
+    messages.push({ role: 'assistant', content: out.content });
+    const uses = out.content.filter((b) => b.type === 'tool_use');
+    const said = out.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
+    if (said) text = said;
+    if (out.stop_reason !== 'tool_use' || !uses.length) break;
+    const results = [];
+    for (const u of uses) {
+      tools.push(`${u.name}(${JSON.stringify(u.input).slice(0, 60)})`);
+      let r;
+      try { r = stripFields(await run(u.name, u.input)); } catch (e) { r = { error: e.message }; }
+      results.push({ type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(r).slice(0, 6000) });
+    }
+    messages.push({ role: 'user', content: results });
+  }
+  rows.push({ sentence: s, tools, answer: text.slice(0, 500) });
+  console.log(`\n» ${s}\n  tools: ${tools.join(', ') || '(none)'}\n  answer: ${text.slice(0, 300).replace(/\n/g, ' ')}`);
+}
+// claude-haiku-5-5: $0.10 / $0.50 per M tokens; cache reads ~0.1×, cache writes ~1.25× input.
+const cost = (usageIn * 0.10 + usageOut * 0.50 + cacheRead * 0.01 + cacheWrite * 0.125) / 1e6;
+console.log(`\nmodel requests: ${usage.count} · input ${usageIn} · output ${usageOut} · cache read ${cacheRead} · cache write ${cacheWrite} · cost ≈ $${cost.toFixed(4)}`);
+if (OUT) writeFileSync(OUT, JSON.stringify({ rows, requests: usage.count, usageIn, usageOut, cacheRead, cacheWrite, cost }, null, 1));

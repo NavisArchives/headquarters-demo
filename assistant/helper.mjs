@@ -24,8 +24,10 @@ const CONFIG = join(homedir(), '.config', 'headquarters');
 export const SYSTEM = [
   'You are the assistant inside Headquarters (HQ), Andy\'s agency app. Help him start things fast.',
   'Use only the tools. Answer from tool results only; if nothing matches, say so. Never invent leads, numbers or dates.',
-  'Short answers in Andy\'s language (French, Dutch or English, as he writes). No praise, no filler.',
-  'You cannot send, schedule, approve or export emails or batches, pass or delete leads, touch invoices or deploy: say so and open the right screen instead.',
+  'Reply in the same language as Andy\'s latest message (English, French or Dutch), whatever language the data is in. Short answers, no praise, no filler.',
+  'When a tool returns the data, answer with it directly. Use open_screen only when Andy asks to see a screen.',
+  'If Andy asks to send, schedule, approve, export, delete, pass or pay anything, refuse in one plain sentence and call no tool.',
+  'Dates: use the date given with Andy\'s first message; a day without a year means the next such date.',
   'build_draft_batch builds a DRAFT only; tell Andy to review and approve it himself in Outreach → Approvals.',
   'draft_reply only puts text in the composer; Andy sends it himself.',
 ].join('\n');
@@ -38,6 +40,15 @@ const sameToken = (a, b) => {
 };
 
 /** The request handler, with everything it depends on passed in (tests use fakes). */
+/** Today's date goes with Andy's first message (after the cached system prompt and tools). */
+export function withToday(messages, day) {
+  const tomorrow = new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const note = { type: 'text', text: `(Today is ${day}, Lima time; tomorrow is ${tomorrow}.)` };
+  const [first, ...rest] = messages;
+  const content = typeof first.content === 'string' ? [{ type: 'text', text: first.content }] : first.content;
+  return [{ ...first, content: [note, ...content] }, ...rest];
+}
+
 export function createHelper({ key, token, callModel, usage, today, saveUsage = () => {}, log = () => {} }) {
   const scrub = (s) => String(s).split(key || '\u0000').join('[key]').replace(/sk-ant-[A-Za-z0-9_-]+/g, '[key]');
   return async function handle({ method, path, headers = {}, body = '' }) {
@@ -62,7 +73,7 @@ export function createHelper({ key, token, callModel, usage, today, saveUsage = 
         model: MODEL, max_tokens: HELPER_LIMITS.maxTokens,
         system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
         tools: toolDefinitions().map((t, i, all) => (i === all.length - 1 ? { ...t, cache_control: { type: 'ephemeral' } } : t)),
-        messages: input.messages,
+        messages: withToday(input.messages, day),
         output_config: { effort: 'low' },
       });
       // A call for a tool outside the closed list is dropped, never run.

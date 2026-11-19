@@ -30,6 +30,8 @@ describe('assistant tool list', () => {
   it('a follow-up date can never pass a lead: its body carries follow_up only', () => {
     const tool = TOOLS.find((t) => t.name === 'set_follow_up');
     expect(tool.body({ uid: 'x/y', date: '2026-12-01', stage: 'passed' })).toEqual({ follow_up: '2026-12-01' });
+    expect(tool.calls[0].path({ uid: 'web-demo/maison-verhoeven' })).toBe('/api/leads/web-demo/maison-verhoeven/state');
+    expect(() => tool.calls[0].path({ uid: '../../finance/invoices' })).toThrow();
   });
 
   it('tool definitions are strict JSON schemas (no extra properties)', () => {
@@ -45,5 +47,7 @@ describe('assistant tool list', () => {
     const out = stripFields(lead);
     expect(out).toEqual({ uid: 'a/b', name: 'Bakkerij X', city: 'Gent', stage: 'new', notes: 'call' });
     expect(JSON.stringify(stripFields({ list: [lead] }))).not.toMatch(/@|\+32|Dear/);
+    expect(stripFields({ note: 'Call 04 00 00 00 00 or 0300000000 or +32 2 000 00 00' }).note).not.toMatch(/\d{2} \d{2}|\d{6}/);
+    expect(stripFields({ at: '2026-11-19T09:00:00Z', amount: '€2,400.00', day: '2026-12-01' })).toEqual({ at: '2026-11-19T09:00:00Z', amount: '€2,400.00', day: '2026-12-01' });
   });
 });

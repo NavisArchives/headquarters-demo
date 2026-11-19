@@ -6,6 +6,9 @@
    a note, a DRAFT batch, a draft reply text (in the composer only). */
 
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
+/** A lead id is « dataset/id »; anything else never reaches a path. */
+export const UID = /^[a-z0-9-]+\/[a-z0-9._-]+$/;
+const leadPath = (uid, rest) => { if (!UID.test(uid)) throw new Error('not a lead id'); return `/api/leads/${uid}/${rest}`; };
 const schema = (properties, required = Object.keys(properties)) => ({
   type: 'object', properties, required, additionalProperties: false,
 });
@@ -32,7 +35,7 @@ export const TOOLS = [
   {
     name: 'build_draft_batch', write: true, rowsRead: 69000, perDay: 3,
     description: 'Build a DRAFT outreach batch for tomorrow with the planner (no-website first). It never approves or sends.',
-    input: schema({ sender: str('The sender address, as configured in Outreach → Planner') }),
+    input: schema({ sender: str('The sender address as configured in Outreach → Planner, or an empty string for the first configured sender') }),
     calls: [{ method: 'POST', path: () => '/api/outreach/batches/build', example: '/api/outreach/batches/build' }],
     body: (i, ctx) => ({ sender: i.sender, day: ctx.tomorrow }),
   },
@@ -71,14 +74,14 @@ export const TOOLS = [
     name: 'set_follow_up', write: true, rowsRead: 2,
     description: 'Set the next follow-up date of one lead. It never changes the stage. Andy can undo it.',
     input: schema({ uid: str('The lead id'), date: str('YYYY-MM-DD') }),
-    calls: [{ method: 'PATCH', path: (i) => `/api/leads/${encodeURIComponent(i.uid)}/state`, example: '/api/leads/a%2Fb/state' }],
+    calls: [{ method: 'PATCH', path: (i) => leadPath(i.uid, 'state'), example: '/api/leads/a/b/state' }],
     body: (i) => ({ follow_up: i.date }),
   },
   {
     name: 'add_note', write: true, rowsRead: 2,
     description: 'Add a short note to one lead. Andy can undo it.',
     input: schema({ uid: str('The lead id'), note: str('The note', { maxLength: 500 }) }),
-    calls: [{ method: 'PATCH', path: (i) => `/api/leads/${encodeURIComponent(i.uid)}/state`, example: '/api/leads/a%2Fb/state' }],
+    calls: [{ method: 'PATCH', path: (i) => leadPath(i.uid, 'state'), example: '/api/leads/a/b/state' }],
     // The state route replaces notes, so the page appends to the lead's current notes.
     body: (i, ctx) => ({ notes: [ctx.currentNotes, `${ctx.today}: ${i.note}`].filter(Boolean).join('\n') }),
   },
@@ -103,7 +106,7 @@ export const ALLOWED_CALLS = [
   { method: 'POST', path: /^\/api\/outreach\/batches\/build$/ },
   { method: 'GET', path: /^\/api\/(projects|missions|finance\/invoices)$/ },
   { method: 'POST', path: /^\/api\/todos$/ },
-  { method: 'PATCH', path: /^\/api\/leads\/[^/]+\/state$/ },
+  { method: 'PATCH', path: /^\/api\/leads\/[a-z0-9-]+\/[a-z0-9._-]+\/state$/ },
 ];
 
 /** Never, whatever a tool says. */
@@ -115,7 +118,8 @@ export const FORBIDDEN = [
 
 const HIDDEN_KEYS = new Set(['email', 'phone', 'contact', 'sent_to', 'recipient', 'body', 'text', 'payload', 'snippet', 'html', 'from_email', 'to', 'iban', 'token']);
 const EMAIL = /[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}/gi;
-const PHONE = /\+?\d[\d\s().-]{7,}\d/g;
+// Phone numbers (+32 2 000 00 00, 0032…, 04 00 00 00 00, 0300000000); never dates (2026-11-19) or amounts.
+const PHONE = /(?<![\d-])(?:(?:\+|00)\d[\d\s().-]{7,}\d|0\d(?:[\s.]?\d{2}){4})(?![\d-])/g;
 
 /** What may leave the Mac: no addresses, phones or message bodies, at any depth. */
 export function stripFields(value) {
