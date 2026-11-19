@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,8 +13,8 @@
   // The remembered palette, applied before the first paint so the page never
   // flashes Forest on its way to Marine. The button in the top bar sets it.
   try {
-    if (['forest','marine'].includes(localStorage.getItem('hq-theme'))) {
-      document.documentElement.dataset.theme = localStorage.getItem('hq-theme');
+    if (localStorage.getItem('hq-theme') === 'marine') {
+      document.documentElement.dataset.theme = 'marine';
       document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0B1626');
     }
   } catch (e) { /* private window: Forest it is */ }

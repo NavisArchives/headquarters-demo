@@ -23,10 +23,11 @@ import { renderOnboarding } from './screens/onboarding.js';
 import { safeViewId, safePath, enterSafeView, leaveSafeView, holdButton, onboardingIdIn } from './safe-view.js';
 
 /* ---- palette: Forest (default) or Marine, remembered per browser ---- */
-const THEMES = [['light', '○', 'Light', '#f3f4f3'], ['forest', '●', 'Forest', '#101613'], ['marine', '◆', 'Marine', '#0B1626']];
-function currentTheme() { return document.documentElement.dataset.theme || 'light'; }
+const THEMES = [['forest', '●', 'Forest', '#101613'], ['marine', '◆', 'Marine', '#0B1626']];
+function currentTheme() { return document.documentElement.dataset.theme === 'marine' ? 'marine' : 'forest'; }
 function applyTheme(name) {
-  document.documentElement.dataset.theme = ['light','forest','marine'].includes(name) ? name : 'light';
+  if (name === 'marine') document.documentElement.dataset.theme = 'marine';
+  else delete document.documentElement.dataset.theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEMES.find(([id]) => id === name)?.[3]);
   try { localStorage.setItem('hq-theme', name); } catch { /* private window */ }
 }
