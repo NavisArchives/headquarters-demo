@@ -164,6 +164,24 @@ describe('a card', () => {
     expect(markup).toContain('A proposal is never a mission until you accept it');
   });
 
+  it('shows a « your turn » lead mission the newest reply of that lead, open (19 Nov)', async () => {
+    const reply = { id: 9, uid: 'w/aurore', lead_name: 'Clinique Aurore', from_email: 'hi@aurore.example',
+      received_at: '2026-11-18T09:00:00Z', intent: 'wants_call', status: 'open', proposals: [],
+      summary: 'They want a call on Thursday.', body_excerpt: 'Could we talk on Thursday about the booking page?' };
+    const auto = { ...reply, id: 10, intent: 'auto_reply', received_at: '2026-11-19T09:00:00Z', summary: 'Out of office', body_excerpt: 'I am away.' };
+    const lead = { id: 21, title: 'Clinique Aurore — they replied, your turn to answer', detail: 'Stage: replied',
+      status: 'pending', slug: null, lead_uid: 'w/aurore', turn: 'yours' };
+    stubFetch({ '/api/replies': { reviews: [auto, reply], canRead: true, readNote: '' }, '/api/missions': { missions: [lead] } });
+    const card = cardsIn(columnOf(await renderMissions(CTX), 'open')).find((c) => c.textContent.includes('Clinique Aurore'));
+    const markup = html(card);
+    expect(markup).toContain('They want a call on Thursday.');
+    expect(markup).not.toContain('Stage: replied');
+    expect(markup).toContain('What they wrote');
+    expect(markup).toContain('Could we talk on Thursday about the booking page?');
+    expect(markup).not.toContain('I am away.');
+    expect(card.all().find((n) => n.tagName === 'details').open).toBe(true);
+  });
+
   it('reads the kind of task off the ask, or off the title, or says custom', () => {
     expect(taskKind({ title: 'x' }, { asks: [{ kind: 'book_call' }] })).toBe('call');
     expect(taskKind({ title: 'x' }, { asks: [{ kind: 'sign_up' }] })).toBe('sign up');

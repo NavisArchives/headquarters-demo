@@ -361,7 +361,8 @@ function missionCard(view, api) {
     card.appendChild(title);
   }
 
-  const description = mission.detail || review?.summary || '';
+  // A lead's « your turn » mission leads with what they asked, not its stock detail.
+  const description = (mission.lead_uid && review?.summary) || mission.detail || review?.summary || '';
   if (description) card.appendChild(el('p', 'ms-desc', description.split('\n')[0]));
 
   /* ---- chips (is-key: the ones a compact phone card keeps) ---- */
@@ -398,6 +399,8 @@ function missionCard(view, api) {
   /* ---- their own words, folded away ---- */
   if (review?.body_excerpt) {
     const details = el('details');
+    // Their turn is over and Andy must answer: their words are open, not folded away.
+    if (mission.lead_uid && mission.turn === 'yours') details.open = true;
     details.appendChild(el('summary', null, 'What they wrote'));
     details.appendChild(el('p', null, review.body_excerpt));
     card.appendChild(details);
@@ -779,6 +782,20 @@ export async function renderMissions(ctx = {}) {
     const { reviews, canRead, readNote } = await fetchReviews('open');
     for (const review of reviews) {
       for (const proposal of review.proposals ?? []) reviewFor.set(proposal.id, review);
+    }
+    // « They replied, your turn to answer » belongs to the lead, not to one reply:
+    // give it that lead's newest real reply, so Andy reads it right there (19 Nov).
+    const newestByLead = new Map();
+    for (const review of reviews) {
+      if (!review.uid || review.intent === 'auto_reply') continue;
+      const at = review.received_at || review.reviewed_at || '';
+      const seen = newestByLead.get(review.uid);
+      if (!seen || at > (seen.received_at || seen.reviewed_at || '')) newestByLead.set(review.uid, review);
+    }
+    for (const mission of missions) {
+      if (mission.lead_uid && !reviewFor.has(mission.id) && newestByLead.has(mission.lead_uid)) {
+        reviewFor.set(mission.id, newestByLead.get(mission.lead_uid));
+      }
     }
 
     // Each mission's to-dos. A list that cannot be read leaves the cards
