@@ -1,0 +1,66 @@
+import { it, expect } from 'vitest';
+import { chromium } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { freshDatabase } from './helpers/d1.js';
+import { handleOutreach } from '../src/worker/api/outreach.js';
+import { saveSender } from '../src/worker/outreach.js';
+import { setHqTimeZone } from '../src/worker/db.js';
+
+it('keeps a built draft after Save paused sender, editing and a browser reload', async () => {
+  const { database: db, dispose } = await freshDatabase();
+  let browser;
+  try {
+    setHqTimeZone('America/Lima');
+    await db.prepare(`
+      INSERT INTO datasets (key, business, title, tier_hot, tier_warm, imported_at)
+      VALUES ('plastic-surgeons-demo', 'Plastic surgeons', 'Demo only', 70, 50, 'x')
+    `).run();
+    for (const id of ['a', 'b']) await db.prepare(`
+      INSERT INTO leads (uid, dataset, id, business, name, website, category, country,
+        languages, email, score, tier, payload, imported_at)
+      VALUES (?, 'plastic-surgeons-demo', ?, 'Plastic surgeons', 'Robin Example', '', 'No site',
+        'Belgium', '["EN"]', ?, 80, 'Hot', '{}', 'x')
+    `).bind(`plastic-surgeons-demo/${id}`, id, `${id}@example.com`).run();
+    await saveSender(db, { email: 'demo@example.com', daily_limit: 2, paused: true });
+    const now = new Date('2026-11-18T15:00:00Z');
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage();
+    // No server or app port. Every request stays inside this fictional test harness.
+    await page.route('**/*', async (route) => {
+      const incoming = route.request();
+      const url = new URL(incoming.url());
+      if (url.origin !== 'https://hq.test') return route.abort();
+      if (url.pathname.startsWith('/api/')) {
+        const request = new Request(url, { method: incoming.method(), headers: { 'Content-Type': 'application/json' },
+          ...(incoming.postData() ? { body: incoming.postData() } : {}) });
+        const response = await handleOutreach(request, { DB: db }, url, {}, now);
+        return route.fulfill({ status: response.status, contentType: 'application/json', body: await response.text() });
+      }
+      if (url.pathname.startsWith('/assets/') && !url.pathname.includes('..')) {
+        return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL(`../src/public${url.pathname}`, import.meta.url), 'utf8') });
+      }
+      return route.fulfill({ contentType: 'text/html', body: `<main></main><script type="module">
+        import { renderDailyPlanner } from '/assets/screens/outreach-planner.js';
+        async function refresh() { document.querySelector('main').replaceChildren(await renderDailyPlanner({ refresh, reviewBatch: async () => {} })); }
+        await refresh();
+      </script>` });
+    });
+    await page.goto('https://hq.test/');
+    await page.getByRole('button', { name: "Build today's batch", exact: true }).click();
+    await page.waitForSelector('[data-draft-count="2"]');
+    await page.getByLabel('Sender email', { exact: true }).fill('demo@example.com');
+    await page.getByLabel('Daily limit (0–280)', { exact: true }).fill('5');
+    await page.getByRole('button', { name: 'Save paused sender', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.toast')?.textContent.includes('Your drafts are kept'));
+    expect(await page.locator('[data-draft-count="2"]').count()).toBe(1);
+    const saved = page.waitForResponse((response) => response.request().method() === 'PATCH');
+    await page.getByLabel('Full email', { exact: true }).first().fill('An explicit saved edit.\n');
+    expect((await saved).status()).toBe(200);
+    await page.reload();
+    await page.waitForSelector('[data-draft-count="2"]');
+    expect(await page.getByLabel('Full email', { exact: true }).first().inputValue()).toBe('An explicit saved edit.\n');
+  } finally {
+    await browser?.close();
+    await dispose();
+  }
+}, 60000);

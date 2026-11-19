@@ -1,3 +1,4 @@
+import { renderDailyPlanner } from './outreach-planner.js';
 import { el, hero, emptyState, attentionRow } from "../dom.js";
 import { apiFetch } from "../api.js";
 import { toast, openModal } from "../leads-ui.js";
@@ -156,84 +157,7 @@ async function renderOutreach(ctx) {
         }));
         out.append(health);
       } else if (active === "planner") {
-        const [{ candidates }, { senders }] = await Promise.all([apiFetch("/api/outreach/planner"), apiFetch("/api/outreach/senders")]);
-        const c = card("Prepare today\u2019s batch");
-        c.append(el("p", "hint", "Due follow-ups are listed first. Up to 280 daily, subject to lower sender limits. Review messages before approval."));
-        const sender = el("select", "text-input");
-        sender.setAttribute("aria-label", "Sender");
-        for (const s of senders) {
-          const o = el("option", null, `${s.email} \xB7 ${s.daily_limit}/day${s.paused ? " \xB7 paused" : ""}`);
-          o.value = s.email;
-          sender.append(o);
-        }
-        c.append(sender);
-        const items = [];
-        const list = el("div", "ow-list");
-        for (const row of candidates) {
-          const r = el("div", "ow-planner-row");
-          r.append(el("b", null, row.name), el("p", "hint", row.step === 1 ? "First contact" : `Email ${row.step} \xB7 due ${row.follow_up || "unknown"}`));
-          r.append(button("Open lead", () => ctx.navigate(`/leads?lead=${encodeURIComponent(row.uid)}`)), button("History", () => openTimeline(row.uid)));
-          r.append(button("Prepare email", async () => {
-            const { modal, close } = openModal({ label: "Prepare email", className: "ow-modal" });
-            modal.append(el("h2", null, row.name));
-            const hook = field(modal, "Why this person?");
-            const subject = field(modal, "Exact subject");
-            const text = field(modal, "Exact email, including opt-out wording", "", "textarea");
-            modal.append(button("Load existing approved template", async () => {
-              const data = await apiFetch(`/api/leads/${row.uid}/compose?lang=${row.lang || "EN"}&mode=${row.step > 1 ? "followup" : "email"}&hook=${encodeURIComponent(hook.value)}&subject=${encodeURIComponent(subject.value)}`);
-              if (data.noDraft) {
-                toast(data.noDraft);
-                return;
-              }
-              subject.value = data.subject;
-              const optout = { EN: "If this is not relevant, a simple no thanks is enough and I will not contact you again.", FR: "Si ce n\u2019est pas pertinent, un simple \xAB non merci \xBB suffit et je ne vous \xE9crirai plus.", NL: "Past dit niet, dan volstaat een kort \xAB nee, bedankt \xBB en schrijf ik u niet meer." };
-              text.value = data.body;
-              if (!/no thanks|non merci|nee.{0,2}bedankt|unsubscribe|désinscri|uitschrij/i.test(text.value)) text.value += `
-
-${optout[row.lang || "EN"]}`;
-            }));
-            modal.append(button("Add to batch", () => {
-              if (!subject.value.trim() || !text.value.trim()) {
-                toast("Write the subject and email first");
-                return;
-              }
-              if (items.some((x) => x.uid === row.uid)) {
-                toast("Already in this batch");
-                return;
-              }
-              items.push({ uid: row.uid, recipient: row.email, subject: subject.value, body: text.value, hook: hook.value, lang: row.lang });
-              toast(`${items.length} emails prepared`);
-              close();
-            }), button("Close", close));
-          }));
-          if (row.reasons.length) r.append(el("p", "hint", row.reasons.join(" \xB7 ")));
-          list.append(r);
-        }
-        c.append(list, button("Save batch for review", async () => {
-          if (!items.length) {
-            toast("Prepare at least one email");
-            return;
-          }
-          const { batch } = await send("/api/outreach/batches", { day: new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima" }).format(/* @__PURE__ */ new Date()), sender: sender.value, items });
-          toast("Batch saved for review");
-          await reviewBatch(batch.id, refresh);
-        }, true));
-        out.append(c);
-        const config = card("Sender limits");
-        const email = field(config, "Sender email", "", "email");
-        const limit = field(config, "Daily limit (0\u2013280)", "20", "number");
-        const reason = field(config, "Pause reason", "Review warm-up and sender health");
-        config.append(button("Save paused sender", async () => {
-          await send("/api/outreach/senders", { email: email.value, daily_limit: Number(limit.value), paused: true, reason: reason.value }, "PUT");
-          toast("Sender saved paused");
-          await refresh();
-        }));
-        for (const s of senders) config.append(button(`${s.paused ? "Allow planning" : "Pause"} \xB7 ${s.email}`, async () => {
-          await send("/api/outreach/senders", { ...s, paused: !s.paused }, "PUT");
-          toast("Sender planning status updated; dispatch remains disabled");
-          await refresh();
-        }));
-        out.append(config);
+        out.append(await renderDailyPlanner({ refresh, reviewBatch }));
       } else if (active === "sent" || active === "no_contact") {
         const c = card(active === "sent" ? "Who has been contacted" : "No contact \xB7 closed or suppressed");
         c.append(el("p", "hint", active === "sent" ? "Actual logged emails. Open the history to see the evidence." : "Suppressed addresses cannot be planned. Closed leads remain out of the sequence."));

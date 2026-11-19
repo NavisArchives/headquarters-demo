@@ -25,7 +25,7 @@ export async function handleOutreach(request, env, url, identity = {}, now = new
   if (!path.startsWith('/api/outreach/')) return null;
   try {
     if (path === '/api/outreach/cockpit' && request.method === 'GET') {
-      return json(await cockpit(env.DB, env.HQ_TIME_ZONE || 'America/Lima'));
+      return json(await cockpit(env.DB, env.HQ_TIME_ZONE || 'America/Lima', now));
     }
     if (path === '/api/outreach/planner' && request.method === 'GET') {
       return json({ candidates: await candidates(env.DB), limit: 280 });
