@@ -1,3 +1,4 @@
+import { homeRepliesPanel } from './home-replies.js';
 // Headquarters — the landing screen. Andy's to-do list (his own to-dos and
 // everything else that is his to do, by date), the missions ring, money and
 // leads; "recent activity" stays an honest empty state because there is no
@@ -369,7 +370,7 @@ export function todoSection(items, { navigate, refresh = async () => {}, mission
   return list;
 }
 
-function todoCard(store, home, navigate) {
+function todoCard(store, home, navigate, replies) {
   ensureTodosCss();
   const c = card('To do', { right: '0', extraClass: 'td-card' });
   const countNode = c.querySelector('.eyebrow .n');
@@ -383,10 +384,13 @@ function todoCard(store, home, navigate) {
       todos: home.todos, missions: home.missions, overview: home.overview,
       overdue: home.overdue, failures: home.failures, down, prospects: home.prospects, today,
     });
-    state.count = items.length;
+    const replyCount = Number(replies.dataset.attentionCount || 0);
+    state.count = items.length + replyCount;
     state.late = items.filter((i) => i.kind === 'alert' || dueBadge(i.due, today).cls === 'late').length;
-    countNode.textContent = items.length ? String(items.length) : 'clear';
-    body.replaceChildren(todoSection(items, { navigate, refresh, missions: home.missions, today }));
+    countNode.textContent = state.count ? String(state.count) : 'clear';
+    body.replaceChildren(replies, !items.length && replyCount
+      ? el('p', 'hint', 'No other to-dos.')
+      : todoSection(items, { navigate, refresh, missions: home.missions, today }));
     state.onCount?.(state.count, state.late);
   }
 
@@ -398,6 +402,7 @@ function todoCard(store, home, navigate) {
     paint();
   }
 
+  replies.addEventListener('hq:reply-count', paint);
   c.appendChild(quickAdd({ onAdded: refresh }));
   c.appendChild(body);
   const cta = el('div', 'cta');
@@ -496,7 +501,7 @@ export async function renderHQ(ctx) {
   const name = firstNameFromEmail(store.email) || identity().owner;
   const home = await loadHome(store);
 
-  const todo = todoCard(store, home, ctx.navigate);
+  const todo = todoCard(store, home, ctx.navigate, await homeRepliesPanel());
 
   const top = el('div', 'home-hero');
   const heroNode = hero('Welcome back,', name, heroSub(store.status));

@@ -1,3 +1,4 @@
+import { replyInbox } from '../outreach-replies.js';
 import { saveVerification, logVerifiedDelivered } from '../outreach-verification.js';
 import { approveDailyDraft, exportDailyDraft } from '../outreach-review.js';
 import { buildDailyDraft, editDraft, draftHash } from '../outreach-drafts.js';
@@ -26,6 +27,7 @@ export async function handleOutreach(request, env, url, identity = {}, now = new
   const path = url.pathname;
   if (!path.startsWith('/api/outreach/')) return null;
   try {
+    if (path === '/api/outreach/replies' && request.method === 'GET') return json(await replyInbox(env.DB));
     if (path === '/api/outreach/cockpit' && request.method === 'GET') {
       return json(await cockpit(env.DB, env.HQ_TIME_ZONE || 'America/Lima', now));
     }
