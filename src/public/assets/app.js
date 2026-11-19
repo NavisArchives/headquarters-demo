@@ -53,10 +53,6 @@ function renderUserMenu() {
       list.appendChild(b);
     }
     list.appendChild(el('hr', 'umenu__rule'));
-    const reports = el('button', 'umenu__item', 'Reports');
-    reports.type = 'button';reports.setAttribute('role','menuitem');
-    reports.addEventListener('click',()=>{toggle(false);navigate('/reports');});
-    list.appendChild(reports);
     // Admin lives here, behind the initials, not in the top menu (Andy, 16 Oct).
     const admin = el('button', 'umenu__item', 'Admin');
     admin.type = 'button';
@@ -84,11 +80,14 @@ applyTheme(currentTheme());
 // `more`: on a phone the bar holds five tabs at most (Apple's and Material's
 // limit), so the two least used on the go live behind « More » (Andy, 23 Oct).
 const NAV = [
+  { path: '/', label: 'Headquarters', short: 'Home', icon: 'home', match: (r) => r.name === 'hq' },
   { path: '/projects', label: 'Projects', short: 'Projects', icon: 'projects', more: true, match: (r) => ['projects','project-detail'].includes(r.name) },
   { path: '/missions', label: 'Missions', short: 'Missions', icon: 'missions', match: (r) => r.name === 'missions' },
   { path: '/outreach', label: 'Outreach', short: 'Outreach', icon: 'leads', match: (r) => ['outreach','leads'].includes(r.name) },
   { path: '/pipeline', label: 'Onboarding', short: 'Onboarding', icon: 'pipeline', match: (r) => ['pipeline','prospect','onboarding'].includes(r.name) },
   { path: '/finance', label: 'Finance', short: 'Finance', icon: 'finance', more: true, match: (r) => ['finance','invoice'].includes(r.name) },
+  // The numbers (audit E18): funnel, pipeline value, money by month. Under « More » on a phone.
+  { path: '/reports', label: 'Reports', short: 'Reports', icon: 'reports', more: true, match: (r) => r.name === 'reports' },
 ];
 
 // 24px line icons for the phone bar (stroke = currentColor), as [tag, attributes].
