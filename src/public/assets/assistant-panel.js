@@ -1,0 +1,171 @@
+/* HQ assistant panel: a round button bottom right, ⌘K too. Mac only: online and
+   on the phone the button is greyed « On the Mac ». The page runs the tools with
+   Andy's own session and sends only stripped facts to the local helper, which
+   alone holds the key (assistant/helper.mjs). Every write has an Undo; nothing
+   sends, approves, passes or deletes. */
+import { el } from './dom.js';
+import { apiFetch } from './api.js';
+import { toast, openModal } from './leads-ui.js';
+import { TOOLS, ALLOWED_CALLS, FORBIDDEN, UID, stripFields } from './assistant-tools.js';
+
+const HELPER = 'http://127.0.0.1:8789';
+const onMac = () => location.hostname === 'localhost' && !matchMedia('(max-width: 760px)').matches;
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date());
+const tomorrow = () => new Date(Date.parse(`${today()}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+const json = (method, path, body) => apiFetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+let leadsCache = null;
+const leads = async () => (leadsCache ??= (await apiFetch('/api/leads'))?.leads ?? []);
+const lead = async (uid) => (await leads()).find((l) => l.uid === uid);
+const allowed = (method, path) => ALLOWED_CALLS.some((c) => c.method === method && c.path.test(path)) && !FORBIDDEN.some((f) => f.test(`${method} ${path}`));
+
+/** Runs one tool: returns { result (what the model sees, stripped), tray[], action?, undo? }. */
+export async function runTool(name, input, navigate) {
+  const tool = TOOLS.find((t) => t.name === name);
+  if (!tool) return { result: { error: 'unknown tool' }, tray: [] };
+  const call = async (body) => {
+    const c = tool.calls[0]; const path = c.path(input);
+    if (!allowed(c.method, path)) throw new Error('not allowed');
+    return c.method === 'GET' ? apiFetch(path) : json(c.method, path, body);
+  };
+  const leadItem = (l) => ({ label: `${l.name}${l.city ? ` · ${l.city}` : ''}`, go: `/leads?lead=${encodeURIComponent(l.uid)}` });
+  switch (name) {
+    case 'find_leads': {
+      const words = String(input.query).toLowerCase().split(/\s+/).filter(Boolean);
+      const found = (await leads()).filter((l) => words.every((w) => `${l.name} ${l.city} ${l.business}`.toLowerCase().includes(w))).slice(0, 10);
+      return { result: found.map((l) => ({ uid: l.uid, name: l.name, city: l.city, business: l.business, stage: l.state?.stage ?? 'new' })), tray: found.map(leadItem) };
+    }
+    case 'lead_card': {
+      const l = await lead(input.uid);
+      return { result: { lead: l && { uid: l.uid, name: l.name, city: l.city, stage: l.state?.stage, follow_up: l.state?.follow_up, notes: l.state?.notes }, history: await call() }, tray: l ? [leadItem(l)] : [] };
+    }
+    case 'list_replies': {
+      const r = await call(); const all = [...(r.warm ?? []), ...(r.declined ?? [])];
+      return { result: r, tray: all.map((x) => ({ label: `${x.name} · ${x.stage}`, go: `/leads?lead=${encodeURIComponent(x.uid)}` })) };
+    }
+    case 'list_invoices': {
+      const r = await call(); const list = r.invoices ?? r ?? [];
+      return { result: r, tray: (Array.isArray(list) ? list : []).filter((i) => !['paid', 'void'].includes(i.status)).slice(0, 10)
+        .map((i) => ({ label: `${i.number ?? 'Draft'} · ${i.subject ?? ''}`.trim(), go: Number.isInteger(i.id) ? `/finance?invoice=${i.id}` : '/finance' })) };
+    }
+    case 'list_missions': { const r = await call(); return { result: r, tray: [{ label: 'Open Missions', go: '/missions' }] }; }
+    case 'find_projects': {
+      const r = await call(); const list = r.projects ?? r ?? [];
+      return { result: r, tray: (Array.isArray(list) ? list : []).slice(0, 10).map((p) => ({ label: p.name, go: `/p/${p.slug}` })) };
+    }
+    case 'build_draft_batch': {
+      const senders = (await apiFetch('/api/outreach/senders'))?.senders ?? [];
+      const sender = input.sender || senders[0]?.email;
+      if (!sender) return { result: { error: 'No sender configured in Outreach → Planner' }, tray: [], action: { label: 'Open Planner', go: '/outreach?view=planner' } };
+      const r = await call(tool.body({ sender }, { tomorrow: tomorrow() }));
+      const b = r.batch;
+      return {
+        result: b ? { day: b.day, drafts: b.items.length, held: b.skipped.length, held_reasons: [...new Set(b.skipped.flatMap((s) => s.reasons))].slice(0, 8) } : r,
+        tray: b ? [{ label: `Draft for ${b.day}: ${b.items.length} emails`, go: '/outreach?view=batches' }] : [],
+        action: { label: 'Review in Approvals', go: '/outreach?view=batches' },
+        undo: b && { label: 'Undo: cancel this draft', run: () => json('POST', `/api/outreach/batches/${b.id}/cancel`) },
+      };
+    }
+    case 'open_screen': {
+      const go = { home: '/', outreach: '/outreach', planner: '/outreach?view=planner', approvals: '/outreach?view=batches', leads: '/leads', onboarding: '/pipeline', finance: '/finance', missions: '/missions', projects: '/projects', reports: '/reports' }[input.screen] ?? '/';
+      return { result: { opened: input.screen }, tray: [], action: { label: `Open ${input.screen}`, go } };
+    }
+    case 'add_todo': {
+      const r = await call(tool.body(input, {}));
+      const id = r.todo?.id;
+      return { result: { added: input.title, due: input.due || null }, tray: [], undo: id && { label: 'Undo', run: () => json('DELETE', `/api/todos/${id}`) } };
+    }
+    case 'set_follow_up': {
+      if (!UID.test(input.uid)) return { result: { error: 'not a lead id' }, tray: [] };
+      const before = (await lead(input.uid))?.state?.follow_up ?? null;
+      await call(tool.body(input, {}));
+      return { result: { follow_up: input.date }, tray: [], undo: { label: 'Undo', run: () => json('PATCH', `/api/leads/${input.uid}/state`, { follow_up: before }) } };
+    }
+    case 'add_note': {
+      if (!UID.test(input.uid)) return { result: { error: 'not a lead id' }, tray: [] };
+      const before = (await lead(input.uid))?.state?.notes ?? '';
+      await call(tool.body(input, { currentNotes: before, today: today() }));
+      return { result: { noted: true }, tray: [], undo: { label: 'Undo', run: () => json('PATCH', `/api/leads/${input.uid}/state`, { notes: before }) } };
+    }
+    case 'draft_reply': {
+      return { result: { placed_in_composer: true }, tray: [], action: { label: 'Open the draft', compose: input.text } };
+    }
+    default: return { result: { error: 'unknown tool' }, tray: [] };
+  }
+}
+
+function composer(text) {
+  const { modal, close } = openModal({ label: 'Draft reply', className: 'ow-modal' });
+  const area = el('textarea', 'text-input'); area.value = text; area.rows = 14;
+  const copy = el('button', 'btn primary', 'Copy'); copy.type = 'button';
+  copy.addEventListener('click', async () => { await navigator.clipboard?.writeText(area.value); toast('Copied. Send it yourself from Gmail.'); close(); });
+  modal.append(el('h2', null, 'Draft reply'), el('p', 'hint', 'Nothing is sent. Copy it into your reply and send it yourself.'), area, copy);
+}
+
+export function mountAssistant(navigate) {
+  const button = el('button', 'as-fab', '✦');
+  button.type = 'button';
+  button.setAttribute('aria-label', 'Assistant');
+  document.body.append(button);
+  if (!onMac()) { button.disabled = true; button.title = 'On the Mac'; return; }
+  let token = null; let busy = false;
+  const panel = el('section', 'as-panel'); panel.hidden = true; panel.setAttribute('aria-label', 'Assistant');
+  const answer = el('p', 'as-answer'); const tray = el('div', 'as-tray'); const actions = el('div', 'as-actions'); const meta = el('p', 'as-meta');
+  const form = el('form', 'as-form'); const input = el('input', 'text-input'); input.placeholder = 'Ask HQ…'; input.setAttribute('aria-label', 'Ask the assistant');
+  form.append(input); panel.append(form, answer, tray, actions, meta); document.body.append(panel);
+  const open = async () => {
+    panel.hidden = false; input.focus();
+    if (!token) {
+      try { token = (await (await fetch(`${HELPER}/session`)).json()).token; meta.textContent = ''; }
+      catch { meta.textContent = 'The assistant helper is not running on this Mac.'; }
+    }
+  };
+  const close = () => { panel.hidden = true; };
+  button.addEventListener('click', () => (panel.hidden ? open() : close()));
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); panel.hidden ? open() : close(); }
+    if (e.key === 'Escape' && !panel.hidden) close();
+  });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const q = input.value.trim(); if (!q || busy || !token) return;
+    busy = true; panel.dataset.busy = '1'; input.disabled = true; answer.textContent = '…'; tray.replaceChildren(); actions.replaceChildren();
+    const messages = [{ role: 'user', content: q }];
+    try {
+      for (let step = 0; step < 6; step += 1) {
+        const res = await fetch(`${HELPER}/assistant`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-hq-assistant-token': token }, body: JSON.stringify({ messages }) });
+        const out = await res.json();
+        if (!res.ok) { answer.textContent = out.error || 'The assistant could not answer.'; break; }
+        meta.textContent = `${out.used_today}/${out.limit} today · $${out.cost_today.toFixed(3)}`;
+        messages.push({ role: 'assistant', content: out.content });
+        const text = out.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
+        if (text) answer.textContent = text;
+        const uses = out.content.filter((b) => b.type === 'tool_use');
+        if (out.stop_reason !== 'tool_use' || !uses.length) break;
+        const results = [];
+        for (const u of uses) {
+          let r;
+          try { r = await runTool(u.name, u.input, navigate); } catch (err) { r = { result: { error: err.message }, tray: [] }; }
+          for (const item of r.tray ?? []) {
+            const b = el('button', 'as-item', item.label); b.type = 'button';
+            b.addEventListener('click', () => { navigate(item.go); close(); });
+            tray.append(b);
+          }
+          if (r.action) {
+            const b = el('button', 'btn primary', r.action.label); b.type = 'button';
+            b.addEventListener('click', () => { if (r.action.compose) composer(r.action.compose); else { navigate(r.action.go); close(); } });
+            actions.replaceChildren(b);
+          }
+          if (r.undo) {
+            const b = el('button', 'btn', r.undo.label); b.type = 'button';
+            b.addEventListener('click', async () => { await r.undo.run(); leadsCache = null; toast('Undone'); b.remove(); });
+            actions.append(b);
+          }
+          results.push({ type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(stripFields(r.result)).slice(0, 6000) });
+        }
+        messages.push({ role: 'user', content: results });
+      }
+    } catch { answer.textContent = 'The assistant could not answer just now. HQ works as usual.'; }
+    finally { busy = false; panel.dataset.busy = '0'; input.disabled = false; input.value = ''; input.focus(); }
+  });
+}

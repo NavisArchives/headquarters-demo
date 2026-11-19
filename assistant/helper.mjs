@@ -25,6 +25,7 @@ export const SYSTEM = [
   'You are the assistant inside Headquarters (HQ), Andy\'s agency app. Help him start things fast.',
   'Use only the tools. Answer from tool results only; if nothing matches, say so. Never invent leads, numbers or dates.',
   'Reply in the same language as Andy\'s latest message (English, French or Dutch), whatever language the data is in. Short answers, no praise, no filler.',
+  'Your answer is shown as one short line above a tray of clickable results from your tools: give the gist in at most two sentences, plain text, no markdown, no lists.',
   'When a tool returns the data, answer with it directly. Use open_screen only when Andy asks to see a screen.',
   'If Andy asks to send, schedule, approve, export, delete, pass or pay anything, refuse in one plain sentence and call no tool.',
   'Dates: use the date given with Andy\'s first message; a day without a year means the next such date.',
@@ -49,24 +50,25 @@ export function withToday(messages, day) {
   return [{ ...first, content: [note, ...content] }, ...rest];
 }
 
-export function createHelper({ key, token, callModel, usage, today, saveUsage = () => {}, log = () => {} }) {
+export function createHelper({ key, token, callModel, usage, today, saveUsage = () => {}, log = () => {}, origin = ORIGIN }) {
+  const allowOrigin = { ...cors, 'access-control-allow-origin': origin };
   const scrub = (s) => String(s).split(key || '\u0000').join('[key]').replace(/sk-ant-[A-Za-z0-9_-]+/g, '[key]');
   return async function handle({ method, path, headers = {}, body = '' }) {
-    if (headers.origin !== ORIGIN) return json(403, { error: 'Only HQ on this Mac can use the assistant.' });
-    if (method === 'OPTIONS') return { status: 204, headers: cors, body: '' };
-    if (method === 'GET' && path === '/session') return json(200, { token, model: MODEL }, cors);
-    if (method !== 'POST' || path !== '/assistant') return json(404, { error: 'Not found' }, cors);
-    if (!sameToken(headers['x-hq-assistant-token'], token)) return json(403, { error: 'Reload HQ to reconnect the assistant.' }, cors);
-    if (body.length > HELPER_LIMITS.body) return json(413, { error: 'That request is too long.' }, cors);
-    if (!key) return json(503, { error: 'The assistant key file is missing on this Mac.' }, cors);
+    if (headers.origin !== origin) return json(403, { error: 'Only HQ on this Mac can use the assistant.' });
+    if (method === 'OPTIONS') return { status: 204, headers: allowOrigin, body: '' };
+    if (method === 'GET' && path === '/session') return json(200, { token, model: MODEL }, allowOrigin);
+    if (method !== 'POST' || path !== '/assistant') return json(404, { error: 'Not found' }, allowOrigin);
+    if (!sameToken(headers['x-hq-assistant-token'], token)) return json(403, { error: 'Reload HQ to reconnect the assistant.' }, allowOrigin);
+    if (body.length > HELPER_LIMITS.body) return json(413, { error: 'That request is too long.' }, allowOrigin);
+    if (!key) return json(503, { error: 'The assistant key file is missing on this Mac.' }, allowOrigin);
     let input;
-    try { input = JSON.parse(body); } catch { return json(400, { error: 'Bad request.' }, cors); }
-    if (!input || !Array.isArray(input.messages) || !input.messages.length || input.messages.length > HELPER_LIMITS.messages) return json(400, { error: 'Bad request.' }, cors);
+    try { input = JSON.parse(body); } catch { return json(400, { error: 'Bad request.' }, allowOrigin); }
+    if (!input || !Array.isArray(input.messages) || !input.messages.length || input.messages.length > HELPER_LIMITS.messages) return json(400, { error: 'Bad request.' }, allowOrigin);
     // The page may not bring its own instructions or tools: the helper owns both.
-    if ('system' in input || 'tools' in input || 'model' in input) return json(400, { error: 'Bad request.' }, cors);
+    if ('system' in input || 'tools' in input || 'model' in input) return json(400, { error: 'Bad request.' }, allowOrigin);
     const day = today();
-    if (usage.day !== day) { usage.day = day; usage.count = 0; }
-    if (usage.count >= HELPER_LIMITS.perDay) return json(429, { error: `Today's ${HELPER_LIMITS.perDay} questions are used up. It resets tomorrow.` }, cors);
+    if (usage.day !== day) { usage.day = day; usage.count = 0; usage.cost = 0; }
+    if (usage.count >= HELPER_LIMITS.perDay) return json(429, { error: `Today's ${HELPER_LIMITS.perDay} questions are used up. It resets tomorrow.` }, allowOrigin);
     usage.count += 1; saveUsage(usage);
     try {
       const out = await callModel({
@@ -78,10 +80,14 @@ export function createHelper({ key, token, callModel, usage, today, saveUsage = 
       });
       // A call for a tool outside the closed list is dropped, never run.
       const content = (out.content || []).filter((b) => b.type !== 'tool_use' || TOOL_NAMES.includes(b.name));
-      return json(200, { content, stop_reason: out.stop_reason, used_today: usage.count, limit: HELPER_LIMITS.perDay }, cors);
+      const u = out.usage || {};
+      usage.cost = (usage.cost || 0) + ((u.input_tokens || 0) * 0.10 + (u.output_tokens || 0) * 0.50
+        + (u.cache_read_input_tokens || 0) * 0.01 + (u.cache_creation_input_tokens || 0) * 0.125) / 1e6;
+      saveUsage(usage);
+      return json(200, { content, stop_reason: out.stop_reason, used_today: usage.count, limit: HELPER_LIMITS.perDay, cost_today: Number((usage.cost || 0).toFixed(4)) }, allowOrigin);
     } catch (error) {
       log('assistant: model call failed:', scrub(error?.status ?? ''), scrub(error?.message ?? error));
-      return json(502, { error: 'The assistant could not answer just now. HQ works as usual.' }, cors);
+      return json(502, { error: 'The assistant could not answer just now. HQ works as usual.' }, allowOrigin);
     }
   };
 }
@@ -100,6 +106,7 @@ async function main() {
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
   const client = key ? new Anthropic({ apiKey: key }) : null;
   const handle = createHelper({
+    origin: process.env.HQ_ASSISTANT_ORIGIN || ORIGIN, // the demo (8790) for screenshots only
     key, token: randomBytes(32).toString('hex'), usage, saveUsage,
     today: () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date()),
     callModel: (req) => client.messages.create(req),

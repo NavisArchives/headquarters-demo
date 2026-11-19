@@ -14,6 +14,7 @@ import { renderProjectsList, renderProjectDetail } from './screens/projects.js';
 import { renderMissions } from './screens/missions.js';
 import { renderOutreach } from './screens/outreach.js';
 import { startWarmAlerts } from './warm-alerts.js';
+import { mountAssistant } from './assistant-panel.js';
 import { renderLeads } from './screens/leads.js';
 import { renderFinance, renderInvoicePage, invoiceFonts } from './screens/finance.js';
 import { renderAdmin } from './screens/admin.js';
@@ -473,6 +474,8 @@ async function renderRoute() {
   });
   await renderRoute();
   watchLeadBatches();
+  // The assistant: Mac only (greyed « On the Mac » online and on the phone).
+  if (!safeViewId()) mountAssistant(navigate);
 })();
 
 // Read-only polling, no mail scans or sends.
