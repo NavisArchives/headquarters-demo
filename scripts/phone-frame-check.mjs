@@ -97,12 +97,12 @@ const MISSIONS_COUNTS = `(() => [...document.querySelectorAll('.ms-seg [role=tab
   return { seg: tab.dataset.seg, said, shown: cards + older };
 }))()`;
 
-// Home: each tab's number is what its pane shows.
+// Home: each tab's number is what its pane shows (to-do rows plus the reply cards above them).
 const HOME_COUNTS = `(() => {
   const n = (key) => Number(document.querySelector('.home-seg [data-seg=' + key + '] .n')?.textContent);
   const out = [];
   const todo = document.querySelector('[data-pane=todo]');
-  out.push({ seg: 'todo', said: n('todo'), shown: todo ? todo.querySelectorAll('.td-row').length : NaN });
+  out.push({ seg: 'todo', said: n('todo'), shown: todo ? todo.querySelectorAll('.td-row, .home-reply').length : NaN });
   const ring = document.querySelector('[data-pane=missions]');
   const legend = ring ? [...ring.querySelectorAll('.ring__legend > div')].filter((d) => !d.querySelector('.l-proposed')) : [];
   out.push({ seg: 'missions', said: n('missions'), shown: legend.reduce((t, d) => t + Number(d.querySelector('b').textContent), 0) });
