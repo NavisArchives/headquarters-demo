@@ -29,16 +29,21 @@ export async function homeRepliesPanel() {
     try {
       const inbox = await apiFetch('/api/outreach/replies');
       count(inbox.warm.length + inbox.declined.length, [...inbox.warm, ...inbox.declined].map((row) => row.uid));
-      panel.replaceChildren(el('h3', null, 'Replies first'), el('p', 'hint', inbox.mail_sync));
-      if (!inbox.warm.length && !inbox.declined.length) panel.append(el('p', 'hint', 'No recorded conversations need an answer.'));
+      const heading = el('h3', null, 'Replies');
+      heading.title = inbox.mail_sync;
+      panel.replaceChildren();
+      panel.hidden = !inbox.warm.length && !inbox.declined.length;
+      if (!panel.hidden) panel.append(heading);
       const append = (row) => {
         const item = el('article', 'home-reply');
-        item.append(el('b', null, row.name), el('p', 'hint', `${row.stage} · ${row.reply_at ? new Date(row.reply_at).toLocaleString() : 'Reply time not recorded'}`));
+        const when = row.reply_at ? new Date(row.reply_at).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+        const who = el('div', 'home-reply-who');
+        who.append(el('b', null, row.name), el('small', null, [row.stage === 'talks' ? 'In talks' : 'Replied', when].filter(Boolean).join(' · ')));
+        item.append(who);
         if (row.summary) item.append(el('p', null, row.summary));
         const actions = el('div', 'ow-actions');
-        const open = button('Open thread', () => window.open(row.thread_href, '_blank', 'noopener,noreferrer'));
-        if (!row.thread_href) { open.disabled = true; open.title = 'Thread ID not recorded. History shows the available evidence.'; }
-        actions.append(open, button('History', () => openTimeline(row.uid)));
+        if (row.thread_href) actions.append(button('Open thread', () => window.open(row.thread_href, '_blank', 'noopener,noreferrer')));
+        actions.append(button('History', () => openTimeline(row.uid)));
         if (row.can_pass) actions.append(button('Pass', async () => {
           await apiFetch(`/api/leads/${row.uid}/state`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ stage: 'passed', follow_up: null }) });
@@ -50,7 +55,7 @@ export async function homeRepliesPanel() {
       };
       inbox.warm.forEach(append);
       if (inbox.declined.length) {
-        panel.append(el('h3', null, 'Recorded refusals'));
+        panel.append(el('h3', null, 'Said no'));
         inbox.declined.forEach(append);
       }
     } catch (error) {

@@ -514,9 +514,11 @@ export async function renderHQ(ctx) {
   again.addEventListener('click', () => openBriefing(ctx, { name }));
   const subLine = heroNode.querySelector('.sub');
   if (subLine) subLine.append(' · ', again); else heroNode.appendChild(again);
-  const outreach=el('button','btn small','Outreach · answers, follow-ups and approvals');
-  outreach.type='button';outreach.addEventListener('click',()=>ctx.navigate('/outreach?view=today'));
-  heroNode.appendChild(outreach);
+  const outreach=el('button','home-briefing','Outreach');
+  outreach.type = 'button';
+  outreach.addEventListener('click', () => ctx.navigate('/outreach?view=today'));
+  // Beside Briefing on the date line; on a phone Outreach is in the bottom bar.
+  if (subLine) subLine.append(' · ', outreach); else heroNode.appendChild(outreach);
   top.appendChild(heroNode);
   // On a phone the date line is folded away (P6); the briefing keeps its button beside the greeting.
   const againPhone = el('button', 'home-briefing home-briefing--phone', 'Briefing');

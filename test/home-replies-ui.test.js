@@ -30,7 +30,7 @@ it('puts recorded conversations first and passes only an explicit refusal with o
     });
     await page.goto('https://hq.test/');
     await page.getByRole('button', { name: 'Pass', exact: true }).waitFor();
-    expect(await page.locator('.home-reply > b').allTextContents()).toEqual(['Demo warm', 'Demo ambiguous', 'Demo refusal']);
+    expect(await page.locator('.home-reply b').allTextContents()).toEqual(['Demo warm', 'Demo ambiguous', 'Demo refusal']);
     expect(await page.getByRole('button', { name: 'Pass', exact: true }).count()).toBe(1);
     await page.getByRole('button', { name: 'Open thread', exact: true }).first().click();
     expect(await page.evaluate(() => window.openedThread)).toBe('https://mail.google.com/mail/u/0/#all/demo-thread');
@@ -39,6 +39,7 @@ it('puts recorded conversations first and passes only an explicit refusal with o
     expect(patches).toEqual([{ stage: 'passed', follow_up: null }]);
     expect(await page.getByText('Demo refusal', { exact: true }).count()).toBe(0);
     expect(await page.getByText('Demo ambiguous', { exact: true }).count()).toBe(1);
-    expect(await page.getByText('Mailbox sync is not live. Recorded replies only.', { exact: true }).count()).toBe(1);
+    // The sync note is a tooltip on the heading, not text on the screen (no engineer text, 19 Nov).
+    expect(await page.locator('.home-replies h3').getAttribute('title')).toBe('Mailbox sync is not live. Recorded replies only.');
   } finally { await browser.close(); }
 }, 30000);
