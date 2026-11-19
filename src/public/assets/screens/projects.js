@@ -389,7 +389,7 @@ export function renderProjectsList(ctx) {
   }
 
   // On a phone the page stays still and the cards scroll (P6 block 5).
-  const root = el('div');
+  const root = el('div', 'projects-list');
   root.appendChild(fragment);
   return phoneFrame(root, 1, { wrapper: true });
 }
