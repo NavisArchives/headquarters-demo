@@ -67,6 +67,7 @@ export async function planDraftRows(rows, { day, limit, composeLead, now = new D
       uid: row.uid, recipient: policy.email, step: policy.step, subject,
       body: draft.body, lang: policy.lang, hook: row.hook || '',
       template: draft.template || mode,
+      in_reply_to: policy.step > 1 ? row.in_reply_to || null : null,
     });
     inboxes.add(policy.email);
   }

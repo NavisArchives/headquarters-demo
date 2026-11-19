@@ -2,7 +2,8 @@ import {
   listLeads, getLead, patchLeadState, getDraft, saveDraft, clearDraft,
   getSetting, setSetting, nowIso, ValidationError, upsertLead,
 } from '../db.js';
-import { DEFAULT_PROFILE, compose, profileFor } from '../../shared/outreach.js';
+import { DEFAULT_PROFILE, profileFor } from '../../shared/outreach.js';
+import { buildComposeRow, composeLead } from '../lead-compose.js';
 import { buildDesignedEmail } from '../../shared/email-template.js';
 import { runImport } from '../import-leads.js';
 import { importApproved, listBatches } from '../lead-batches.js';
@@ -126,26 +127,6 @@ async function handleOpensBatch(env, request) {
   return json({ opens: Object.fromEntries(pairs.filter(([, list]) => list.length)) });
 }
 
-/** payload is the complete original scraped row (see migrations/0002_leads.sql);
- *  it carries fields outreach.js reads (pitch, research, evidence, openingLine)
- *  that never became their own columns. Lead facts still win over anything
- *  payload duplicates. */
-function buildComposeRow(lead) {
-  let languages = [];
-  try {
-    const parsed = JSON.parse(lead.languages ?? '[]');
-    if (Array.isArray(parsed)) languages = parsed;
-  } catch { /* leave languages empty */ }
-
-  let extra = {};
-  try {
-    const parsed = JSON.parse(lead.payload ?? '{}');
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) extra = parsed;
-  } catch { /* leave extra empty */ }
-
-  return { ...extra, ...lead, languages };
-}
-
 async function handleList(env, url) {
   const filter = {};
   const params = url.searchParams;
@@ -253,9 +234,6 @@ async function handleCompose(env, uid, url) {
 
   const storedProfile = await getSetting(env.DB, 'profile');
   const profile = storedProfile ?? DEFAULT_PROFILE;
-  const savedDraft = lang ? await getDraft(env.DB, uid, lang) : null;
-  const mappedDraft = savedDraft ? { ...savedDraft, toName: savedDraft.to_name } : null;
-
   // B's subject, typed in the pop-up like the hook (sector copy, 13 Nov).
   const subject = url.searchParams.get('subject') ?? undefined;
   // What a follow-up must know: once, 7 days on, never after a reply.
@@ -265,15 +243,8 @@ async function handleCompose(env, uid, url) {
             (SELECT e.subject FROM lead_events e WHERE e.uid = l.uid AND e.kind = 'sent' ORDER BY e.at, e.id LIMIT 1) AS first_subject
      FROM leads l LEFT JOIN lead_state s ON s.uid = l.uid WHERE l.uid = ?`,
   ).bind(uid, uid).first();
-  const history = {
-    replied: Boolean(mail?.last_reply_at || lead.replied_at) || ['replied', 'talks', 'won'].includes(lead.stage),
-    sends: Number(mail?.sends ?? 0),
-    lastSentAt: mail?.last_sent_at ?? lead.sent_at ?? null,
-    now: nowIso(),
-  };
-
   const row = buildComposeRow(lead);
-  const composed = compose(row, { lang, mode, profile, hook, subject, history, originalSubject: mail?.first_subject, draft: mappedDraft ?? undefined });
+  const composed = await composeLead(env.DB, { ...lead, ...mail }, { lang, mode, profile, hook, subject });
 
   const token = randomToken();
   if (env.OPENS) {
