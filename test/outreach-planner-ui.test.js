@@ -41,7 +41,8 @@ it('keeps a built draft after Save paused sender, editing and a browser reload',
       }
       return route.fulfill({ contentType: 'text/html', body: `<main></main><script type="module">
         import { renderDailyPlanner } from '/assets/screens/outreach-planner.js';
-        async function refresh() { document.querySelector('main').replaceChildren(await renderDailyPlanner({ refresh, reviewBatch: async () => {} })); }
+        import { reviewBatch } from '/assets/screens/outreach-review.js';
+        async function refresh() { document.querySelector('main').replaceChildren(await renderDailyPlanner({ refresh, reviewBatch })); }
         await refresh();
       </script>` });
     });
@@ -59,6 +60,13 @@ it('keeps a built draft after Save paused sender, editing and a browser reload',
     await page.reload();
     await page.waitForSelector('[data-draft-count="2"]');
     expect(await page.getByLabel('Full email', { exact: true }).first().inputValue()).toBe('An explicit saved edit.\n');
+    await page.getByRole('button', { name: 'Allow approval · demo@example.com', exact: true }).click();
+    await page.getByRole('button', { name: 'Review full batch', exact: true }).click();
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await page.getByRole('button', { name: 'Download first-touch · 2 emails', exact: true }).waitFor();
+    expect(await page.getByRole('button', { name: 'Send', exact: true }).count()).toBe(0);
+    expect(await page.getByText('Review sha256:', { exact: false }).count()).toBe(1);
+
   } finally {
     await browser?.close();
     await dispose();

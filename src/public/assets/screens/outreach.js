@@ -1,3 +1,4 @@
+import { reviewBatch } from './outreach-review.js';
 import { renderDailyPlanner } from './outreach-planner.js';
 import { el, hero, emptyState, attentionRow } from "../dom.js";
 import { apiFetch } from "../api.js";
@@ -56,34 +57,6 @@ function queuePanel(queue, ctx) {
   }
   c.append(list);
   return c;
-}
-async function reviewBatch(id, refresh) {
-  const { batch } = await apiFetch(`/api/outreach/batches/${id}`);
-  const { modal, close } = openModal({ label: "Review exact emails", className: "ow-modal" });
-  modal.append(el("h2", null, "Review every email"), el("p", "hint", `${batch.day} \xB7 From ${batch.sender} \xB7 ${batch.items.length} emails \xB7 ${batch.status}`));
-  modal.append(el("p", "ow-notice", "Approval reserves this batch. Sending is disabled in this review version."));
-  const list = el("div", "ow-review");
-  for (const x of batch.items) {
-    const item = el("article", "ow-message");
-    item.append(el("h3", null, `${x.recipient} \xB7 Email ${x.step} of 3`), el("b", null, x.subject), el("pre", null, x.body));
-    list.append(item);
-  }
-  modal.append(list);
-  const actions = el("div", "ow-actions");
-  if (batch.status === "draft") actions.append(button("Approve these exact emails", async () => {
-    await send(`/api/outreach/batches/${id}/approve`, { content_hash: batch.content_hash });
-    toast("Batch approved. No emails have been sent.");
-    close();
-    await refresh();
-  }, true));
-  if (batch.status !== "cancelled") actions.append(button("Cancel batch", async () => {
-    await send(`/api/outreach/batches/${id}/cancel`, {});
-    toast("Batch cancelled");
-    close();
-    await refresh();
-  }));
-  actions.append(button("Close", close));
-  modal.append(actions);
 }
 async function openTimeline(uid) {
   const { events } = await apiFetch(`/api/outreach/timeline?uid=${encodeURIComponent(uid)}`);

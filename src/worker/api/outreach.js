@@ -1,4 +1,5 @@
-import { buildDailyDraft, editDraft } from '../outreach-drafts.js';
+import { approveDailyDraft, exportDailyDraft } from '../outreach-review.js';
+import { buildDailyDraft, editDraft, draftHash } from '../outreach-drafts.js';
 import { ValidationError } from '../db.js';
 import { isReadLimit, readLimitResponse } from '../d1-limit.js';
 import {
@@ -71,7 +72,7 @@ export async function handleOutreach(request, env, url, identity = {}, now = new
       }
       if (request.method === 'POST') return json({ batch: await createBatch(env.DB, await bodyOf(request)) }, 201);
     }
-    const batch = /^\/api\/outreach\/batches\/([a-zA-Z0-9-]+)(?:\/(approve|cancel|send))?$/.exec(path);
+    const batch = /^\/api\/outreach\/batches\/([a-zA-Z0-9-]+)(?:\/(approve|cancel|send|export))?$/.exec(path);
     if (batch) {
       if (request.method === 'PATCH' && !batch[2]) {
         return json({ batch: await editDraft(env.DB, batch[1], await bodyOf(request)) });
@@ -80,9 +81,15 @@ export async function handleOutreach(request, env, url, identity = {}, now = new
         const value = await batchDetail(env.DB, batch[1]);
         return value ? json({ batch: value }) : json({ error: 'Unknown batch' }, 404);
       }
+      if (request.method === 'GET' && batch[2] === 'export') {
+        return json(await exportDailyDraft(env.DB, batch[1]));
+      }
       if (request.method === 'POST' && batch[2] === 'approve') {
-        return json({ batch: await approveBatch(env.DB, batch[1], (await bodyOf(request)).content_hash,
-          identity.email || 'Andy · authenticated HQ session') });
+        const current = await batchDetail(env.DB, batch[1]);
+        const daily = current && await draftHash(current.items, current.day) === current.content_hash;
+        const hash = (await bodyOf(request)).content_hash;
+        const actor = identity.email || 'Andy · authenticated HQ session';
+        return json({ batch: await (daily ? approveDailyDraft : approveBatch)(env.DB, batch[1], hash, actor, now) });
       }
       if (request.method === 'POST' && batch[2] === 'cancel') {
         await cancelBatch(env.DB, batch[1]);
