@@ -7,6 +7,7 @@ import { el } from './dom.js';
 import { apiFetch } from './api.js';
 import { toast, openModal } from './leads-ui.js';
 import { TOOLS, ALLOWED_CALLS, FORBIDDEN, UID, stripFields } from './assistant-tools.js';
+import { holdLabel } from './hold-reasons.js';
 
 const HELPER = 'http://127.0.0.1:8789';
 const onMac = () => location.hostname === 'localhost' && !matchMedia('(max-width: 760px)').matches;
@@ -63,8 +64,8 @@ export async function runTool(name, input, navigate) {
       const b = r.batch;
       if (!b) return { result: r, tray: [] };
       const counts = {};
-      for (const sk of b.skipped) for (const reason of sk.reasons) counts[reason] = (counts[reason] ?? 0) + 1;
-      const held = Object.entries(counts).sort((x, y) => y[1] - x[1]).map(([reason, n]) => ({ title: (([t]) => t.charAt(0).toUpperCase() + t.slice(1))([String(reason).replaceAll('_', ' ').slice(0, 80)]), sub: `${n} lead${n === 1 ? '' : 's'}`, act: 'See', go: '/outreach?view=planner' }));
+      for (const sk of b.skipped) for (const reason of sk.reasons) counts[holdLabel(reason)] = (counts[holdLabel(reason)] ?? 0) + 1;
+      const held = Object.entries(counts).sort((x, y) => y[1] - x[1]).map(([reason, n]) => ({ title: reason, sub: `${n} lead${n === 1 ? '' : 's'}`, act: 'See', go: '/outreach?view=planner' }));
       if (!b.items.length) {
         // An empty draft helps nobody: it is removed at once, and Andy sees why.
         await json('POST', `/api/outreach/batches/${b.id}/cancel`);

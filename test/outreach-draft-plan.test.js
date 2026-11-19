@@ -67,5 +67,7 @@ describe('server draft planning', () => {
     });
     expect(result.items).toEqual([]);
     expect(result.skipped.find((row) => row.uid === 'closer').reasons).toContain('missing_approved_closer');
+    // A lead with no sector letter is held by code, not by compose's sentence.
+    expect(result.skipped.find((row) => row.uid === 'empty').reasons).toEqual(['no_sector_letter']);
   });
 });

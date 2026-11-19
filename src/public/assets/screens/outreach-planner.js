@@ -1,6 +1,7 @@
 import { el, emptyState } from '../dom.js';
 import { apiFetch } from '../api.js';
 import { openModal, toast } from '../leads-ui.js';
+import { holdLabel } from '../hold-reasons.js';
 
 const request = (path, body, method = 'POST') => apiFetch(path, {
   method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -32,7 +33,7 @@ function card(title, { fill = false, actions = [] } = {}) {
   return node;
 }
 
-const plainReason = (reason) => String(reason).replaceAll('_', ' ');
+const plainReason = holdLabel;
 
 /** One email of a draft, edited in a pop-up; every change is saved at once. */
 function editEmail(state, item, repaint) {

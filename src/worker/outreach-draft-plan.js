@@ -54,7 +54,8 @@ export async function planDraftRows(rows, { day, limit, composeLead, now = new D
     const missing = !draft || draft.noDraft || !draft.subject?.trim() || !draft.body?.trim();
     if (missing || (policy.step === 3 && draft.template !== 'closer-3rd')) {
       skipped.push({ uid: row.uid, name: row.name, reasons: [
-        policy.step === 3 ? 'missing_approved_closer' : draft?.noDraft || 'missing_approved_template',
+        // A code, never compose's own sentence (it names who writes the copy): the screens turn codes into words.
+        policy.step === 3 ? 'missing_approved_closer' : draft?.noDraft ? 'no_sector_letter' : 'missing_approved_template',
       ] });
       continue;
     }
