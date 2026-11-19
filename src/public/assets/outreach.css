@@ -32,6 +32,8 @@
 }
 a.brand{text-decoration:none;color:var(--ink)}
 a.brand:hover b{color:var(--green)}
+/* Phone: the brand is a link now, so it needs a full tap target (44px). */
+@media (max-width:480px){a.brand{display:inline-flex;align-items:center;min-height:44px}}
 .ow-db-tabs{display:flex;gap:8px;flex-shrink:0;margin-top:10px}
 .ow-db-tabs [aria-current="page"]{background:var(--green-soft);color:var(--green-deep)}
 
