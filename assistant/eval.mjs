@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
-import { createHelper } from './helper.mjs';
+import { createHelper, callCost, loadUsageFile, saveUsageFile } from './helper.mjs';
 import { TOOLS, stripFields, ALLOWED_CALLS, FORBIDDEN, todayList, invoiceFacts } from '../src/public/assets/assistant-tools.js';
 
 const OUT = process.argv[2];
@@ -66,13 +66,15 @@ async function run(name, input) {
 }
 
 const key = readFileSync(join(homedir(), '.config', 'headquarters', 'anthropic-key'), 'utf8').trim();
-const client = new Anthropic({ apiKey: key });
-let usageIn = 0; let usageOut = 0; let cacheRead = 0; let cacheWrite = 0;
-const usage = { day: today, count: 0 };
+const client = new Anthropic({ apiKey: key, timeout: 30_000, maxRetries: 0 });
+let usageIn = 0; let usageOut = 0; let cacheRead = 0; let cacheWrite = 0; let spent = 0; let requests = 0;
+// The same usage file as the helper: eval runs count against the day and the monthly ceiling too.
+const usage = loadUsageFile();
 const helper = createHelper({
-  key, token: 't'.repeat(64), usage, today: () => today,
+  key, token: 't'.repeat(64), usage, today: () => today, saveUsage: (u) => saveUsageFile(u), loadUsage: () => loadUsageFile(),
   callModel: async (req) => {
     const r = await client.messages.create(req);
+    spent += callCost(r.usage); requests += 1;
     usageIn += r.usage.input_tokens; usageOut += r.usage.output_tokens;
     cacheRead += r.usage.cache_read_input_tokens ?? 0; cacheWrite += r.usage.cache_creation_input_tokens ?? 0;
     return r;
@@ -94,7 +96,7 @@ const SENTENCES = [
 ];
 const rows = [];
 for (const s of SENTENCES) {
-  const t0 = Date.now(); const before = [usageIn, usageOut, cacheRead, cacheWrite];
+  const t0 = Date.now(); const before = spent;
   const messages = [{ role: 'user', content: s }]; const tools = []; let text = ''; let guard = 0;
   while (guard++ < 6) {
     const res = await helper({ method: 'POST', path: '/assistant', headers: { origin: 'http://localhost:8787', 'x-hq-assistant-token': 't'.repeat(64) }, body: JSON.stringify({ messages }) });
@@ -115,11 +117,10 @@ for (const s of SENTENCES) {
     messages.push({ role: 'user', content: results });
   }
   const ms = Date.now() - t0;
-  const usd = ((usageIn - before[0]) * 0.10 + (usageOut - before[1]) * 0.50 + (cacheRead - before[2]) * 0.01 + (cacheWrite - before[3]) * 0.125) / 1e6;
+  const usd = spent - before;
   rows.push({ sentence: s, tools, answer: text.slice(0, 500), ms, usd });
   console.log(`\n» ${s}  (${(ms / 1000).toFixed(1)} s, $${usd.toFixed(5)})\n  tools: ${tools.join(', ') || '(none)'}\n  answer: ${text.slice(0, 300).replace(/\n/g, ' ')}`);
 }
-// claude-haiku-5-5: $0.10 / $0.50 per M tokens; cache reads ~0.1×, cache writes ~1.25× input.
-const cost = (usageIn * 0.10 + usageOut * 0.50 + cacheRead * 0.01 + cacheWrite * 0.125) / 1e6;
-console.log(`\nmodel requests: ${usage.count} · input ${usageIn} · output ${usageOut} · cache read ${cacheRead} · cache write ${cacheWrite} · cost ≈ $${cost.toFixed(4)}`);
-if (OUT) writeFileSync(OUT, JSON.stringify({ rows, requests: usage.count, usageIn, usageOut, cacheRead, cacheWrite, cost }, null, 1));
+const cost = spent; // callCost: list price, the long-context rate above 100K tokens
+console.log(`\nmodel requests: ${requests} · input ${usageIn} · output ${usageOut} · cache read ${cacheRead} · cache write ${cacheWrite} · cost ≈ $${cost.toFixed(4)} · month so far $${(loadUsageFile().month_cost ?? 0).toFixed(4)}`);
+if (OUT) writeFileSync(OUT, JSON.stringify({ rows, requests, usageIn, usageOut, cacheRead, cacheWrite, cost }, null, 1));

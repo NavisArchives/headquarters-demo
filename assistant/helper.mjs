@@ -79,7 +79,54 @@ export function withToday(messages, day) {
   return [{ ...first, content: [note, ...content] }, ...rest];
 }
 
-export function createHelper({ key, token, callModel, usage, today, saveUsage = () => {}, log = () => {}, origin = ORIGIN }) {
+/* ---------------------------------------------------------------- money
+   Andy, 20 Nov: the key must never pass $100 a month. The hard stop is his own
+   « Monthly spend limit » in the Claude Console; this is HQ's share under it. */
+/** HQ's monthly ceiling in US dollars. A constant: nothing on the page or from the model can raise it. */
+export const MONTHLY_CEILING_USD = 20;
+/** claude-haiku-5-5 list prices, $ per million tokens; the higher pair when one prompt passes 100K tokens. */
+export const PRICE = Object.freeze({ input: 0.10, output: 0.50, longInput: 0.50, longOutput: 2.50, longFrom: 100_000, cacheRead: 0.1, cacheWrite: 1.25 });
+/** What one call cost, from the usage the API returned. */
+export function callCost(u = {}) {
+  const inTok = u.input_tokens || 0; const read = u.cache_read_input_tokens || 0; const write = u.cache_creation_input_tokens || 0;
+  const long = inTok + read + write > PRICE.longFrom;
+  const rateIn = long ? PRICE.longInput : PRICE.input; const rateOut = long ? PRICE.longOutput : PRICE.output;
+  return (inTok * rateIn + read * rateIn * PRICE.cacheRead + write * rateIn * PRICE.cacheWrite + (u.output_tokens || 0) * rateOut) / 1e6;
+}
+/** The largest prompt one call can carry: the body cap (a token is at least one byte), the fixed
+ *  instructions and tool list (bytes, an upper bound on their tokens), and the dated note. */
+export const MAX_PROMPT_TOKENS = HELPER_LIMITS.body + Buffer.byteLength(SYSTEM) + Buffer.byteLength(JSON.stringify(toolDefinitions())) + 1_000;
+/** The most one call can cost: every prompt token billed as a cache write, every answer token at the full rate. */
+export const WORST_CALL_USD = callCost({ cache_creation_input_tokens: MAX_PROMPT_TOKENS, output_tokens: HELPER_LIMITS.maxTokens });
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthName = (m) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+const nextMonthName = (m) => MONTHS[Number(m.slice(5, 7)) % 12];
+/** The month the Console counts in (UTC calendar month). */
+export const utcMonth = () => new Date().toISOString().slice(0, 7);
+
+const BLOCKS = new Set(['text', 'tool_use', 'tool_result', 'thinking', 'redacted_thinking']);
+/** A message the helper will pass on: user/assistant, text or tool blocks only, tool results as text. */
+export function plainMessage(m) {
+  if (!m || !['user', 'assistant'].includes(m.role)) return false;
+  if (typeof m.content === 'string') return true;
+  return Array.isArray(m.content) && m.content.every((b) => b && BLOCKS.has(b.type)
+    && (b.type !== 'tool_result' || typeof b.content === 'string' || b.content === undefined));
+}
+
+/** The two answers that mean Andy's own limits were reached: never retried, one plain line. */
+export function spendLimitMessage(error) {
+  const body = error?.error?.error ?? error?.error ?? {};
+  const message = String(body.message ?? error?.message ?? '');
+  if (error?.status === 400 && /You have reached your specified API usage limits/i.test(message)) {
+    return 'Your Anthropic monthly spend limit (set in the Claude Console) is reached. The assistant is off until it resets; HQ works as usual.';
+  }
+  if (error?.status === 429 && body.details?.error_code === 'enforced_spend_limit_reached') {
+    return 'Your Anthropic account has reached its spend limit. The assistant is off until it resets; HQ works as usual.';
+  }
+  return null;
+}
+
+export function createHelper({ key, token, callModel, usage, today, saveUsage = () => {}, loadUsage = null, month = utcMonth, log = () => {}, origin = ORIGIN }) {
   const allowOrigin = { ...cors, 'access-control-allow-origin': origin };
   const scrub = (s) => String(s).split(key || '\u0000').join('[key]').replace(/sk-ant-[A-Za-z0-9_-]+/g, '[key]');
   return async function handle({ method, path, headers = {}, body = '' }) {
@@ -95,8 +142,17 @@ export function createHelper({ key, token, callModel, usage, today, saveUsage = 
     if (!input || !Array.isArray(input.messages) || !input.messages.length || input.messages.length > HELPER_LIMITS.messages) return json(400, { error: 'Bad request.' }, allowOrigin);
     // The page may not bring its own instructions or tools: the helper owns both.
     if ('system' in input || 'tools' in input || 'model' in input) return json(400, { error: 'Bad request.' }, allowOrigin);
-    const day = today();
+    // Text only (no image or document blocks): that is what keeps one prompt at most one token per byte.
+    if (!input.messages.every(plainMessage)) return json(400, { error: 'Bad request.' }, allowOrigin);
+    // The file is shared with eval runs: read it fresh, so every call the key makes counts.
+    if (loadUsage) Object.assign(usage, loadUsage());
+    const day = today(); const mon = month();
     if (usage.day !== day) { usage.day = day; usage.count = 0; usage.cost = 0; }
+    if (usage.month !== mon) { usage.month = mon; usage.month_cost = 0; }
+    // Refused BEFORE the call whenever the worst this call could cost would pass the ceiling.
+    if ((usage.month_cost || 0) + WORST_CALL_USD > MONTHLY_CEILING_USD) {
+      return json(429, { error: `The assistant has used its $${MONTHLY_CEILING_USD} for ${monthName(mon)}. It resumes on 1 ${nextMonthName(mon)}; HQ works as usual.` }, allowOrigin);
+    }
     if (usage.count >= HELPER_LIMITS.perDay) return json(429, { error: `Today's ${HELPER_LIMITS.perDay} questions are used up. It resets tomorrow.` }, allowOrigin);
     usage.count += 1; saveUsage(usage);
     try {
@@ -109,16 +165,30 @@ export function createHelper({ key, token, callModel, usage, today, saveUsage = 
       });
       // A call for a tool outside the closed list is dropped, never run.
       const content = (out.content || []).filter((b) => b.type !== 'tool_use' || TOOL_NAMES.includes(b.name));
-      const u = out.usage || {};
-      usage.cost = (usage.cost || 0) + ((u.input_tokens || 0) * 0.10 + (u.output_tokens || 0) * 0.50
-        + (u.cache_read_input_tokens || 0) * 0.01 + (u.cache_creation_input_tokens || 0) * 0.125) / 1e6;
+      const spent = callCost(out.usage);
+      if (loadUsage) { const fresh = loadUsage(); if (fresh.month === usage.month) Object.assign(usage, { month_cost: fresh.month_cost, cost: fresh.day === usage.day ? fresh.cost : usage.cost }); }
+      usage.cost = (usage.cost || 0) + spent;
+      usage.month_cost = (usage.month_cost || 0) + spent;
       saveUsage(usage);
-      return json(200, { content, stop_reason: out.stop_reason, used_today: usage.count, limit: HELPER_LIMITS.perDay, cost_today: Number((usage.cost || 0).toFixed(4)) }, allowOrigin);
+      return json(200, { content, stop_reason: out.stop_reason, used_today: usage.count, limit: HELPER_LIMITS.perDay,
+        cost_today: Number((usage.cost || 0).toFixed(4)), cost_month: Number((usage.month_cost || 0).toFixed(4)), ceiling_month: MONTHLY_CEILING_USD }, allowOrigin);
     } catch (error) {
       log('assistant: model call failed:', scrub(error?.status ?? ''), scrub(error?.message ?? error));
+      const limit = spendLimitMessage(error);
+      if (limit) return json(429, { error: limit }, allowOrigin);
       return json(502, { error: 'The assistant could not answer just now. HQ works as usual.' }, allowOrigin);
     }
   };
+}
+
+/** The one usage file every caller of the key shares (helper and eval): day and month counters. */
+export const USAGE_FILE = join(CONFIG, 'assistant-usage.json');
+export function loadUsageFile(file = USAGE_FILE) {
+  try { if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8')); } catch { /* unreadable: fresh below */ }
+  return { day: '', count: 0 };
+}
+export function saveUsageFile(u, file = USAGE_FILE) {
+  try { mkdirSync(CONFIG, { recursive: true }); writeFileSync(file, JSON.stringify(u), { mode: 0o600 }); } catch { /* count stays in memory */ }
 }
 
 function readKey() {
@@ -128,16 +198,14 @@ function readKey() {
 async function main() {
   const port = Number(process.env.HQ_ASSISTANT_PORT || 8789);
   const key = readKey();
-  const usageFile = join(CONFIG, 'assistant-usage.json');
-  let usage = { day: '', count: 0 };
-  try { if (existsSync(usageFile)) usage = JSON.parse(readFileSync(usageFile, 'utf8')); } catch { /* fresh count */ }
-  const saveUsage = (u) => { try { mkdirSync(CONFIG, { recursive: true }); writeFileSync(usageFile, JSON.stringify(u), { mode: 0o600 }); } catch { /* count stays in memory */ } };
+  const usage = loadUsageFile();
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
-  // 30 s per attempt, one retry: a dead network ends in a plain message, not a 10-minute wait.
-  const client = key ? new Anthropic({ apiKey: key, timeout: 30_000, maxRetries: 1 }) : null;
+  // 30 s, no retry: a dead network ends in a plain message, and a spend-limit answer
+  // (400 or 429) is never sent again.
+  const client = key ? new Anthropic({ apiKey: key, timeout: 30_000, maxRetries: 0 }) : null;
   const handle = createHelper({
     origin: process.env.HQ_ASSISTANT_ORIGIN || ORIGIN, // the demo (8790) for screenshots only
-    key, token: randomBytes(32).toString('hex'), usage, saveUsage,
+    key, token: randomBytes(32).toString('hex'), usage, saveUsage: (u) => saveUsageFile(u), loadUsage: () => loadUsageFile(),
     today: () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date()),
     callModel: (req) => client.messages.create(req),
     log: (...a) => console.error(...a),

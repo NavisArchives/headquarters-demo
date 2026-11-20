@@ -88,3 +88,93 @@ describe('the language note (20 Nov eval: English refusals came back in French)'
     expect(unclear[0].content[0].text).toBe('(Today is 2026-11-20, Lima time; tomorrow is 2026-11-21.)');
   });
 });
+
+describe('the monthly ceiling (Andy, 20 Nov: the key must never pass $100)', () => {
+  const m = () => import('../assistant/helper.mjs');
+  const month = () => '2026-11';
+  it('prices calls at the list price, and at the higher rate above 100K prompt tokens', async () => {
+    const { callCost } = await m();
+    // 100,000 prompt tokens is still the normal rate (the higher one starts above it).
+    expect(callCost({ input_tokens: 100_000 })).toBeCloseTo(0.010, 9);
+    expect(callCost({ output_tokens: 100_000 })).toBeCloseTo(0.050, 9);
+    expect(callCost({ cache_read_input_tokens: 100_000 })).toBeCloseTo(0.001, 9);
+    expect(callCost({ cache_creation_input_tokens: 100_000 })).toBeCloseTo(0.0125, 9);
+    expect(callCost({ input_tokens: 100_001, output_tokens: 1000 })).toBeCloseTo((100_001 * 0.50 + 1000 * 2.50) / 1e6, 9);
+  });
+  it('one call can never reach the long-context rate, and costs at most about a cent', async () => {
+    const { MAX_PROMPT_TOKENS, WORST_CALL_USD } = await m();
+    expect(MAX_PROMPT_TOKENS).toBeLessThan(100_000);
+    expect(WORST_CALL_USD).toBeLessThan(0.011);
+  });
+  it('refuses BEFORE calling the model when the worst next call would pass $20, naming the month', async () => {
+    const { MONTHLY_CEILING_USD, WORST_CALL_USD } = await m();
+    expect(MONTHLY_CEILING_USD).toBe(20);
+    const usage = { day: '2026-11-19', count: 0, month: '2026-11', month_cost: MONTHLY_CEILING_USD - WORST_CALL_USD / 2 };
+    const { helper, calls } = setup({ usage, month });
+    const res = await req(helper);
+    expect(res.status).toBe(429);
+    expect(calls).toHaveLength(0);
+    expect(JSON.parse(res.body).error).toBe('The assistant has used its $20 for November 2026. It resumes on 1 December; HQ works as usual.');
+  });
+  it('still answers just under the line, and the month counter adds what the call cost', async () => {
+    const { WORST_CALL_USD } = await m();
+    const usage = { day: '2026-11-19', count: 0, month: '2026-11', month_cost: 20 - WORST_CALL_USD - 0.001 };
+    const { helper, calls } = setup({ usage, month,
+      callModel: async () => ({ content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 100 } }) });
+    const res = await req(helper);
+    expect(res.status).toBe(200);
+    expect(calls).toHaveLength(0); // the custom callModel above does not record
+    expect(usage.month_cost).toBeCloseTo(20 - WORST_CALL_USD - 0.001 + (1000 * 0.10 + 100 * 0.50) / 1e6, 9);
+    expect(usage.month_cost).toBeLessThanOrEqual(20);
+  });
+  it('a new month starts at zero', async () => {
+    const usage = { day: '2026-11-30', count: 5, month: '2026-11', month_cost: 20 };
+    const { helper } = setup({ usage, month: () => '2026-12', today: () => '2026-12-01' });
+    expect((await req(helper)).status).toBe(200);
+    expect(usage.month).toBe('2026-12');
+  });
+  it('reads the shared file fresh before checking, so eval runs count too', async () => {
+    const shared = { day: '2026-11-19', count: 0, month: '2026-11', month_cost: 20 };
+    const { helper, calls } = setup({ usage: { day: '2026-11-19', count: 0 }, month, loadUsage: () => ({ ...shared }) });
+    expect((await req(helper)).status).toBe(429);
+    expect(calls).toHaveLength(0);
+  });
+  it("the page cannot change the ceiling: extra fields are refused, and only text or tool blocks pass", async () => {
+    const { helper, calls } = setup({ month });
+    expect((await req(helper, { body: { messages: [{ role: 'user', content: 'hi' }], ceiling: 1e9 } })).status).toBe(200);
+    expect((await req(helper, { body: { messages: [{ role: 'user', content: 'hi' }], model: 'claude-opus-5-5' } })).status).toBe(400);
+    const image = { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }] };
+    expect((await req(helper, { body: { messages: [image] } })).status).toBe(400);
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("Andy's own spend limits end in one plain message, never retried", () => {
+  const consoleLimit = Object.assign(new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC."}}'),
+    { status: 400, error: { type: 'error', error: { type: 'invalid_request_error', message: 'You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC.' } } });
+  const tierLimit = Object.assign(new Error('429 spend limit'),
+    { status: 429, error: { type: 'error', error: { type: 'rate_limit_error', message: 'spend limit', details: { error_code: 'enforced_spend_limit_reached' } } } });
+  for (const [name, error, words] of [['the Console monthly limit (400)', consoleLimit, /monthly spend limit \(set in the Claude Console\)/], ['the tier limit (429)', tierLimit, /account has reached its spend limit/]]) {
+    it(name, async () => {
+      let tries = 0;
+      const { helper } = setup({ callModel: async () => { tries += 1; throw error; } });
+      const res = await req(helper);
+      expect(tries).toBe(1);
+      expect(res.status).toBe(429);
+      expect(JSON.parse(res.body).error).toMatch(words);
+      expect(JSON.parse(res.body).error).toMatch(/HQ works as usual/);
+    });
+  }
+  it('any other 400 stays the general message', async () => {
+    const { helper } = setup({ callModel: async () => { throw Object.assign(new Error('bad'), { status: 400, error: { error: { message: 'something else' } } }); } });
+    expect(JSON.parse((await req(helper)).body).error).toBe('The assistant could not answer just now. HQ works as usual.');
+  });
+  it('the real client is built with no retries', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../assistant/helper.mjs', import.meta.url), 'utf8');
+    expect(src).toMatch(/new Anthropic\(\{ apiKey: key, timeout: 30_000, maxRetries: 0 \}\)/);
+    const evalSrc = readFileSync(new URL('../assistant/eval.mjs', import.meta.url), 'utf8');
+    expect(evalSrc).toMatch(/maxRetries: 0/);
+    expect(evalSrc).toMatch(/loadUsage: \(\) => loadUsageFile\(\)/);
+  });
+});

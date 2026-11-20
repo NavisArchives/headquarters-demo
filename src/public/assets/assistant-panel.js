@@ -165,7 +165,7 @@ export function mountAssistant(navigate) {
         const res = await fetch(`${HELPER}/assistant`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-hq-assistant-token': token }, body: JSON.stringify({ messages }), signal: AbortSignal.timeout(90_000) });
         const out = await res.json();
         if (!res.ok) { answer.textContent = out.error || 'The assistant could not answer.'; break; }
-        meta.textContent = `${out.used_today}/${out.limit} today · $${out.cost_today.toFixed(3)}`;
+        meta.textContent = `${out.used_today}/${out.limit} today · $${out.cost_today.toFixed(3)} · $${Number(out.cost_month ?? 0).toFixed(2)} of $${out.ceiling_month ?? 20} this month`;
         messages.push({ role: 'assistant', content: out.content });
         const text = out.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
         if (text) answer.textContent = text;
