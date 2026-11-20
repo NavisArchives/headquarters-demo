@@ -13,6 +13,7 @@ import { relativeTime } from '../lib.js';
 import { openLocal, labLinks, serviceFor, serviceState, lanUrl } from '../local-launch.js';
 import { moneyBlock } from './finance.js';
 import { orderCard } from './orders.js';
+import { platformsPane } from './platforms.js';
 import {
   el, clear, hero, emptyState, tag, phoneFrame,
 } from '../dom.js';
@@ -373,25 +374,63 @@ export function projectRowsSection(merged, navigate) {
   return section;
 }
 
+/** Which tab of Projects is open: « Projects » (default) or « Platforms » (?tab=platforms). */
+export function projectsTab(search = (typeof location === 'undefined' ? '' : location.search)) {
+  return new URLSearchParams(search).get('tab') === 'platforms' ? 'platforms' : 'projects';
+}
+
 export function renderProjectsList(ctx) {
   ensureProjectStyles();
   const { store, navigate } = ctx;
-  const fragment = document.createDocumentFragment();
-  fragment.appendChild(hero('Every', 'project', projectsSub(store.projects)));
+  const root = el('div', 'projects-list');
+  root.appendChild(hero('Every', 'project', projectsSub(store.projects)));
 
+  // Two tabs (Andy, 19 Nov): the projects, and the work platforms he is signed
+  // up to. Platforms are not projects; they live in their own pane and store.
+  const seg = el('div', 'tabs pj-seg');
+  seg.setAttribute('role', 'tablist');
+  seg.setAttribute('aria-label', 'Projects');
+  root.appendChild(seg);
+
+  const projectsPane = el('div', 'pj-pane');
+  projectsPane.dataset.pane = 'projects';
   for (const group of kindOrder()) {
     const inGroup = store.merged.filter((p) => p.kind === group.key);
     if (!inGroup.length) continue;
-    fragment.appendChild(el('h2', 'section', group.title));
+    projectsPane.appendChild(el('h2', 'section', group.title));
     const grid = el('div', 'grid g-cards');
     for (const project of inGroup) grid.appendChild(projectCard(project, navigate));
-    fragment.appendChild(grid);
+    projectsPane.appendChild(grid);
   }
+  const platforms = platformsPane();
+  // One fragment, as before: phoneFrame() moves what follows the title and tabs into its body.
+  const panes = document.createDocumentFragment();
+  panes.append(projectsPane, platforms);
+  root.appendChild(panes);
+
+  const tabs = {};
+  const show = (key, { remember = true } = {}) => {
+    root.dataset.seg = key;
+    for (const [k, t] of Object.entries(tabs)) t.setAttribute('aria-selected', String(k === key));
+    if (key === 'platforms') platforms.load();
+    if (remember && typeof history !== 'undefined') {
+      const url = new URL(location.href);
+      if (key === 'platforms') url.searchParams.set('tab', 'platforms'); else url.searchParams.delete('tab');
+      history.replaceState(history.state, '', url);
+    }
+  };
+  for (const [key, label] of [['projects', 'Projects'], ['platforms', 'Platforms']]) {
+    const t = el('button', 'tab', label);
+    t.type = 'button';
+    t.setAttribute('role', 'tab');
+    t.addEventListener('click', () => show(key));
+    tabs[key] = t;
+    seg.appendChild(t);
+  }
+  show(projectsTab(), { remember: false });
 
   // On a phone the page stays still and the cards scroll (P6 block 5).
-  const root = el('div', 'projects-list');
-  root.appendChild(fragment);
-  return phoneFrame(root, 1, { wrapper: true });
+  return phoneFrame(root, 2, { wrapper: true });
 }
 
 /* ------------------------------------------------- where to reach it --- */

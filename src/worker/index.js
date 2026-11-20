@@ -8,6 +8,7 @@ import { authenticate, handleLoginRoutes } from './auth.js';
 import { getStatus } from './status.js';
 import { handleMissions } from './api/missions.js';
 import { handleTodos } from './api/todos.js';
+import { handlePlatforms } from './api/platforms.js';
 import { handleProspects } from './api/prospects.js';
 import { handleBriefing } from './briefing.js';
 import { handleOutreach } from './api/outreach.js';
@@ -190,6 +191,9 @@ const hq = {
 
     const todos = await handleTodos(request, env, url, { demo });
     if (todos) return todos;
+
+    const platforms = await handlePlatforms(request, env, url);
+    if (platforms) return platforms;
 
     const briefing = await handleBriefing(request, env, url);
     if (briefing) return briefing;

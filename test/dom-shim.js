@@ -43,7 +43,12 @@ class Element {
   /** `node.firstChild` — what `clear()` in dom.js walks. */
   get firstChild() { return this.children[0] ?? null; }
 
-  appendChild(child) { this.children.push(child); child.parentNode = this; return child; }
+  /** As in a real DOM, a node that already has a parent moves (phoneFrame() relies on it). */
+  appendChild(child) {
+    if (child.parentNode && child.parentNode !== this) child.parentNode.removeChild?.(child);
+    else if (child.parentNode === this) this.children.splice(this.children.indexOf(child), 1);
+    this.children.push(child); child.parentNode = this; return child;
+  }
 
   removeChild(child) {
     const at = this.children.indexOf(child);
