@@ -215,3 +215,10 @@ a.brand:hover b{color:var(--green)}
 body.ask-window{margin:0;min-height:100vh;background:var(--card)}
 .as-panel.as-standalone{position:static;inset:auto;width:auto;max-height:none;min-height:100vh;border:0;border-radius:0;box-shadow:none;padding-top:36px}
 body.ask-window > :not(.as-panel):not(.toast):not(.scrim):not(script){display:none !important}
+/* Phone: the date goes under the name, so number + name + « Interested » fit (21 Nov: the name was squeezed to one letter). */
+@media (max-width: 480px) {
+  .ow-list .row:has(> .ow-num) { grid-template-columns: auto auto minmax(0, 1fr); row-gap: 2px; }
+  .ow-list .row:has(> .ow-num) > .who { grid-column: 3; }
+  .ow-list .row:has(> .ow-num) > .when { grid-column: 3; grid-row: 2; text-align: left; white-space: normal; }
+  .ow-num { min-width: 0; }
+}
