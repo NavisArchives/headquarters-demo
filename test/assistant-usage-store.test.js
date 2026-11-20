@@ -51,6 +51,14 @@ describe('H2: reserve before the call, settle after', () => {
     expect((await ask(h)).status).toBe(200);
     expect(month_cost()).toBeCloseTo((1000 * 0.10 + 100 * 0.50) / 1e6, 12);
   });
+  it('an answer without readable usage keeps the whole reservation (never counted as free)', async () => {
+    for (const usage of [undefined, {}, { input_tokens: '10', output_tokens: 5 }, { input_tokens: 10 }]) {
+      rmSync(files[0], { force: true }); rmSync(files[1], { force: true });
+      const { h } = helper(answer(usage));
+      expect((await ask(h)).status).toBe(200);
+      expect(month_cost()).toBeCloseTo(WORST_CALL_USD, 12);
+    }
+  });
   it('a timeout keeps the reservation (it may have been billed)', async () => {
     const { h } = helper(async () => { throw Object.assign(new Error('Request timed out.'), { name: 'APIConnectionTimeoutError' }); });
     expect((await ask(h)).status).toBe(502);

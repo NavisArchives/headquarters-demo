@@ -198,7 +198,9 @@ export function createHelper({ key, token, callModel, usage, store = null, today
       // A call for a tool outside the closed list is dropped, never run.
       const content = (out.content || []).filter((b) => b.type !== 'tool_use' || TOOL_NAMES.includes(b.name));
       // The real cost, even in the impossible case it is above the reservation: the count never reads low.
-      const now = settle(callCost(out.usage)) ?? (() => { try { return counter.read(); } catch { return {}; } })();
+      // An answer without readable usage keeps the whole reservation: never counted as free.
+      const readable = Number.isInteger(out?.usage?.input_tokens) && Number.isInteger(out?.usage?.output_tokens);
+      const now = (readable ? settle(callCost(out.usage)) : null) ?? (() => { try { return counter.read(); } catch { return {}; } })();
       return json(200, { content, stop_reason: out.stop_reason, used_today: now.count ?? 0, limit: HELPER_LIMITS.perDay,
         cost_today: Number((now.cost || 0).toFixed(4)), cost_month: Number((now.month_cost || 0).toFixed(4)), ceiling_month: MONTHLY_CEILING_USD }, allowOrigin);
     } catch (error) {
