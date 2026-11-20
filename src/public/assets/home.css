@@ -245,3 +245,5 @@
   .home:not([data-seg="todo"]) [data-pane] { flex: none; }
   .home:not([data-seg="todo"]) .box .scroll { overflow: visible; }
 }
+/* The narrowest phones (320): the greeting a size smaller, so it never runs into Briefing. */
+@media (max-width: 360px) { .home-hero .hero h1 { font-size: 22px; } .home-briefing--phone { padding: 0 12px; } }

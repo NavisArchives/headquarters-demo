@@ -54,6 +54,15 @@ function renderUserMenu() {
       list.appendChild(b);
     }
     list.appendChild(el('hr', 'umenu__rule'));
+    // On a phone the bar holds four tabs (Andy, 21 Nov: « only four elements shown »);
+    // the other sections live here, behind the initials, with Admin (CSS shows them on phones only).
+    for (const item of NAV.filter((i) => i.more)) {
+      const go = el('button', 'umenu__item umenu__phone', item.label);
+      go.type = 'button';
+      go.setAttribute('role', 'menuitem');
+      go.addEventListener('click', () => { toggle(false); navigate(item.path); });
+      list.appendChild(go);
+    }
     // Admin lives here, behind the initials, not in the top menu (Andy, 16 Oct).
     const admin = el('button', 'umenu__item', 'Admin');
     admin.type = 'button';
@@ -85,9 +94,9 @@ const NAV = [
   { path: '/projects', label: 'Projects', short: 'Projects', icon: 'projects', more: true, match: (r) => ['projects','project-detail'].includes(r.name) },
   { path: '/missions', label: 'Missions', short: 'Missions', icon: 'missions', match: (r) => r.name === 'missions' },
   { path: '/outreach', label: 'Outreach', short: 'Outreach', icon: 'leads', match: (r) => ['outreach','leads'].includes(r.name) },
-  { path: '/pipeline', label: 'Onboarding', short: 'Onboarding', icon: 'pipeline', match: (r) => ['pipeline','prospect','onboarding'].includes(r.name) },
-  { path: '/finance', label: 'Finance', short: 'Finance', icon: 'finance', more: true, match: (r) => ['finance','invoice'].includes(r.name) },
-  // The numbers (audit E18): funnel, pipeline value, money by month. Under « More » on a phone.
+  { path: '/pipeline', label: 'Onboarding', short: 'Onboarding', icon: 'pipeline', more: true, match: (r) => ['pipeline','prospect','onboarding'].includes(r.name) },
+  { path: '/finance', label: 'Finance', short: 'Finance', icon: 'finance', match: (r) => ['finance','invoice'].includes(r.name) },
+  // The numbers (audit E18): funnel, pipeline value, money by month. In the avatar menu on a phone.
   { path: '/reports', label: 'Reports', short: 'Reports', icon: 'reports', more: true, match: (r) => r.name === 'reports' },
 ];
 
