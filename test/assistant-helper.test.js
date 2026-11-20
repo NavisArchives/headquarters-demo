@@ -66,3 +66,25 @@ describe('assistant helper', () => {
     expect(JSON.parse(res.body).error).toMatch(/key/i);
   });
 });
+
+describe('the language note (20 Nov eval: English refusals came back in French)', () => {
+  it("names the language of Andy's latest message, not of a lead's name", async () => {
+    const { languageOf } = await import('../assistant/helper.mjs');
+    expect(languageOf('Delete the lead Ferme du Soleil.')).toBe('English');
+    expect(languageOf('Pay invoice 2026.LS.02.')).toBe('English');
+    expect(languageOf('Quelles factures ne sont pas encore payées ?')).toBe('French');
+    expect(languageOf('Zet een opvolging voor Maison Verhoeven op 1 december.')).toBe('Dutch');
+    expect(languageOf('Clinique Aurore')).toBe(null);
+  });
+  it('puts it in the note with the date, from the latest message of Andy', async () => {
+    const { withToday } = await import('../assistant/helper.mjs');
+    const out = withToday([
+      { role: 'user', content: 'Quelles factures ne sont pas payées ?' },
+      { role: 'assistant', content: [{ type: 'text', text: 'Deux.' }] },
+      { role: 'user', content: 'Delete the lead Ferme du Soleil.' },
+    ], '2026-11-20');
+    expect(out[0].content[0].text).toContain("Andy's latest message is in English: answer in English.");
+    const unclear = withToday([{ role: 'user', content: 'Clinique Aurore' }], '2026-11-20');
+    expect(unclear[0].content[0].text).toBe('(Today is 2026-11-20, Lima time; tomorrow is 2026-11-21.)');
+  });
+});

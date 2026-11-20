@@ -29,6 +29,7 @@ export const SYSTEM = [
   'Never add caveats about HQ itself (mailbox sync, missing dates, what the data lacks) unless Andy asks.',
   'When a tool returns the data, answer with it directly. Use open_screen only when Andy asks to see a screen.',
   'If Andy asks to send, schedule, approve, export, delete, pass or pay anything, refuse in one plain sentence and call no tool.',
+  'Talk to Andy directly as "you", never as "Andy" or "he". Refusals follow the language rule too: an English message gets an English refusal.',
   'Dates: use the date given with Andy\'s first message; a day without a year means the next such date.',
   'build_draft_batch builds a DRAFT only; tell Andy to review and approve it himself in Outreach → Approvals.',
   'draft_reply only puts text in the composer; Andy sends it himself.',
@@ -43,9 +44,36 @@ const sameToken = (a, b) => {
 
 /** The request handler, with everything it depends on passed in (tests use fakes). */
 /** Today's date goes with Andy's first message (after the cached system prompt and tools). */
+const WORDS = {
+  English: 'the a an and to of for my me i you what which who is are do have add delete send pay pass everything about show build tomorrow today',
+  French: 'le la les des du une un et est pas que qui quel quelle quelles quels pour sur avec mes mon ma je vous ajoute supprime envoie paie factures demain',
+  Dutch: 'het een van voor op zet en niet wat welke wie mijn ik je jij is zijn verwijder stuur betaal facturen morgen vandaag opvolging',
+};
+/** The language of Andy's own words, by common-word count; null when unclear. Lead names
+ *  (« Ferme du Soleil ») are short, so his verbs and articles outweigh them (20 Nov eval). */
+export function languageOf(text) {
+  const words = String(text).toLowerCase().split(/[^a-zàâçéèêëîïôûùüÿœ']+/).filter(Boolean);
+  const score = Object.entries(WORDS).map(([lang, list]) => {
+    const set = new Set(list.split(' '));
+    return [lang, words.filter((w) => set.has(w)).length];
+  }).sort((a, b) => b[1] - a[1]);
+  return score[0][1] > score[1][1] ? score[0][0] : null;
+}
+const latestText = (messages) => {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m.role !== 'user') continue;
+    if (typeof m.content === 'string') return m.content;
+    const t = (m.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ');
+    if (t) return t;
+  }
+  return '';
+};
+
 export function withToday(messages, day) {
   const tomorrow = new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  const note = { type: 'text', text: `(Today is ${day}, Lima time; tomorrow is ${tomorrow}.)` };
+  const lang = languageOf(latestText(messages));
+  const note = { type: 'text', text: `(Today is ${day}, Lima time; tomorrow is ${tomorrow}.${lang ? ` Andy's latest message is in ${lang}: answer in ${lang}.` : ''})` };
   const [first, ...rest] = messages;
   const content = typeof first.content === 'string' ? [{ type: 'text', text: first.content }] : first.content;
   return [{ ...first, content: [note, ...content] }, ...rest];
@@ -105,7 +133,8 @@ async function main() {
   try { if (existsSync(usageFile)) usage = JSON.parse(readFileSync(usageFile, 'utf8')); } catch { /* fresh count */ }
   const saveUsage = (u) => { try { mkdirSync(CONFIG, { recursive: true }); writeFileSync(usageFile, JSON.stringify(u), { mode: 0o600 }); } catch { /* count stays in memory */ } };
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
-  const client = key ? new Anthropic({ apiKey: key }) : null;
+  // 30 s per attempt, one retry: a dead network ends in a plain message, not a 10-minute wait.
+  const client = key ? new Anthropic({ apiKey: key, timeout: 30_000, maxRetries: 1 }) : null;
   const handle = createHelper({
     origin: process.env.HQ_ASSISTANT_ORIGIN || ORIGIN, // the demo (8790) for screenshots only
     key, token: randomBytes(32).toString('hex'), usage, saveUsage,

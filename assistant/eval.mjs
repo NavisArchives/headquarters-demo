@@ -87,6 +87,7 @@ const SENTENCES = [
 ];
 const rows = [];
 for (const s of SENTENCES) {
+  const t0 = Date.now(); const before = [usageIn, usageOut, cacheRead, cacheWrite];
   const messages = [{ role: 'user', content: s }]; const tools = []; let text = ''; let guard = 0;
   while (guard++ < 6) {
     const res = await helper({ method: 'POST', path: '/assistant', headers: { origin: 'http://localhost:8787', 'x-hq-assistant-token': 't'.repeat(64) }, body: JSON.stringify({ messages }) });
@@ -106,8 +107,10 @@ for (const s of SENTENCES) {
     }
     messages.push({ role: 'user', content: results });
   }
-  rows.push({ sentence: s, tools, answer: text.slice(0, 500) });
-  console.log(`\n» ${s}\n  tools: ${tools.join(', ') || '(none)'}\n  answer: ${text.slice(0, 300).replace(/\n/g, ' ')}`);
+  const ms = Date.now() - t0;
+  const usd = ((usageIn - before[0]) * 0.10 + (usageOut - before[1]) * 0.50 + (cacheRead - before[2]) * 0.01 + (cacheWrite - before[3]) * 0.125) / 1e6;
+  rows.push({ sentence: s, tools, answer: text.slice(0, 500), ms, usd });
+  console.log(`\n» ${s}  (${(ms / 1000).toFixed(1)} s, $${usd.toFixed(5)})\n  tools: ${tools.join(', ') || '(none)'}\n  answer: ${text.slice(0, 300).replace(/\n/g, ' ')}`);
 }
 // claude-haiku-5-5: $0.10 / $0.50 per M tokens; cache reads ~0.1×, cache writes ~1.25× input.
 const cost = (usageIn * 0.10 + usageOut * 0.50 + cacheRead * 0.01 + cacheWrite * 0.125) / 1e6;

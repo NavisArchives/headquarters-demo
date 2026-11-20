@@ -156,7 +156,8 @@ export function mountAssistant(navigate) {
     const messages = [{ role: 'user', content: q }];
     try {
       for (let step = 0; step < 6; step += 1) {
-        const res = await fetch(`${HELPER}/assistant`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-hq-assistant-token': token }, body: JSON.stringify({ messages }) });
+        // Never a spinner that never ends: the helper gives up on the model after ~70 s, the page after 90.
+        const res = await fetch(`${HELPER}/assistant`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-hq-assistant-token': token }, body: JSON.stringify({ messages }), signal: AbortSignal.timeout(90_000) });
         const out = await res.json();
         if (!res.ok) { answer.textContent = out.error || 'The assistant could not answer.'; break; }
         meta.textContent = `${out.used_today}/${out.limit} today · $${out.cost_today.toFixed(3)}`;
@@ -191,6 +192,9 @@ export function mountAssistant(navigate) {
         messages.push({ role: 'user', content: results });
       }
     } catch { answer.textContent = 'The assistant could not answer just now. HQ works as usual.'; }
-    finally { busy = false; panel.dataset.busy = '0'; input.disabled = false; input.value = ''; input.focus(); }
+    finally {
+      // A refusal or an empty reply has no text: say so instead of leaving « … » (20 Nov health check).
+      if (answer.textContent === '…') answer.textContent = 'The assistant has no answer to that. Ask it another way, or do it yourself in HQ.';
+      busy = false; panel.dataset.busy = '0'; input.disabled = false; input.value = ''; input.focus(); }
   });
 }
