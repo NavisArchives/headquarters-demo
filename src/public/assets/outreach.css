@@ -187,7 +187,9 @@ a.brand:hover b{color:var(--green)}
 .as-fab:disabled{opacity:.45;cursor:default}
 .as-panel{position:fixed;right:24px;top:84px;z-index:41;width:min(380px,calc(100vw - 32px));max-height:min(60vh,520px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:14px;display:flex;flex-direction:column;gap:10px}
 .as-panel[hidden]{display:none}
-.as-form .text-input{width:100%;min-height:44px}
+.as-form{display:flex;gap:8px;align-items:center}.as-form .text-input{flex:1;min-width:0;min-height:44px}
+.as-mic{flex:none;min-width:56px;height:44px;border-radius:22px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.as-mic.is-on{border-color:var(--green);color:var(--green)}.as-mic:disabled{opacity:.6;cursor:default}.as-mic[hidden]{display:none}
 .as-answer{margin:0;font-size:14px;line-height:1.5}
 .as-tray{display:flex;flex-direction:column;gap:6px}
 .as-head{display:flex;align-items:center;gap:8px}.as-head b{flex:1}.as-head .btn{min-height:44px}
@@ -205,3 +207,5 @@ a.brand:hover b{color:var(--green)}
 .ow-sender.is-stopped span{font-weight:600}
 /* 1001–1100 px: the header has the ✦ now; « Mac online » keeps its dot and title, the words step aside (as on phones). */
 @media(min-width:1001px) and (max-width:1100px){#macbtn .mac-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}#macbtn{min-width:40px;justify-content:center;padding-inline:0}}
+/* « Needs your attention »: the row, and Andy's « Interested » beside it (20 Nov). */
+.ow-attn{display:flex;align-items:center;gap:8px}.ow-attn .row{flex:1;min-width:0}.ow-attn > .btn{flex:none}

@@ -77,6 +77,23 @@ export const TOOLS = [
     ],
   },
   {
+    name: 'needs_attention', write: false, rowsRead: 400,
+    description: 'The "Needs your attention" list from Outreach, each item with its short number (N-14), name, kind and what it asks. Use it to find the numbers Andy refers to.',
+    input: schema({}),
+    calls: [{ method: 'GET', path: () => '/api/outreach/cockpit', example: '/api/outreach/cockpit' }],
+  },
+  {
+    name: 'act_on_attention', write: true, rowsRead: 400,
+    description: 'PROPOSE a change to one or several "Needs your attention" items, by number ("14", "N-14") or by name: handled (already answered or dealt with), interested, snooze (days), or note. Nothing changes until Andy presses "Do it" under your answer; he can Undo after. It never sends, deletes, pays, approves or schedules anything.',
+    input: schema({
+      refs: { type: 'array', items: { type: 'string' }, description: 'The items: numbers or names, as Andy said them' },
+      action: str('What to do', { enum: ['handled', 'interested', 'snooze', 'note'] }),
+      days: { type: 'integer', description: 'For snooze: 1 to 30 days; otherwise 0' },
+      note: str('For note: the text to add; otherwise an empty string'),
+    }),
+    calls: [{ method: 'POST', path: () => '/api/outreach/attention/plan', example: '/api/outreach/attention/plan' }],
+  },
+  {
     name: 'add_todo', write: true, rowsRead: 2,
     description: 'Add a to-do for Andy, with an optional due date (YYYY-MM-DD). Andy can undo it.',
     input: schema({ title: str('What to do, in Andy\'s words', { maxLength: 200 }), due: str('Due date YYYY-MM-DD, or empty') }, ['title', 'due']),
@@ -117,6 +134,9 @@ export function toolDefinitions() {
 export const ALLOWED_CALLS = [
   { method: 'GET', path: /^\/api\/outreach\/(timeline\?uid=[^&]+|replies)$/ },
   { method: 'POST', path: /^\/api\/outreach\/batches\/build$/ },
+  { method: 'GET', path: /^\/api\/outreach\/cockpit$/ },
+  // Plan is read-only; apply and undo run only from Andy's own « Do it » / « Undo » click.
+  { method: 'POST', path: /^\/api\/outreach\/attention\/(plan|apply|undo)$/ },
   { method: 'GET', path: /^\/api\/(projects|missions|finance\/invoices|overview|prospects)$/ },
   { method: 'GET', path: /^\/api\/(todos\?open=1|finance\/invoices\?status=overdue)$/ },
   { method: 'POST', path: /^\/api\/todos$/ },

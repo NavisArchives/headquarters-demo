@@ -64,6 +64,20 @@ function link(label, path, ctx) {
   });
   return a;
 }
+/** Andy's « Interested »: the reply (or lead) marked interested, the lead to « In talks »,
+ *  the card off the list, with an Undo (attention.js). */
+async function markInterested(item, ctx) {
+  try {
+    const out = await apiFetch("/api/outreach/attention/apply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refs: [item.number], action: "interested" }) });
+    if (!out.done?.length) { toast(out.skipped?.[0]?.why || "Nothing changed"); return; }
+    await ctx.refresh?.();
+    toast(`${item.number} ${item.title}: interested`, { action: { label: "Undo", onClick: async () => {
+      await apiFetch("/api/outreach/attention/undo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ undo: out.undo }) });
+      toast("Undone"); await ctx.refresh?.();
+    } } });
+  } catch (e) { toast(e.message || "Could not mark it interested"); }
+}
+const CAN_BE_INTERESTED = new Set(["warm_reply", "check_conversation", "follow_up"]);
 function queuePanel(queue, ctx) {
   const c = card("Needs your attention", { fill: true, actions: [alertsButton()] });
   const list = el("div", "ow-list");
@@ -71,8 +85,16 @@ function queuePanel(queue, ctx) {
   for (const item of queue) {
     const due = item.due ? new Date(item.due.length === 10 ? `${item.due}T12:00:00` : item.due) : null;
     const overdue = due && due < Date.now();
-    const row = attentionRow({ dot: overdue ? "d-bad" : item.kind === "warm_reply" ? "d-warn" : "d-idle", who: item.title, sub: [item.action, item.detail].filter(Boolean).join(" \xB7 "), when: due ? due.toLocaleString("en", { month: "short", day: "numeric", ...item.due.length > 10 ? { hour: "2-digit", minute: "2-digit" } : {} }) : "", onClick: () => ctx.navigate(item.href) });
-    list.append(row);
+    const row = attentionRow({ dot: overdue ? "d-bad" : item.kind === "warm_reply" ? "d-warn" : "d-idle", who: item.title, sub: [item.number, item.action, item.detail].filter(Boolean).join(" \xB7 "), when: due ? due.toLocaleString("en", { month: "short", day: "numeric", ...item.due.length > 10 ? { hour: "2-digit", minute: "2-digit" } : {} }) : "", onClick: () => ctx.navigate(item.href) });
+    if (item.number && item.uid && CAN_BE_INTERESTED.has(item.kind)) {
+      const line = el("div", "ow-attn");
+      const yes = el("button", "btn small", "Interested");
+      yes.type = "button";
+      yes.setAttribute("aria-label", `Mark ${item.title} interested`);
+      yes.addEventListener("click", () => void markInterested(item, ctx));
+      line.append(row, yes);
+      list.append(line);
+    } else list.append(row);
   }
   c.append(list);
   return c;
@@ -116,7 +138,7 @@ async function renderOutreach(ctx) {
           );
           out.append(tiles);
         }
-        out.append(queuePanel(data.queue, ctx));
+        out.append(queuePanel(data.queue, { ...ctx, refresh }));
       } else if (active === "planner") {
         out.append(await renderDailyPlanner({ refresh, reviewBatch }));
       } else if (active === "sent" || active === "no_contact") {

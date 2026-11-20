@@ -12,6 +12,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileStore, memoryStore } from './usage-store.mjs';
+import { transcribeAudio, canTranscribe, TRANSCRIBE_LIMITS } from './transcribe.mjs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
@@ -32,6 +33,8 @@ export const SYSTEM = [
   'If Andy asks to send, schedule, approve, export, delete, pass or pay anything, refuse in one plain sentence and call no tool.',
   'Talk to Andy directly as "you", never as "Andy" or "he". Refusals follow the language rule too: an English message gets an English refusal.',
   'Dates: use the date given with Andy\'s first message; a day without a year means the next such date.',
+  'Andy often tells rather than asks, and often by dictation without punctuation: "14 is done", "BrightDesk answered", "3, 7 and 9 are done", "4 is interested", "snooze 12 a week", "note on 5: called back". Use act_on_attention with his numbers or names as he said them; it only proposes, and he confirms with the Do it button. Say in one sentence what will change.',
+  'Dictation mishears names. If a name matches nothing, call needs_attention and name the closest items as a question; never pick one yourself.',
   'build_draft_batch builds a DRAFT only; tell Andy to review and approve it himself in Outreach → Approvals.',
   'draft_reply only puts text in the composer; Andy sends it himself.',
 ].join('\n');
@@ -134,14 +137,30 @@ export function neverSent(error) {
 }
 const COUNTER_OFF = 'The assistant\'s spending counter cannot be read or saved on this Mac, so the assistant is off to protect your key. HQ works as usual.';
 
-export function createHelper({ key, token, callModel, usage, store = null, today, saveUsage = () => {}, month = utcMonth, log = () => {}, origin = ORIGIN }) {
+export function createHelper({ key, token, callModel, usage, store = null, transcribe = null, today, saveUsage = () => {}, month = utcMonth, log = () => {}, origin = ORIGIN }) {
   const counter = store ?? memoryStore(usage ?? { day: '', count: 0 }, saveUsage);
   const allowOrigin = { ...cors, 'access-control-allow-origin': origin };
   const scrub = (s) => String(s).split(key || '\u0000').join('[key]').replace(/sk-ant-[A-Za-z0-9_-]+/g, '[key]');
-  return async function handle({ method, path, headers = {}, body = '' }) {
+  return async function handle({ method, path, headers = {}, body = '', raw = null }) {
     if (headers.origin !== origin) return json(403, { error: 'Only HQ on this Mac can use the assistant.' });
     if (method === 'OPTIONS') return { status: 204, headers: allowOrigin, body: '' };
-    if (method === 'GET' && path === '/session') return json(200, { token, model: MODEL }, allowOrigin);
+    if (method === 'GET' && path === '/session') return json(200, { token, model: MODEL, dictation: Boolean(transcribe) }, allowOrigin);
+    // Dictation: sound in, text out, all on this Mac (transcribe.mjs). No key, no model API,
+    // no spending counter: nothing here costs money or leaves the Mac.
+    if (method === 'POST' && path === '/transcribe') {
+      if (!sameToken(headers['x-hq-assistant-token'], token)) return json(403, { error: 'Reload HQ to reconnect the assistant.' }, allowOrigin);
+      if (!transcribe) return json(503, { error: 'Dictation is not set up on this Mac (whisper.cpp and its model).' }, allowOrigin);
+      const audio = raw ?? Buffer.from(body || '', 'binary');
+      if (!audio.length) return json(400, { error: 'No sound was recorded.' }, allowOrigin);
+      if (audio.length > TRANSCRIBE_LIMITS.bytes) return json(413, { error: 'That recording is too long: one minute at most.' }, allowOrigin);
+      try {
+        const text = await transcribe(audio);
+        return json(200, { text }, allowOrigin);
+      } catch (error) {
+        log('assistant: dictation failed:', scrub(error?.message ?? error));
+        return json(502, { error: 'The dictation could not be read. Try again, a little closer to the microphone.' }, allowOrigin);
+      }
+    }
     if (method !== 'POST' || path !== '/assistant') return json(404, { error: 'Not found' }, allowOrigin);
     if (!sameToken(headers['x-hq-assistant-token'], token)) return json(403, { error: 'Reload HQ to reconnect the assistant.' }, allowOrigin);
     // Bytes, not characters: the size proof (one token per byte at most) is in bytes.
@@ -229,6 +248,7 @@ async function main() {
   const handle = createHelper({
     origin: process.env.HQ_ASSISTANT_ORIGIN || ORIGIN, // the demo (8790) for screenshots only
     key, token: randomBytes(32).toString('hex'), store: fileStore(),
+    transcribe: canTranscribe() ? (audio) => transcribeAudio(audio) : null,
     today: () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date()),
     callModel: (req) => client.messages.create(req),
     log: (...a) => console.error(...a),
@@ -236,11 +256,13 @@ async function main() {
   const server = createServer((req, res) => {
     // Bytes, not characters (NIRMATA H1): « é » is 2 bytes, a CJK character 3.
     const chunks = []; let bytes = 0;
-    req.on('data', (c) => { bytes += c.length; if (bytes > HELPER_LIMITS.body + 1) { req.destroy(); return; } chunks.push(c); });
+    const cap = req.url === '/transcribe' ? TRANSCRIBE_LIMITS.bytes : HELPER_LIMITS.body;
+    req.on('data', (c) => { bytes += c.length; if (bytes > cap + 1) { req.destroy(); return; } chunks.push(c); });
     req.on('end', async () => {
-      if (bytes > HELPER_LIMITS.body) { res.writeHead(413, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'That request is too long.' })); return; }
-      const body = Buffer.concat(chunks).toString('utf8');
-      const out = await handle({ method: req.method, path: req.url, headers: req.headers, body });
+      if (bytes > cap) { res.writeHead(413, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'That request is too long.' })); return; }
+      const raw = Buffer.concat(chunks);
+      const body = req.url === '/transcribe' ? '' : raw.toString('utf8');
+      const out = await handle({ method: req.method, path: req.url, headers: req.headers, body, raw: req.url === '/transcribe' ? raw : null });
       res.writeHead(out.status, out.headers); res.end(out.body);
     });
   });

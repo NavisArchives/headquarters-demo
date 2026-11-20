@@ -6,6 +6,7 @@ import { sha256Hex } from './lead-batches.js';
 import { conversationTurns } from './conversations.js';
 import { STOP_HOLD_PREFIX } from './outreach-verification.js';
 import { needsAndy } from '../shared/turn.js';
+import { numberItems } from './attention-numbers.js';
 
 const CHECK_REASONS = { reply_not_linked: 'reply not linked to a lead', unreadable_time: 'a mail time is unreadable',
   same_time_both_ways: 'sent and received at the same time', no_mail_times: 'no mail on record either way',
@@ -55,19 +56,21 @@ export async function todayQueue(db, zone = 'America/Lima', now = new Date()) {
     db.prepare('SELECT email,reason FROM outreach_senders WHERE paused=1').all(),
     db.prepare("SELECT id,number,subject,due_on FROM invoices WHERE status='sent' AND due_on<? LIMIT 50").bind(day).all(),
   ]);
-  return [
+  const items = [
     // Whose turn: the same read model as Home's replies (src/worker/conversations.js).
     ...warm.rows.filter((r) => needsAndy(r.turn)).map((r) => ({
-      key: r.review_id ? `reply:${r.review_id}` : `turn:${r.uid}`, kind: r.turn === 'yours' ? 'warm_reply' : 'check_conversation',
+      key: r.review_id ? `reply:${r.review_id}` : `turn:${r.uid}`, uid: r.uid || null, review_id: r.review_id || null, kind: r.turn === 'yours' ? 'warm_reply' : 'check_conversation',
       title: r.name, detail: r.turn === 'yours' ? r.summary : `${r.label} · ${CHECK_REASONS[r.reason] || r.reason}`,
       due: r.turn === 'yours' && r.last_in ? responseDeadline(r.last_in, zone) : null, priority: 0,
       href: r.uid ? `/leads?lead=${encodeURIComponent(r.uid)}` : '/missions', action: r.turn === 'yours' ? 'Answer this reply' : 'Check this conversation' })),
-    ...(deals.results || []).map((r) => ({ key: `deal:${r.id}`, kind: 'sales', title: r.name, detail: r.next_step || 'Set the next action', due: r.next_at, priority: 1, href: `/pipeline/${r.id}`, action: 'Open opportunity' })),
-    ...(follow.results || []).map((r) => ({ key: `follow:${r.uid}`, kind: 'follow_up', title: r.name, detail: r.sends === 1 ? 'Second email is due' : r.sends === 2 ? 'Closer is due · check sector rules' : 'Review incomplete or finished sequence', due: r.follow_up, priority: 2, href: `/leads?lead=${encodeURIComponent(r.uid)}`, action: 'Review follow-up' })),
+    ...(deals.results || []).map((r) => ({ key: `deal:${r.id}`, deal_id: r.id, kind: 'sales', title: r.name, detail: r.next_step || 'Set the next action', due: r.next_at, priority: 1, href: `/pipeline/${r.id}`, action: 'Open opportunity' })),
+    ...(follow.results || []).map((r) => ({ key: `follow:${r.uid}`, uid: r.uid, kind: 'follow_up', title: r.name, detail: r.sends === 1 ? 'Second email is due' : r.sends === 2 ? 'Closer is due · check sector rules' : 'Review incomplete or finished sequence', due: r.follow_up, priority: 2, href: `/leads?lead=${encodeURIComponent(r.uid)}`, action: 'Review follow-up' })),
     ...(approvals.results || []).map((r) => ({ key: `batch:${r.id}`, kind: 'approval', title: 'Batch waiting for your approval', detail: r.day, priority: 3, href: '/outreach?view=batches', action: 'Review exact emails' })),
     ...(unpaid.results || []).map((r) => ({ key: `invoice:${r.id}`, kind: 'payment', title: r.number || r.subject, detail: 'Invoice overdue · review payments before chasing', due: r.due_on, priority: 4, href: `/finance/${r.id}`, action: 'Review invoice' })),
     ...(blockers.results || []).map((r) => ({ key: `sender:${r.email}`, kind: 'blocker', title: r.email, detail: r.reason, priority: 5, href: '/outreach?view=planner', action: 'Review sender' })),
   ];
+  // A short number that never shifts (N-14), so Andy can say « 14 is done » (migration 0041).
+  return numberItems(db, items, now.toISOString());
 }
 
 export async function cockpit(db, zone = 'America/Lima', now = new Date()) {

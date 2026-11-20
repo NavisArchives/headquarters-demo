@@ -53,6 +53,27 @@ export async function runTool(name, input, navigate) {
       return { result: { invoices: invoiceFacts(list, today()) }, tray: (Array.isArray(list) ? list : []).filter((i) => !['paid', 'void'].includes(i.status)).slice(0, 10)
         .map((i) => ({ title: `${i.number ?? 'Draft'}${i.subject ? ` · ${i.subject}` : ''}`, sub: [i.status === 'sent' && i.due_on && i.due_on < today() ? 'Overdue' : (i.status ?? ''), i.due_on ? `due ${i.due_on}` : ''].filter(Boolean).join(' · '), act: 'Open', go: Number.isInteger(i.id) ? `/finance?invoice=${i.id}` : '/finance' })) };
     }
+    case 'needs_attention': {
+      const r = await call(); const queue = r.queue ?? [];
+      return { result: { items: queue.map((i) => ({ number: i.number, title: i.title, kind: i.kind, asks: i.action, due: i.due ?? null })) },
+        tray: queue.slice(0, 10).map((i) => ({ title: `${i.number ?? ''} ${i.title}`.trim(), sub: i.action || '', act: 'Open', go: i.href || '/outreach' })) };
+    }
+    case 'act_on_attention': {
+      // A plan only: nothing is written until Andy presses « Do it » (then Undo in the toast).
+      const body = { refs: (input.refs ?? []).slice(0, 20), action: input.action, days: input.days || undefined, note: input.note || undefined };
+      const { plan = [] } = await call(body);
+      const ok = plan.filter((p) => p.ok);
+      const tray = plan.map((p) => ({ title: `${p.number ?? ''} ${p.title ?? p.ref}`.trim(), sub: p.ok ? p.change : `Not done: ${p.why}`, act: 'Open', go: '/outreach' }));
+      const run = async () => {
+        const out = await json('POST', '/api/outreach/attention/apply', body);
+        const n = out.done?.length ?? 0;
+        toast(n ? `${n} item${n === 1 ? '' : 's'} updated` : (out.skipped?.[0]?.why || 'Nothing changed'),
+          n ? { action: { label: 'Undo', onClick: async () => { await json('POST', '/api/outreach/attention/undo', { undo: out.undo }); toast('Undone'); } } } : {});
+      };
+      return { result: { proposed: plan.map((p) => ({ item: p.number ?? p.ref, title: p.title ?? null, will: p.ok ? p.change : null, cannot: p.ok ? null : p.why })),
+        status: ok.length ? 'Waiting for Andy to press Do it. Nothing has changed yet.' : 'Nothing can be done as asked.' },
+      tray, action: ok.length ? { label: `Do it (${ok.length})`, run } : null };
+    }
     case 'list_missions': { const r = await call(); return { result: r, tray: (r.missions ?? []).filter((m) => ['pending', 'in_progress', 'blocked'].includes(m.status)).slice(0, 8).map((m) => ({ title: m.title, sub: [m.status.replace('_', ' '), m.due ? `due ${String(m.due).slice(0, 10)}` : ''].filter(Boolean).join(' · '), act: 'Open', go: '/missions' })) }; }
     case 'today_list': {
       const get = (method, path) => { if (!allowed(method, path)) throw new Error('not allowed'); return apiFetch(path); };
@@ -133,17 +154,46 @@ export function mountAssistant(navigate) {
   let token = null; let busy = false;
   const panel = el('section', 'as-panel'); panel.hidden = true; panel.setAttribute('aria-label', 'Assistant');
   const answer = el('p', 'as-answer'); const tray = el('div', 'as-tray'); const actions = el('div', 'as-actions'); const meta = el('p', 'as-meta');
-  const form = el('form', 'as-form'); const input = el('input', 'text-input'); input.placeholder = 'Ask HQ…'; input.setAttribute('aria-label', 'Ask the assistant');
+  const form = el('form', 'as-form'); const input = el('input', 'text-input'); input.placeholder = 'Ask or tell HQ…'; input.setAttribute('aria-label', 'Ask the assistant');
   const head = el('div', 'as-head');
   const fresh = el('button', 'btn small', 'New question'); fresh.type = 'button';
   const x = el('button', 'as-close', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Close the assistant');
   head.append(el('b', null, 'Assistant'), fresh, x);
-  form.append(input); panel.append(head, form, answer, tray, actions, meta); document.body.append(panel);
+  // Dictation (20 Nov): the sound goes to the helper on this Mac (whisper.cpp), never online.
+  const mic = el('button', 'as-mic', 'Mic'); mic.type = 'button'; mic.setAttribute('aria-label', 'Dictate'); mic.hidden = true;
+  form.append(input, mic); panel.append(head, form, answer, tray, actions, meta); document.body.append(panel);
+  let recorder = null; let stopTimer = null;
+  const micIdle = () => { mic.textContent = 'Mic'; mic.classList.remove('is-on'); mic.setAttribute('aria-label', 'Dictate'); mic.disabled = false; };
+  mic.addEventListener('click', async () => {
+    if (recorder) { recorder.stop(); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { answer.textContent = 'The microphone is not allowed for HQ. Allow it in System Settings → Privacy → Microphone.'; return; }
+    const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || '';
+    const parts = [];
+    recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    recorder.addEventListener('dataavailable', (e) => { if (e.data.size) parts.push(e.data); });
+    recorder.addEventListener('stop', async () => {
+      clearTimeout(stopTimer); stream.getTracks().forEach((t) => t.stop()); recorder = null;
+      mic.textContent = '…'; mic.disabled = true;
+      try {
+        const blob = new Blob(parts, { type: type || 'audio/webm' });
+        const res = await fetch(`${HELPER}/transcribe`, { method: 'POST', headers: { 'Content-Type': blob.type, 'x-hq-assistant-token': token }, body: blob, signal: AbortSignal.timeout(90_000) });
+        const out = await res.json();
+        if (!res.ok) answer.textContent = out.error || 'The dictation could not be read.';
+        else if (out.text) { input.value = input.value ? `${input.value} ${out.text}` : out.text; input.focus(); }
+        else answer.textContent = 'Nothing was heard. Try again, a little closer to the microphone.';
+      } catch { answer.textContent = 'The dictation could not be read. HQ works as usual.'; }
+      micIdle();
+    });
+    recorder.start();
+    mic.textContent = 'Stop'; mic.classList.add('is-on'); mic.setAttribute('aria-label', 'Stop dictating');
+    stopTimer = setTimeout(() => recorder?.stop(), 30_000);
+  });
   fresh.addEventListener('click', () => { answer.textContent = ''; tray.replaceChildren(); actions.replaceChildren(); input.value = ''; input.focus(); });
   const open = async () => {
     panel.hidden = false; input.focus();
     if (!token) {
-      try { token = (await (await fetch(`${HELPER}/session`)).json()).token; meta.textContent = ''; }
+      try { const session = await (await fetch(`${HELPER}/session`)).json(); token = session.token; mic.hidden = !session.dictation || !navigator.mediaDevices?.getUserMedia; meta.textContent = ''; }
       catch { meta.textContent = 'The assistant is not installed or not running on this Mac.'; }
     }
   };
@@ -184,7 +234,10 @@ export function mountAssistant(navigate) {
           }
           if (r.action) {
             const b = el('button', 'btn primary', r.action.label); b.type = 'button';
-            b.addEventListener('click', () => { if (r.action.compose) composer(r.action.compose); else { navigate(r.action.go); close(); } });
+            b.addEventListener('click', async () => {
+              if (r.action.run) { b.disabled = true; try { await r.action.run(); b.remove(); } catch (err) { b.disabled = false; toast(err.message || 'It did not work'); } return; }
+              if (r.action.compose) composer(r.action.compose); else { navigate(r.action.go); close(); }
+            });
             actions.replaceChildren(b);
           }
           if (r.undo) {

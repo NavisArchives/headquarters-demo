@@ -8,7 +8,7 @@ import { TOOLS, TOOL_NAMES, toolDefinitions, stripFields, ALLOWED_CALLS, FORBIDD
 describe('assistant tool list', () => {
   it('is exactly the approved list', () => {
     expect(TOOL_NAMES).toEqual(['find_leads', 'lead_card', 'list_replies', 'build_draft_batch', 'open_screen',
-      'find_projects', 'list_invoices', 'list_missions', 'today_list', 'add_todo', 'set_follow_up', 'add_note', 'draft_reply']);
+      'find_projects', 'list_invoices', 'list_missions', 'today_list', 'needs_attention', 'act_on_attention', 'add_todo', 'set_follow_up', 'add_note', 'draft_reply']);
   });
 
   it('every HQ call a tool may make is on the allow-list, and none is forbidden', () => {

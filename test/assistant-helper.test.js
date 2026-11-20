@@ -180,3 +180,48 @@ describe("Andy's own spend limits end in one plain message, never retried", () =
     expect(src).toMatch(/store: fileStore\(\)/);
   });
 });
+
+describe('dictation: sound in, text out, on this Mac only', () => {
+  const ask = (helper, { token = 't'.repeat(64), raw = Buffer.from('sound') } = {}) =>
+    helper({ method: 'POST', path: '/transcribe', headers: { origin: ORIGIN, 'x-hq-assistant-token': token }, raw });
+  it('needs the token, says when dictation is not set up, and returns the text', async () => {
+    const off = setup().helper;
+    expect((await ask(off)).status).toBe(503);
+    const seen = [];
+    const { helper, calls } = setup({ transcribe: async (audio) => { seen.push(audio.length); return '14 et 17 sont faits'; } });
+    expect((await ask(helper, { token: 'u'.repeat(64) })).status).toBe(403);
+    const res = await ask(helper);
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body).text).toBe('14 et 17 sont faits');
+    expect(seen).toEqual([5]);
+    expect(calls).toHaveLength(0); // no model call, no spending
+  });
+  it('refuses an empty or over-long recording, and a failed transcription is one plain line', async () => {
+    const { TRANSCRIBE_LIMITS } = await import('../assistant/transcribe.mjs');
+    const { helper } = setup({ transcribe: async () => { throw new Error('whisper exit 1'); } });
+    expect((await ask(helper, { raw: Buffer.alloc(0) })).status).toBe(400);
+    expect((await ask(helper, { raw: Buffer.alloc(TRANSCRIBE_LIMITS.bytes + 1) })).status).toBe(413);
+    const bad = await ask(helper);
+    expect(bad.status).toBe(502);
+    expect(JSON.parse(bad.body).error).toMatch(/could not be read/);
+  });
+  it('the session says whether dictation is available', async () => {
+    const on = setup({ transcribe: async () => '' }).helper;
+    const res = await on({ method: 'GET', path: '/session', headers: { origin: ORIGIN } });
+    expect(JSON.parse(res.body).dictation).toBe(true);
+  });
+  it('whisper markers are dropped and the text is one line', async () => {
+    const { cleanTranscript } = await import('../assistant/transcribe.mjs');
+    expect(cleanTranscript('[BLANK_AUDIO]\n Bright desk is interested,\n and snooze 12 (music)')).toBe('Bright desk is interested, and snooze 12');
+  });
+  it('the transcriber only runs ffmpeg and whisper-cli, on local files, with the local model', async () => {
+    const { transcribeAudio } = await import('../assistant/transcribe.mjs');
+    const ran = [];
+    const text = await transcribeAudio(Buffer.from('sound'), { w: { bin: '/opt/homebrew/bin/whisper-cli', model: '/m/ggml-small.bin', ffmpeg: '/opt/homebrew/bin/ffmpeg' },
+      runner: async (bin, args) => { ran.push([bin, args.join(' ')]); return bin.endsWith('whisper-cli') ? ' Zet een opvolging\n' : ''; } });
+    expect(text).toBe('Zet een opvolging');
+    expect(ran.map((r) => r[0])).toEqual(['/opt/homebrew/bin/ffmpeg', '/opt/homebrew/bin/whisper-cli']);
+    expect(ran[1][1]).toMatch(/-m \/m\/ggml-small\.bin .*-l auto/);
+    expect(ran.flat().join(' ')).not.toMatch(/https?:/);
+  });
+});

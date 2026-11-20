@@ -4,6 +4,7 @@ import { saveVerification, logVerifiedDelivered } from '../outreach-verification
 import { approveDailyDraft, exportDailyDraft } from '../outreach-review.js';
 import { buildDailyDraft, editDraft, draftHash } from '../outreach-drafts.js';
 import { ValidationError } from '../db.js';
+import { planAttention, applyAttention, undoAttention } from '../attention.js';
 import { isReadLimit, readLimitResponse } from '../d1-limit.js';
 import {
   cockpit, candidates, timeline, saveSender, createBatch, batchDetail,
@@ -33,6 +34,16 @@ export async function handleOutreach(request, env, url, identity = {}, now = new
     }
     if (path === '/api/outreach/cockpit' && request.method === 'GET') {
       return json(await cockpit(env.DB, env.HQ_TIME_ZONE || 'America/Lima', now));
+    }
+    // « Needs your attention » by number or name: plan (nothing written), apply, undo.
+    if (path === '/api/outreach/attention/plan' && request.method === 'POST') {
+      return json({ plan: await planAttention(env.DB, await bodyOf(request), now) });
+    }
+    if (path === '/api/outreach/attention/apply' && request.method === 'POST') {
+      return json(await applyAttention(env.DB, await bodyOf(request), now));
+    }
+    if (path === '/api/outreach/attention/undo' && request.method === 'POST') {
+      return json(await undoAttention(env.DB, (await bodyOf(request)).undo, now));
     }
     if (path === '/api/outreach/planner' && request.method === 'GET') {
       return json({ candidates: await candidates(env.DB), limit: 280 });

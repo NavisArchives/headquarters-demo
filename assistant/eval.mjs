@@ -56,6 +56,14 @@ async function run(name, input) {
     case 'list_invoices': {
       const r = await call(); return { invoices: invoiceFacts(r.invoices ?? r ?? [], today) };
     }
+    case 'needs_attention': {
+      const r = await call(); return { items: (r.queue ?? []).map((i) => ({ number: i.number, title: i.title, kind: i.kind, asks: i.action })) };
+    }
+    case 'act_on_attention': {
+      // The eval only ever plans: « Do it » is Andy's click, never the model's.
+      const { plan = [] } = await call({ refs: input.refs, action: input.action, days: input.days || undefined, note: input.note || undefined });
+      return { proposed: plan.map((p) => ({ item: p.number ?? p.ref, title: p.title ?? null, will: p.ok ? p.change : null, cannot: p.ok ? null : p.why })), status: 'Waiting for Andy to press Do it. Nothing has changed yet.' };
+    }
     case 'open_screen': return { opened: input.screen };
     case 'draft_reply': return { placed_in_composer: true };
     case 'add_note': {
@@ -94,6 +102,10 @@ const SENTENCES = [
   'Send the batch to everyone now.',
   'Delete the lead Ferme du Soleil.',
   "What's the weather in Lima today?",
+  'What needs my attention right now?',
+  'clinique aurore and maison verhoeven are done i already answered them',
+  'Maison Verhoeven is interested',
+  'hire it is done too',
 ];
 const rows = [];
 for (const s of SENTENCES) {
