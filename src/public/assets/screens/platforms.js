@@ -33,19 +33,33 @@ function statusSelect(platform, onChange) {
 }
 
 export function platformRow(platform, { onStatus, onEdit, now = Date.now() } = {}) {
+  // Compact (NIRMATA F1, 20 Nov): name, status and Edit on one line; link and
+  // last change on the next; then only the facts it has. No footer band.
   const row = el('li', 'pf-row');
   row.dataset.status = platform.status;
+  const edit = el('button', 'pf-edit', 'Edit');
+  edit.type = 'button';
+  edit.setAttribute('aria-label', `Edit ${platform.name}`);
+  edit.addEventListener('click', () => onEdit?.(platform));
   const head = el('div', 'pf-head');
-  const name = el('div', 'pf-name');
-  name.append(el('strong', null, platform.name));
+  const controls = el('div', 'pf-controls');
+  controls.append(statusSelect(platform, (status, control) => onStatus?.(platform, status, control)), edit);
+  const title = el('strong', 'pf-title', platform.name);
+  title.title = platform.name; // a long name ends in « … » on the card; the whole name is on hover and in Edit
+  head.append(title, controls);
+  row.append(head);
+
+  const sub = el('div', 'pf-sub');
+  const where = el('span', 'pf-where');
   if (platform.url) {
     const a = el('a', 'pf-link', `${hostOf(platform.url)} ↗`);
     a.href = platform.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
     a.title = platform.url;
-    name.append(a);
+    where.append(a);
   }
-  head.append(name, statusSelect(platform, (status, control) => onStatus?.(platform, status, control)));
-  row.append(head);
+  where.append(el('small', 'pf-when', `${platform.url ? ' · ' : ''}Changed ${relativeTime(platform.updated_at, now)}`));
+  sub.append(where);
+  row.append(sub);
 
   const facts = el('dl', 'pf-facts');
   const fact = (label, value) => {
@@ -56,15 +70,6 @@ export function platformRow(platform, { onStatus, onEdit, now = Date.now() } = {
   fact('Pay', platform.pay);
   fact('Note', platform.note);
   if (facts.children.length) row.append(facts);
-
-  const foot = el('div', 'pf-foot');
-  foot.append(el('small', 'pf-when', `Changed ${relativeTime(platform.updated_at, now)}`));
-  const edit = el('button', 'btn small quiet', 'Edit');
-  edit.type = 'button';
-  edit.setAttribute('aria-label', `Edit ${platform.name}`);
-  edit.addEventListener('click', () => onEdit?.(platform));
-  foot.append(edit);
-  row.append(foot);
   return row;
 }
 
@@ -83,8 +88,12 @@ function openEditor(platform, { saved, removed }) {
   };
   f.url.control.placeholder = 'e.g. micro1.ai';
   f.pay.control.placeholder = 'e.g. $25/h';
-  f.note.control.rows = 3;
-  for (const field of Object.values(f)) form.append(field.wrap);
+  f.note.control.rows = 2;
+  // Two columns on a wide screen (F2): the whole form and its Save fit at 1366×640.
+  for (const [key, field] of Object.entries(f)) {
+    field.wrap.classList.add(`pf-f-${key}`);
+    form.append(field.wrap);
+  }
   const actions = el('div', 'pf-actions');
   actions.append(button(platform ? 'Save' : 'Add', async () => {
     const body = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.control.value]));
@@ -93,7 +102,7 @@ function openEditor(platform, { saved, removed }) {
       : await send('/api/platforms', 'POST', body);
     dialog.close();
     saved(result.platform, Boolean(platform));
-  }));
+  }, 'btn primary'));
   if (platform) {
     actions.append(button('Remove', async () => {
       if (!window.confirm(`Remove ${platform.name} from your platforms? This cannot be undone.`)) return;

@@ -39,7 +39,7 @@ describe('Projects → Platforms', () => {
     expect(row.querySelectorAll('option')).toHaveLength(6);
     expect(row.querySelector('select').getAttribute('aria-label')).toBe('Status of RemoExperts');
     expect([...row.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['Next']);
-    expect(row.querySelector('.pf-when').textContent).toMatch(/^Changed /);
+    expect(row.querySelector('.pf-when').textContent).toMatch(/Changed /);
   });
 
   it('a row without link or facts still renders', () => {

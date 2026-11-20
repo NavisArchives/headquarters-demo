@@ -509,51 +509,75 @@
 
 .pf-list {
   list-style: none; margin: 0; padding: 0;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  grid-auto-rows: 1fr; gap: var(--gap, 14px); align-content: start;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px; align-content: start; /* a grid row stretches its cards to one height */
 }
 .pf-empty { grid-column: 1 / -1; list-style: none; color: var(--muted); }
 
 .pf-row {
-  display: flex; flex-direction: column; gap: 10px; min-width: 0;
-  background: var(--card); border: 1px solid var(--line-soft); border-radius: 12px; padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 3px; min-width: 0;
+  background: var(--card); border: 1px solid var(--line-soft); border-radius: 12px; padding: 9px 12px;
 }
-.pf-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.pf-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.pf-name strong { font-size: 15px; color: var(--ink); overflow-wrap: anywhere; }
-.pf-link { font-size: 13px; color: var(--ink-2); text-decoration: none; overflow-wrap: anywhere; }
+.pf-controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.pf-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.pf-title { font-size: 14.5px; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.pf-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
+.pf-link { color: var(--ink-2); text-decoration: none; }
 .pf-link:hover { color: var(--ink); text-decoration: underline; }
+.pf-when { font-size: 12px; color: var(--muted); }
 
-.pf-status { position: relative; flex-shrink: 0; }
+/* Small to the eye, 44 px to the finger on a phone (F3): the hit area grows
+   above and below the pill and Edit, which sit side by side, so they never overlap. */
+.pf-status, .pf-edit { position: relative; flex-shrink: 0; }
 .pf-status__select {
-  appearance: none; -webkit-appearance: none; font: inherit; font-size: 12px; cursor: pointer;
-  border-radius: 999px; padding: 4px 24px 4px 10px; min-height: 28px;
+  position: relative; appearance: none; -webkit-appearance: none; font: inherit; font-size: 12px; cursor: pointer;
+  border-radius: 999px; padding: 3px 22px 3px 9px; min-height: 26px;
   border: 1px solid var(--line); background: var(--soft-2); color: var(--ink-2);
 }
 .pf-status::after {
-  content: '▾'; position: absolute; right: 9px; top: 50%; transform: translateY(-50%);
+  content: '▾'; position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
   font-size: 10px; color: var(--muted); pointer-events: none;
 }
 .pf-status__select:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .pf-s--now .pf-status__select { background: var(--amber-soft); border-color: var(--amber); color: var(--ink); }
 .pf-s--live .pf-status__select { background: var(--green-soft); border-color: var(--green); color: var(--ink); }
 .pf-s--off .pf-status__select { border-style: dashed; color: var(--muted); }
+.pf-edit {
+  font: inherit; font-size: 12.5px; color: var(--ink-2); background: none; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; min-height: 26px;
+}
+.pf-edit:hover { color: var(--ink); border-color: var(--muted); }
+.pf-edit:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 
-.pf-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 13px; }
+.pf-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 2px 0 0; font-size: 13px; line-height: 1.35; }
 .pf-facts dt {
   font-family: var(--mono); font-size: var(--micro); letter-spacing: .1em; text-transform: uppercase;
-  color: var(--muted); padding-top: 2px;
+  color: var(--muted); padding-top: 1px;
 }
 .pf-facts dd { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
-.pf-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line-soft); }
-.pf-when { font-size: 12px; color: var(--muted); }
 
-.pf-form { display: flex; flex-direction: column; }
-.pf-actions { display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+/* The editor: three rows of fields on a wide screen, and the buttons stick to
+   the bottom, so Save is on screen at every size (F2). */
+.pf-editor { padding: 18px 22px 0; }
+.pf-form { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 14px; }
+.pf-editor .field { margin: 6px 0; }
+.pf-form .pf-f-name, .pf-form .pf-f-url, .pf-form .pf-f-status, .pf-form .pf-f-pay { grid-column: span 2; }
+.pf-form .pf-f-next_step { grid-column: span 4; }
+.pf-form .pf-f-note, .pf-form .pf-actions { grid-column: 1 / -1; }
+.pf-actions {
+  display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap;
+  position: sticky; bottom: 0; background: var(--card); padding: 8px 0 14px; margin-top: 4px;
+}
 .pf-remove { color: var(--red); }
 
 @media (max-width: 760px) {
-  .pf-list { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
+  .pf-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .pf-form { grid-template-columns: minmax(0, 1fr); }
+  .pf-form > * { grid-column: 1 / -1 !important; }
+  /* Visually 32 px; the ::before below keeps the 44 px tap area HQ's phone rule asks for. */
+  #main .pf-row .pf-edit, #main .pf-row .pf-status__select { min-height: 32px !important; }
+  .pf-status::before, .pf-edit::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
 }
 @media (max-width: 760px) {
   .pj-pane { display: flex; flex-direction: column; gap: var(--gap); }
