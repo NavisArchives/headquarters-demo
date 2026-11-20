@@ -133,9 +133,10 @@ describe('the monthly ceiling (Andy, 20 Nov: the key must never pass $100)', () 
     expect((await req(helper)).status).toBe(200);
     expect(usage.month).toBe('2026-12');
   });
-  it('reads the shared file fresh before checking, so eval runs count too', async () => {
+  it('reads the counter through its store before checking, so what another caller spent counts', async () => {
     const shared = { day: '2026-11-19', count: 0, month: '2026-11', month_cost: 20 };
-    const { helper, calls } = setup({ usage: { day: '2026-11-19', count: 0 }, month, loadUsage: () => ({ ...shared }) });
+    const store = { transact: (fn) => fn({ ...shared }), read: () => shared };
+    const { helper, calls } = setup({ store, month });
     expect((await req(helper)).status).toBe(429);
     expect(calls).toHaveLength(0);
   });
@@ -175,6 +176,7 @@ describe("Andy's own spend limits end in one plain message, never retried", () =
     expect(src).toMatch(/new Anthropic\(\{ apiKey: key, timeout: 30_000, maxRetries: 0 \}\)/);
     const evalSrc = readFileSync(new URL('../assistant/eval.mjs', import.meta.url), 'utf8');
     expect(evalSrc).toMatch(/maxRetries: 0/);
-    expect(evalSrc).toMatch(/loadUsage: \(\) => loadUsageFile\(\)/);
+    expect(evalSrc).toMatch(/const store = fileStore\(\);/);
+    expect(src).toMatch(/store: fileStore\(\)/);
   });
 });

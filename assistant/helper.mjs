@@ -10,7 +10,8 @@
 // per-launch token from GET /session. Body capped, 200 requests a day, the key never
 // returned or logged.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { fileStore, memoryStore } from './usage-store.mjs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
@@ -126,7 +127,15 @@ export function spendLimitMessage(error) {
   return null;
 }
 
-export function createHelper({ key, token, callModel, usage, today, saveUsage = () => {}, loadUsage = null, month = utcMonth, log = () => {}, origin = ORIGIN }) {
+/** A request that provably never left this Mac: refused or unresolved before any byte was sent. */
+export function neverSent(error) {
+  const code = error?.cause?.code ?? error?.cause?.cause?.code ?? error?.code;
+  return ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(code);
+}
+const COUNTER_OFF = 'The assistant\'s spending counter cannot be read or saved on this Mac, so the assistant is off to protect your key. HQ works as usual.';
+
+export function createHelper({ key, token, callModel, usage, store = null, today, saveUsage = () => {}, month = utcMonth, log = () => {}, origin = ORIGIN }) {
+  const counter = store ?? memoryStore(usage ?? { day: '', count: 0 }, saveUsage);
   const allowOrigin = { ...cors, 'access-control-allow-origin': origin };
   const scrub = (s) => String(s).split(key || '\u0000').join('[key]').replace(/sk-ant-[A-Za-z0-9_-]+/g, '[key]');
   return async function handle({ method, path, headers = {}, body = '' }) {
@@ -135,7 +144,8 @@ export function createHelper({ key, token, callModel, usage, today, saveUsage = 
     if (method === 'GET' && path === '/session') return json(200, { token, model: MODEL }, allowOrigin);
     if (method !== 'POST' || path !== '/assistant') return json(404, { error: 'Not found' }, allowOrigin);
     if (!sameToken(headers['x-hq-assistant-token'], token)) return json(403, { error: 'Reload HQ to reconnect the assistant.' }, allowOrigin);
-    if (body.length > HELPER_LIMITS.body) return json(413, { error: 'That request is too long.' }, allowOrigin);
+    // Bytes, not characters: the size proof (one token per byte at most) is in bytes.
+    if (Buffer.byteLength(body, 'utf8') > HELPER_LIMITS.body) return json(413, { error: 'That request is too long.' }, allowOrigin);
     if (!key) return json(503, { error: 'The assistant key file is missing on this Mac.' }, allowOrigin);
     let input;
     try { input = JSON.parse(body); } catch { return json(400, { error: 'Bad request.' }, allowOrigin); }
@@ -144,17 +154,39 @@ export function createHelper({ key, token, callModel, usage, today, saveUsage = 
     if ('system' in input || 'tools' in input || 'model' in input) return json(400, { error: 'Bad request.' }, allowOrigin);
     // Text only (no image or document blocks): that is what keeps one prompt at most one token per byte.
     if (!input.messages.every(plainMessage)) return json(400, { error: 'Bad request.' }, allowOrigin);
-    // The file is shared with eval runs: read it fresh, so every call the key makes counts.
-    if (loadUsage) Object.assign(usage, loadUsage());
     const day = today(); const mon = month();
-    if (usage.day !== day) { usage.day = day; usage.count = 0; usage.cost = 0; }
-    if (usage.month !== mon) { usage.month = mon; usage.month_cost = 0; }
-    // Refused BEFORE the call whenever the worst this call could cost would pass the ceiling.
-    if ((usage.month_cost || 0) + WORST_CALL_USD > MONTHLY_CEILING_USD) {
-      return json(429, { error: `The assistant has used its $${MONTHLY_CEILING_USD} for ${monthName(mon)}. It resumes on 1 ${nextMonthName(mon)}; HQ works as usual.` }, allowOrigin);
+    // Under the lock: read both copies, check, RESERVE the worst this call can cost, save.
+    // Refused BEFORE the call whenever that reservation would pass the ceiling.
+    let verdict;
+    try {
+      verdict = counter.transact((u) => {
+        if (u.day !== day) { u.day = day; u.count = 0; u.cost = 0; }
+        if (u.month !== mon) { u.month = mon; u.month_cost = 0; }
+        if ((u.month_cost || 0) + WORST_CALL_USD > MONTHLY_CEILING_USD) return 'ceiling';
+        if ((u.count || 0) >= HELPER_LIMITS.perDay) return 'day';
+        u.count = (u.count || 0) + 1;
+        u.cost = (u.cost || 0) + WORST_CALL_USD;
+        u.month_cost = (u.month_cost || 0) + WORST_CALL_USD;
+        return 'reserved';
+      });
+    } catch (error) {
+      log('assistant: counter failed:', scrub(error?.message ?? error));
+      return json(503, { error: COUNTER_OFF }, allowOrigin);
     }
-    if (usage.count >= HELPER_LIMITS.perDay) return json(429, { error: `Today's ${HELPER_LIMITS.perDay} questions are used up. It resets tomorrow.` }, allowOrigin);
-    usage.count += 1; saveUsage(usage);
+    if (verdict === 'ceiling') return json(429, { error: `The assistant has used its $${MONTHLY_CEILING_USD} for ${monthName(mon)}. It resumes on 1 ${nextMonthName(mon)}; HQ works as usual.` }, allowOrigin);
+    if (verdict === 'day') return json(429, { error: `Today's ${HELPER_LIMITS.perDay} questions are used up. It resets tomorrow.` }, allowOrigin);
+    /** Turns the reservation into the real cost (or gives it all back with spent = 0). A failed
+     *  settle keeps the reservation: the counter can only ever read high, never low. */
+    const settle = (spent) => {
+      try {
+        return counter.transact((u) => {
+          const back = WORST_CALL_USD - spent;
+          if (u.month === mon) u.month_cost = Math.max(0, (u.month_cost || 0) - back);
+          if (u.day === day) u.cost = Math.max(0, (u.cost || 0) - back);
+          return { ...u };
+        });
+      } catch (error) { log('assistant: settle failed, reservation kept:', scrub(error?.message ?? error)); return null; }
+    };
     try {
       const out = await callModel({
         model: MODEL, max_tokens: HELPER_LIMITS.maxTokens,
@@ -165,30 +197,20 @@ export function createHelper({ key, token, callModel, usage, today, saveUsage = 
       });
       // A call for a tool outside the closed list is dropped, never run.
       const content = (out.content || []).filter((b) => b.type !== 'tool_use' || TOOL_NAMES.includes(b.name));
-      const spent = callCost(out.usage);
-      if (loadUsage) { const fresh = loadUsage(); if (fresh.month === usage.month) Object.assign(usage, { month_cost: fresh.month_cost, cost: fresh.day === usage.day ? fresh.cost : usage.cost }); }
-      usage.cost = (usage.cost || 0) + spent;
-      usage.month_cost = (usage.month_cost || 0) + spent;
-      saveUsage(usage);
-      return json(200, { content, stop_reason: out.stop_reason, used_today: usage.count, limit: HELPER_LIMITS.perDay,
-        cost_today: Number((usage.cost || 0).toFixed(4)), cost_month: Number((usage.month_cost || 0).toFixed(4)), ceiling_month: MONTHLY_CEILING_USD }, allowOrigin);
+      // The real cost, even in the impossible case it is above the reservation: the count never reads low.
+      const now = settle(callCost(out.usage)) ?? (() => { try { return counter.read(); } catch { return {}; } })();
+      return json(200, { content, stop_reason: out.stop_reason, used_today: now.count ?? 0, limit: HELPER_LIMITS.perDay,
+        cost_today: Number((now.cost || 0).toFixed(4)), cost_month: Number((now.month_cost || 0).toFixed(4)), ceiling_month: MONTHLY_CEILING_USD }, allowOrigin);
     } catch (error) {
       log('assistant: model call failed:', scrub(error?.status ?? ''), scrub(error?.message ?? error));
+      // An HTTP answer (it has a status) is not billed: give the reservation back. A timeout or a
+      // dropped connection may have reached Anthropic: keep it, unless the request never left.
+      if (Number.isInteger(error?.status) || neverSent(error)) settle(0);
       const limit = spendLimitMessage(error);
       if (limit) return json(429, { error: limit }, allowOrigin);
       return json(502, { error: 'The assistant could not answer just now. HQ works as usual.' }, allowOrigin);
     }
   };
-}
-
-/** The one usage file every caller of the key shares (helper and eval): day and month counters. */
-export const USAGE_FILE = join(CONFIG, 'assistant-usage.json');
-export function loadUsageFile(file = USAGE_FILE) {
-  try { if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8')); } catch { /* unreadable: fresh below */ }
-  return { day: '', count: 0 };
-}
-export function saveUsageFile(u, file = USAGE_FILE) {
-  try { mkdirSync(CONFIG, { recursive: true }); writeFileSync(file, JSON.stringify(u), { mode: 0o600 }); } catch { /* count stays in memory */ }
 }
 
 function readKey() {
@@ -198,22 +220,24 @@ function readKey() {
 async function main() {
   const port = Number(process.env.HQ_ASSISTANT_PORT || 8789);
   const key = readKey();
-  const usage = loadUsageFile();
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
   // 30 s, no retry: a dead network ends in a plain message, and a spend-limit answer
   // (400 or 429) is never sent again.
   const client = key ? new Anthropic({ apiKey: key, timeout: 30_000, maxRetries: 0 }) : null;
   const handle = createHelper({
     origin: process.env.HQ_ASSISTANT_ORIGIN || ORIGIN, // the demo (8790) for screenshots only
-    key, token: randomBytes(32).toString('hex'), usage, saveUsage: (u) => saveUsageFile(u), loadUsage: () => loadUsageFile(),
+    key, token: randomBytes(32).toString('hex'), store: fileStore(),
     today: () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date()),
     callModel: (req) => client.messages.create(req),
     log: (...a) => console.error(...a),
   });
   const server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (c) => { body += c; if (body.length > HELPER_LIMITS.body + 1) req.destroy(); });
+    // Bytes, not characters (NIRMATA H1): « é » is 2 bytes, a CJK character 3.
+    const chunks = []; let bytes = 0;
+    req.on('data', (c) => { bytes += c.length; if (bytes > HELPER_LIMITS.body + 1) { req.destroy(); return; } chunks.push(c); });
     req.on('end', async () => {
+      if (bytes > HELPER_LIMITS.body) { res.writeHead(413, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'That request is too long.' })); return; }
+      const body = Buffer.concat(chunks).toString('utf8');
       const out = await handle({ method: req.method, path: req.url, headers: req.headers, body });
       res.writeHead(out.status, out.headers); res.end(out.body);
     });

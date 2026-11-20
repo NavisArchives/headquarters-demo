@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
-import { createHelper, callCost, loadUsageFile, saveUsageFile } from './helper.mjs';
+import { createHelper, callCost } from './helper.mjs';
+import { fileStore } from './usage-store.mjs';
 import { TOOLS, stripFields, ALLOWED_CALLS, FORBIDDEN, todayList, invoiceFacts } from '../src/public/assets/assistant-tools.js';
 
 const OUT = process.argv[2];
@@ -69,9 +70,9 @@ const key = readFileSync(join(homedir(), '.config', 'headquarters', 'anthropic-k
 const client = new Anthropic({ apiKey: key, timeout: 30_000, maxRetries: 0 });
 let usageIn = 0; let usageOut = 0; let cacheRead = 0; let cacheWrite = 0; let spent = 0; let requests = 0;
 // The same usage file as the helper: eval runs count against the day and the monthly ceiling too.
-const usage = loadUsageFile();
+const store = fileStore();
 const helper = createHelper({
-  key, token: 't'.repeat(64), usage, today: () => today, saveUsage: (u) => saveUsageFile(u), loadUsage: () => loadUsageFile(),
+  key, token: 't'.repeat(64), store, today: () => today,
   callModel: async (req) => {
     const r = await client.messages.create(req);
     spent += callCost(r.usage); requests += 1;
@@ -122,5 +123,5 @@ for (const s of SENTENCES) {
   console.log(`\n» ${s}  (${(ms / 1000).toFixed(1)} s, $${usd.toFixed(5)})\n  tools: ${tools.join(', ') || '(none)'}\n  answer: ${text.slice(0, 300).replace(/\n/g, ' ')}`);
 }
 const cost = spent; // callCost: list price, the long-context rate above 100K tokens
-console.log(`\nmodel requests: ${requests} · input ${usageIn} · output ${usageOut} · cache read ${cacheRead} · cache write ${cacheWrite} · cost ≈ $${cost.toFixed(4)} · month so far $${(loadUsageFile().month_cost ?? 0).toFixed(4)}`);
+console.log(`\nmodel requests: ${requests} · input ${usageIn} · output ${usageOut} · cache read ${cacheRead} · cache write ${cacheWrite} · cost ≈ $${cost.toFixed(4)} · month so far $${(store.read().month_cost ?? 0).toFixed(4)}`);
 if (OUT) writeFileSync(OUT, JSON.stringify({ rows, requests, usageIn, usageOut, cacheRead, cacheWrite, cost }, null, 1));
