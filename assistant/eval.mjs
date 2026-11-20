@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { createHelper } from './helper.mjs';
-import { TOOLS, stripFields, ALLOWED_CALLS, FORBIDDEN } from '../src/public/assets/assistant-tools.js';
+import { TOOLS, stripFields, ALLOWED_CALLS, FORBIDDEN, todayList, invoiceFacts } from '../src/public/assets/assistant-tools.js';
 
 const OUT = process.argv[2];
 const B = 'http://localhost:8790';
@@ -47,6 +47,13 @@ async function run(name, input) {
       return r.batch
         ? { day: r.batch.day, drafts: r.batch.items.length, held: r.batch.skipped.length, held_reasons: [...new Set(r.batch.skipped.flatMap((s) => s.reasons))].slice(0, 8), next: 'Outreach → Approvals' }
         : r;
+    }
+    case 'today_list': {
+      const get = async (method, path) => { if (!allowed(method, path)) throw new Error('blocked'); return api(method, path); };
+      return (await todayList(get, today)).result;
+    }
+    case 'list_invoices': {
+      const r = await call(); return { invoices: invoiceFacts(r.invoices ?? r ?? [], today) };
     }
     case 'open_screen': return { opened: input.screen };
     case 'draft_reply': return { placed_in_composer: true };

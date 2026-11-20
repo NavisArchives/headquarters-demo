@@ -64,6 +64,19 @@ export const TOOLS = [
     calls: [{ method: 'GET', path: () => '/api/missions', example: '/api/missions' }],
   },
   {
+    name: 'today_list', write: false, rowsRead: 120,
+    description: 'Andy\'s list for today exactly as Home shows it: to-dos, leads whose turn it is, invoices to chase, pipeline next steps, proposals and follow-ups, each with its due date; late ones are marked. Use it for « what do I have to do today ».',
+    input: schema({}),
+    // Home's own five reads (screens/hq.js loadHome), so the assistant and Home never disagree.
+    calls: [
+      { method: 'GET', path: () => '/api/todos?open=1', example: '/api/todos?open=1' },
+      { method: 'GET', path: () => '/api/missions', example: '/api/missions' },
+      { method: 'GET', path: () => '/api/overview', example: '/api/overview' },
+      { method: 'GET', path: () => '/api/finance/invoices?status=overdue', example: '/api/finance/invoices?status=overdue' },
+      { method: 'GET', path: () => '/api/prospects', example: '/api/prospects' },
+    ],
+  },
+  {
     name: 'add_todo', write: true, rowsRead: 2,
     description: 'Add a to-do for Andy, with an optional due date (YYYY-MM-DD). Andy can undo it.',
     input: schema({ title: str('What to do, in Andy\'s words', { maxLength: 200 }), due: str('Due date YYYY-MM-DD, or empty') }, ['title', 'due']),
@@ -104,7 +117,8 @@ export function toolDefinitions() {
 export const ALLOWED_CALLS = [
   { method: 'GET', path: /^\/api\/outreach\/(timeline\?uid=[^&]+|replies)$/ },
   { method: 'POST', path: /^\/api\/outreach\/batches\/build$/ },
-  { method: 'GET', path: /^\/api\/(projects|missions|finance\/invoices)$/ },
+  { method: 'GET', path: /^\/api\/(projects|missions|finance\/invoices|overview|prospects)$/ },
+  { method: 'GET', path: /^\/api\/(todos\?open=1|finance\/invoices\?status=overdue)$/ },
   { method: 'POST', path: /^\/api\/todos$/ },
   { method: 'PATCH', path: /^\/api\/leads\/[a-z0-9-]+\/[a-z0-9._-]+\/state$/ },
 ];
@@ -134,4 +148,42 @@ export function stripFields(value) {
   }
   if (typeof value === 'string') return value.replace(EMAIL, '[address hidden]').replace(PHONE, '[number hidden]');
   return value;
+}
+
+/** « What do I have to do today »: Home's own list (todos.js homeItems) from Home's five
+ *  reads, each through `get` (which enforces the allow-list). Returns what the model sees
+ *  and the rows for the tray. A read that fails is named, as Home names it. */
+export async function todayList(get, today) {
+  const { homeItems } = await import('./todos.js');
+  const tool = TOOLS.find((t) => t.name === 'today_list');
+  const [todos, missions, overview, overdue, prospects] = await Promise.allSettled(tool.calls.map((c) => get(c.method, c.path())));
+  const value = (r, pick) => (r.status === 'fulfilled' ? pick(r.value) : []);
+  const failures = [['To-dos', todos], ['Missions', missions], ['Leads & follow-ups', overview], ['Overdue invoices', overdue], ['Pipeline', prospects]]
+    .filter(([, r]) => r.status === 'rejected').map(([source]) => ({ source, message: 'could not be loaded' }));
+  const items = homeItems({
+    todos: value(todos, (v) => v?.todos ?? []), missions: value(missions, (v) => v?.missions ?? []),
+    overview: overview.status === 'fulfilled' ? overview.value ?? {} : {},
+    overdue: value(overdue, (v) => v?.invoices ?? []), prospects: value(prospects, (v) => v?.prospects ?? []),
+    failures, today,
+  });
+  const due = (i) => (i.due ? String(i.due).slice(0, 10) : null);
+  const result = {
+    today,
+    items: items.slice(0, 25).map((i) => ({ title: i.title, kind: i.kind, due: due(i), late: !!due(i) && due(i) < today })),
+    total: items.length, late: items.filter((i) => due(i) && due(i) < today).length,
+  };
+  return { result, items };
+}
+
+/** Invoices as the model may read them: euros already written out, never raw cents
+ *  (20 Nov eval: « 240 000 € » for €2,400 from total_cents), unpaid first, open ones only. */
+export function invoiceFacts(list, today) {
+  const eur = (cents) => (cents == null || cents === '' ? null : `€${(Number(cents) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  const open = (Array.isArray(list) ? list : []).filter((i) => !['paid', 'void', 'cancelled'].includes(i.computed_status ?? i.status));
+  return open.map((i) => {
+    const status = i.status === 'draft' ? 'draft, not issued' : (i.computed_status ?? i.status);
+    const late = i.status !== 'draft' && (String(i.overdue) === 'true' || (!!i.due_on && i.due_on < today));
+    return { number: i.number ?? null, subject: i.subject ?? null, status, overdue: late, due_on: i.due_on ?? null,
+      total: eur(i.total_cents), still_to_pay: eur(i.balance_cents ?? i.total_cents) };
+  }).sort((a, b) => Number(b.overdue) - Number(a.overdue));
 }

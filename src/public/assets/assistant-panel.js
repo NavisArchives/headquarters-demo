@@ -6,7 +6,7 @@
 import { el } from './dom.js';
 import { apiFetch } from './api.js';
 import { toast, openModal } from './leads-ui.js';
-import { TOOLS, ALLOWED_CALLS, FORBIDDEN, UID, stripFields } from './assistant-tools.js';
+import { TOOLS, ALLOWED_CALLS, FORBIDDEN, UID, stripFields, todayList, invoiceFacts } from './assistant-tools.js';
 import { holdLabel } from './hold-reasons.js';
 
 const HELPER = 'http://127.0.0.1:8789';
@@ -50,10 +50,15 @@ export async function runTool(name, input, navigate) {
     }
     case 'list_invoices': {
       const r = await call(); const list = r.invoices ?? r ?? [];
-      return { result: r, tray: (Array.isArray(list) ? list : []).filter((i) => !['paid', 'void'].includes(i.status)).slice(0, 10)
+      return { result: { invoices: invoiceFacts(list, today()) }, tray: (Array.isArray(list) ? list : []).filter((i) => !['paid', 'void'].includes(i.status)).slice(0, 10)
         .map((i) => ({ title: `${i.number ?? 'Draft'}${i.subject ? ` · ${i.subject}` : ''}`, sub: [i.status === 'sent' && i.due_on && i.due_on < today() ? 'Overdue' : (i.status ?? ''), i.due_on ? `due ${i.due_on}` : ''].filter(Boolean).join(' · '), act: 'Open', go: Number.isInteger(i.id) ? `/finance?invoice=${i.id}` : '/finance' })) };
     }
     case 'list_missions': { const r = await call(); return { result: r, tray: (r.missions ?? []).filter((m) => ['pending', 'in_progress', 'blocked'].includes(m.status)).slice(0, 8).map((m) => ({ title: m.title, sub: [m.status.replace('_', ' '), m.due ? `due ${String(m.due).slice(0, 10)}` : ''].filter(Boolean).join(' · '), act: 'Open', go: '/missions' })) }; }
+    case 'today_list': {
+      const get = (method, path) => { if (!allowed(method, path)) throw new Error('not allowed'); return apiFetch(path); };
+      const { result, items } = await todayList(get, today());
+      return { result, tray: items.slice(0, 10).map((i) => ({ title: i.title, sub: [i.sub, i.due ? `due ${String(i.due).slice(0, 10)}` : ''].filter(Boolean).join(' · '), act: 'Open', go: i.to || '/' })) };
+    }
     case 'find_projects': {
       const r = await call(); const list = r.projects ?? r ?? [];
       return { result: r, tray: (Array.isArray(list) ? list : []).slice(0, 10).map((p) => ({ title: p.name, sub: p.state?.label ?? p.kind ?? '', act: 'Open', go: `/p/${p.slug}` })) };
