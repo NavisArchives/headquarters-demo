@@ -18,7 +18,7 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const PALETTES = [null, 'marine'];
 
 function password() {
-  const line = readFileSync(resolve(root, '.dev.vars'), 'utf8').split('\n').find((l) => l.startsWith('HQ_PASSWORD='));
+  const line = readFileSync(resolve(root, process.env.HQ_BASE ? '.dev.vars' : 'demo.vars'), 'utf8').split('\n').find((l) => l.startsWith('HQ_PASSWORD='));
   return line.slice('HQ_PASSWORD='.length).trim().replace(/^["']|["']$/g, '');
 }
 async function sessionCookie() {

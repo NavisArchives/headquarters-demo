@@ -29,7 +29,7 @@ const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`); };
 
 function password() {
-  const line = readFileSync(join(root, '.dev.vars'), 'utf8').split('\n').find((l) => l.startsWith('HQ_PASSWORD='));
+  const line = readFileSync(join(root, 'demo.vars'), 'utf8').split('\n').find((l) => l.startsWith('HQ_PASSWORD='));
   return line.slice('HQ_PASSWORD='.length).trim().replace(/^["']|["']$/g, '');
 }
 async function signIn(context) {

@@ -6,7 +6,7 @@ DELETE FROM expenses; DELETE FROM prospects; DELETE FROM todos; DELETE FROM miss
 
 INSERT INTO datasets (key, business, title, subtitle, collected, method, scoring, tier_hot, tier_warm, row_count, imported_at) VALUES
  ('web-redesign-demo', 'Web design', 'Belgium — website redesign prospects', 'Established businesses with a dated site', '2026-09-01', 'Register and directory research', 'Fit for a rebuild', 75, 55, 6, '2026-09-01T09:00:00Z'),
- ('ugc-brands-demo', 'UGC', 'UGC — brands and agencies buying creator content', 'Beauty, food and tech brands in the Benelux', '2026-09-01', 'Creator programmes and job posts', 'Fit for UGC', 75, 55, 6, '2026-09-01T09:00:00Z');
+ ('web-brands-demo', 'Web design', 'Small brands — websites, portals and tools', 'Beauty, food and tech brands in the Benelux', '2026-09-01', 'Register and directory research', 'Fit for a build', 75, 55, 6, '2026-09-01T09:00:00Z');
 
 INSERT INTO leads (uid, dataset, id, business, name, website, category, subcategory, city, area, region, country, languages, email, phone, contact, contact_type, score, tier, verified, payload, imported_at) VALUES
  ('web-redesign-demo/atelier-meridian', 'web-redesign-demo', 'atelier-meridian', 'Web design', 'Atelier Meridian', 'https://example.com/atelier-meridian', 'Architecture', 'Studio', 'Ghent', 'East Flanders', 'Flanders', 'Belgium', '["NL","EN"]', 'hello@atelier-meridian.example', NULL, 'hello@atelier-meridian.example', 'email', 88, 'Hot', 'checked', '{"evidence":"Site last redesigned in 2016; not responsive on a phone.","openingLine":"Your portfolio deserves a site that works on a phone."}', '2026-09-01T09:00:00Z'),
@@ -15,12 +15,12 @@ INSERT INTO leads (uid, dataset, id, business, name, website, category, subcateg
  ('web-redesign-demo/dr-lena-castel', 'web-redesign-demo', 'dr-lena-castel', 'Web design', 'Dr Lena Castel', '', 'Clinics', 'Practice', 'Luxembourg', 'Luxembourg', 'Luxembourg', 'Luxembourg', '["FR","DE"]', NULL, NULL, 'https://example.com/register/castel', 'other', 72, 'Warm', 'checked', '{"evidence":"No website found in the register."}', '2026-09-01T09:00:00Z'),
  ('web-redesign-demo/studio-berg', 'web-redesign-demo', 'studio-berg', 'Web design', 'Studio Berg', 'https://example.com/studio-halden', 'Architecture', 'Studio', 'Antwerp', 'Antwerp', 'Flanders', 'Belgium', '["NL","EN"]', 'studio@halden.example', NULL, 'studio@halden.example', 'email', 66, 'Warm', 'checked', '{"evidence":"Template site; project pages have no images."}', '2026-09-01T09:00:00Z'),
  ('web-redesign-demo/cabinet-rousseau', 'web-redesign-demo', 'cabinet-rousseau', 'Web design', 'Cabinet Rousseau', 'https://example.com/cabinet-rousseau', 'Professional', 'Law firm', 'Liège', 'Liège', 'Wallonia', 'Belgium', '["FR"]', 'info@cabinet-rousseau.example', NULL, 'info@cabinet-rousseau.example', 'email', 58, 'Warm', NULL, '{"evidence":"Homepage loads in 6 seconds on mobile."}', '2026-09-01T09:00:00Z'),
- ('ugc-brands-demo/lumen-skincare', 'ugc-brands-demo', 'lumen-skincare', 'UGC', 'Lumen Skincare', 'https://example.com/lumen', 'Beauty', 'Skincare', 'Amsterdam', 'North Holland', NULL, 'Netherlands', '["NL","EN"]', 'creators@lumen.example', NULL, 'creators@lumen.example', 'email', 91, 'Hot', 'checked', '{"evidence":"Runs a creator programme; briefs in NL and EN."}', '2026-09-01T09:00:00Z'),
- ('ugc-brands-demo/ferme-du-soleil', 'ugc-brands-demo', 'ferme-du-soleil', 'UGC', 'Ferme du Soleil', 'https://example.com/ferme', 'Food', 'Organic dairy', 'Namur', 'Namur', 'Wallonia', 'Belgium', '["FR","NL"]', 'marketing@ferme-du-soleil.example', NULL, 'marketing@ferme-du-soleil.example', 'email', 77, 'Hot', 'checked', '{"evidence":"Hiring a UGC creator for autumn campaign."}', '2026-09-01T09:00:00Z'),
- ('ugc-brands-demo/orbit-apps', 'ugc-brands-demo', 'orbit-apps', 'UGC', 'Orbit Apps', 'https://example.com/orbit', 'Tech', 'Productivity app', 'Rotterdam', 'South Holland', NULL, 'Netherlands', '["EN","NL"]', 'partners@orbit.example', NULL, 'partners@orbit.example', 'email', 74, 'Warm', 'checked', '{"evidence":"Asks creators for product demos."}', '2026-09-01T09:00:00Z'),
- ('ugc-brands-demo/north-creators', 'ugc-brands-demo', 'north-creators', 'UGC', 'North Creators', 'https://example.com/north', 'Agency/Platform', 'Talent agency', 'Antwerp', 'Antwerp', 'Flanders', 'Belgium', '["NL","EN","FR"]', 'roster@north-creators.example', NULL, 'roster@north-creators.example', 'email', 70, 'Warm', NULL, '{"evidence":"Open roster for Benelux creators."}', '2026-09-01T09:00:00Z'),
- ('ugc-brands-demo/velvet-home', 'ugc-brands-demo', 'velvet-home', 'UGC', 'Velvet Home', 'https://example.com/velvet', 'Lifestyle', 'Home decor', 'Utrecht', 'Utrecht', NULL, 'Netherlands', '["NL"]', 'hello@velvet-home.example', NULL, 'hello@velvet-home.example', 'email', 61, 'Warm', NULL, '{"evidence":"Instagram-led brand, no video yet."}', '2026-09-01T09:00:00Z'),
- ('ugc-brands-demo/brasserie-nova', 'ugc-brands-demo', 'brasserie-nova', 'UGC', 'Brasserie Nova', 'https://example.com/nova', 'Food', 'Craft brewery', 'Leuven', 'Flemish Brabant', 'Flanders', 'Belgium', '["NL","EN"]', 'events@nova.example', NULL, 'events@nova.example', 'email', 52, 'Cool', NULL, '{"evidence":"Seasonal campaigns."}', '2026-09-01T09:00:00Z');
+ ('web-brands-demo/lumen-skincare', 'web-brands-demo', 'lumen-skincare', 'Web design', 'Lumen Skincare', 'https://example.com/lumen', 'Beauty', 'Skincare', 'Amsterdam', 'North Holland', NULL, 'Netherlands', '["NL","EN"]', 'creators@lumen.example', NULL, 'creators@lumen.example', 'email', 91, 'Hot', 'checked', '{"evidence":"Runs a creator programme; briefs in NL and EN."}', '2026-09-01T09:00:00Z'),
+ ('web-brands-demo/ferme-du-soleil', 'web-brands-demo', 'ferme-du-soleil', 'Web design', 'Ferme du Soleil', 'https://example.com/ferme', 'Food', 'Organic dairy', 'Namur', 'Namur', 'Wallonia', 'Belgium', '["FR","NL"]', 'marketing@ferme-du-soleil.example', NULL, 'marketing@ferme-du-soleil.example', 'email', 77, 'Hot', 'checked', '{"evidence":"Hiring a UGC creator for autumn campaign."}', '2026-09-01T09:00:00Z'),
+ ('web-brands-demo/orbit-apps', 'web-brands-demo', 'orbit-apps', 'Web design', 'Orbit Apps', 'https://example.com/orbit', 'Tech', 'Productivity app', 'Rotterdam', 'South Holland', NULL, 'Netherlands', '["EN","NL"]', 'partners@orbit.example', NULL, 'partners@orbit.example', 'email', 74, 'Warm', 'checked', '{"evidence":"Asks creators for product demos."}', '2026-09-01T09:00:00Z'),
+ ('web-brands-demo/north-studio', 'web-brands-demo', 'north-studio', 'Web design', 'North Studio', 'https://example.com/north', 'Agency/Platform', 'Web agency', 'Antwerp', 'Antwerp', 'Flanders', 'Belgium', '["NL","EN","FR"]', 'roster@north-studio.example', NULL, 'roster@north-studio.example', 'email', 70, 'Warm', NULL, '{"evidence":"Open roster for Benelux creators."}', '2026-09-01T09:00:00Z'),
+ ('web-brands-demo/velvet-home', 'web-brands-demo', 'velvet-home', 'Web design', 'Velvet Home', 'https://example.com/velvet', 'Lifestyle', 'Home decor', 'Utrecht', 'Utrecht', NULL, 'Netherlands', '["NL"]', 'hello@velvet-home.example', NULL, 'hello@velvet-home.example', 'email', 61, 'Warm', NULL, '{"evidence":"Instagram-led brand, no video yet."}', '2026-09-01T09:00:00Z'),
+ ('web-brands-demo/brasserie-nova', 'web-brands-demo', 'brasserie-nova', 'Web design', 'Brasserie Nova', 'https://example.com/nova', 'Food', 'Craft brewery', 'Leuven', 'Flemish Brabant', 'Flanders', 'Belgium', '["NL","EN"]', 'events@nova.example', NULL, 'events@nova.example', 'email', 52, 'Cool', NULL, '{"evidence":"Seasonal campaigns."}', '2026-09-01T09:00:00Z');
 
 INSERT INTO lead_state (uid, stage, starred, notes, follow_up, looked_at, sent_at, replied_at, updated_at) VALUES
  ('web-redesign-demo/atelier-meridian', 'sent', 1, 'Sent the NL note; portfolio images are strong, site is not.', '2026-09-28', '2026-09-18T10:00:00Z', '2026-09-19T09:30:00Z', NULL, '2026-09-19T09:30:00Z'),
@@ -29,12 +29,12 @@ INSERT INTO lead_state (uid, stage, starred, notes, follow_up, looked_at, sent_a
  ('web-redesign-demo/dr-lena-castel', 'looked', 0, '', NULL, '2026-09-21T08:00:00Z', NULL, NULL, '2026-09-21T08:00:00Z'),
  ('web-redesign-demo/studio-berg', 'new', 0, '', NULL, NULL, NULL, NULL, '2026-09-01T09:00:00Z'),
  ('web-redesign-demo/cabinet-rousseau', 'new', 0, '', NULL, NULL, NULL, NULL, '2026-09-01T09:00:00Z'),
- ('ugc-brands-demo/lumen-skincare', 'won', 1, 'Three videos for the autumn launch.', NULL, '2026-08-20T10:00:00Z', '2026-08-21T09:00:00Z', '2026-08-25T11:00:00Z', '2026-09-05T10:00:00Z'),
- ('ugc-brands-demo/ferme-du-soleil', 'sent', 0, '', '2026-09-26', '2026-09-18T10:00:00Z', '2026-09-19T11:00:00Z', NULL, '2026-09-19T11:00:00Z'),
- ('ugc-brands-demo/orbit-apps', 'shortlist', 0, 'Demo-style content fits.', NULL, '2026-09-20T10:00:00Z', NULL, NULL, '2026-09-20T10:00:00Z'),
- ('ugc-brands-demo/north-creators', 'sent', 0, '', NULL, '2026-09-12T10:00:00Z', '2026-09-12T12:00:00Z', NULL, '2026-09-12T12:00:00Z'),
- ('ugc-brands-demo/velvet-home', 'new', 0, '', NULL, NULL, NULL, NULL, '2026-09-01T09:00:00Z'),
- ('ugc-brands-demo/brasserie-nova', 'passed', 0, 'Budget too small.', NULL, '2026-09-08T10:00:00Z', NULL, NULL, '2026-09-08T10:30:00Z');
+ ('web-brands-demo/lumen-skincare', 'won', 1, 'Client portal and a faster shop for the autumn launch.', NULL, '2026-08-20T10:00:00Z', '2026-08-21T09:00:00Z', '2026-08-25T11:00:00Z', '2026-09-05T10:00:00Z'),
+ ('web-brands-demo/ferme-du-soleil', 'sent', 0, '', '2026-09-26', '2026-09-18T10:00:00Z', '2026-09-19T11:00:00Z', NULL, '2026-09-19T11:00:00Z'),
+ ('web-brands-demo/orbit-apps', 'shortlist', 0, 'Wants an internal tool with an AI assistant.', NULL, '2026-09-20T10:00:00Z', NULL, NULL, '2026-09-20T10:00:00Z'),
+ ('web-brands-demo/north-studio', 'sent', 0, '', NULL, '2026-09-12T10:00:00Z', '2026-09-12T12:00:00Z', NULL, '2026-09-12T12:00:00Z'),
+ ('web-brands-demo/velvet-home', 'new', 0, '', NULL, NULL, NULL, NULL, '2026-09-01T09:00:00Z'),
+ ('web-brands-demo/brasserie-nova', 'passed', 0, 'Budget too small.', NULL, '2026-09-08T10:00:00Z', NULL, NULL, '2026-09-08T10:30:00Z');
 
 -- Fictional sends, so Reports has a funnel (0031: batch and template as fields).
 DELETE FROM lead_events WHERE detail LIKE 'demo send%';
@@ -43,20 +43,20 @@ INSERT INTO lead_events (uid, kind, detail, at, batch, template) VALUES
  ('web-redesign-demo/clinique-aurore', 'sent', 'demo send', '2026-09-16T09:00:00Z', '2026-09-16-web', 'redesign-letter'),
  ('web-redesign-demo/maison-verhoeven', 'sent', 'demo send', '2026-09-11T09:00:00Z', '2026-09-11-web', 'redesign-short'),
  ('web-redesign-demo/maison-verhoeven', 'sent', 'demo send', '2026-09-18T09:00:00Z', '2026-09-18-followup', 'followup'),
- ('ugc-brands-demo/lumen-skincare', 'sent', 'demo send', '2026-08-21T09:00:00Z', '2026-08-21-ugc', 'ugc-pitch'),
- ('ugc-brands-demo/ferme-du-soleil', 'sent', 'demo send', '2026-09-19T11:00:00Z', '2026-09-19-ugc', 'ugc-pitch'),
- ('ugc-brands-demo/north-creators', 'sent', 'demo send', '2026-09-12T12:00:00Z', '2026-09-12-ugc', 'ugc-pitch');
+ ('web-brands-demo/lumen-skincare', 'sent', 'demo send', '2026-08-21T09:00:00Z', '2026-08-21-web', 'web-pitch'),
+ ('web-brands-demo/ferme-du-soleil', 'sent', 'demo send', '2026-09-19T11:00:00Z', '2026-09-19-web', 'web-pitch'),
+ ('web-brands-demo/north-studio', 'sent', 'demo send', '2026-09-12T12:00:00Z', '2026-09-12-web', 'web-pitch');
 
 INSERT INTO missions (title, detail, slug, status, blocked_on, due, position, created_at, updated_at, done_at) VALUES
  ('Send Clinique Aurore the proposal for procedure pages and booking', 'They replied on Friday asking for scope and a price for twelve procedure pages plus online booking. Two-page proposal, FR.', NULL, 'in_progress', NULL, '2026-09-24', 1, '2026-09-20T14:20:00Z', '2026-09-21T08:00:00Z', NULL),
  ('Prepare the Thursday call with Maison Verhoeven', 'Rooms, restaurant and events on one site in NL, FR and EN; booking without the widget. Bring two references.', NULL, 'in_progress', NULL, '2026-09-25', 2, '2026-09-19T09:00:00Z', '2026-09-21T08:00:00Z', NULL),
- ('Shoot the three Lumen Skincare videos', 'Talking head, product demo, morning routine. Deliver NL and EN cuts, 30–45 s, vertical, with raw files.', NULL, 'pending', NULL, '2026-10-02', 3, '2026-09-05T10:00:00Z', '2026-09-05T10:00:00Z', NULL),
+ ('Build the Lumen Skincare client portal', 'Sign-in, order history and a returns form. NL and EN, accessible, fast on mobile.', NULL, 'pending', NULL, '2026-10-02', 3, '2026-09-05T10:00:00Z', '2026-09-05T10:00:00Z', NULL),
  ('Follow up with Atelier Meridian', 'No reply yet to the NL note. One short nudge with the mobile mock-up attached.', NULL, 'pending', NULL, '2026-09-28', 4, '2026-09-19T09:30:00Z', '2026-09-19T09:30:00Z', NULL),
  ('Publish the Arbor case study', 'Copy is approved; needs the six screenshots and the FR and NL versions.', 'kestrel-studio', 'pending', NULL, NULL, 5, '2026-09-15T10:00:00Z', '2026-09-15T10:00:00Z', NULL),
  ('Renew the Fieldnote domain', 'Expires 12 October. Auto-renew is off on purpose; renew by hand.', 'fieldnote', 'pending', NULL, '2026-10-10', 6, '2026-09-10T10:00:00Z', '2026-09-10T10:00:00Z', NULL),
  ('Waiting on Ferme du Soleil', 'Sent the FR intro on the 19th; their marketing lead is back next week.', NULL, 'blocked', 'their reply', NULL, 7, '2026-09-19T11:00:00Z', '2026-09-19T11:00:00Z', NULL),
- ('North Creators roster application', 'Submitted; they review monthly.', NULL, 'blocked', 'the monthly review', NULL, 8, '2026-09-12T12:00:00Z', '2026-09-12T12:00:00Z', NULL),
- ('Orbit Apps: read the brief and decide', 'A product demo series, six videos, EN first.', NULL, 'proposed', NULL, NULL, 9, '2026-09-21T07:00:00Z', '2026-09-21T07:00:00Z', NULL),
+ ('North Studio partner application', 'Submitted; they review monthly.', NULL, 'blocked', 'the monthly review', NULL, 8, '2026-09-12T12:00:00Z', '2026-09-12T12:00:00Z', NULL),
+ ('Orbit Apps: read the brief and decide', 'An internal support tool with an AI assistant that answers from their docs, EN first.', NULL, 'proposed', NULL, NULL, 9, '2026-09-21T07:00:00Z', '2026-09-21T07:00:00Z', NULL),
  ('Send the Lumen Skincare invoice for part 1', '', NULL, 'done', NULL, NULL, 10, '2026-09-06T10:00:00Z', '2026-09-08T10:00:00Z', '2026-09-08T10:00:00Z'),
  ('Fix the mobile menu on the practice site', '', 'aubry', 'done', NULL, NULL, 11, '2026-09-02T10:00:00Z', '2026-09-03T10:00:00Z', '2026-09-03T10:00:00Z'),
  ('Set up the hello@ mailbox for the studio', '', 'kestrel-studio', 'done', NULL, NULL, 12, '2026-09-11T10:00:00Z', '2026-09-12T10:00:00Z', '2026-09-12T10:00:00Z'),
@@ -67,23 +67,23 @@ INSERT INTO missions (title, detail, slug, status, blocked_on, due, position, cr
 INSERT INTO todos (title, note, due, mission_id, created_at, updated_at, done_at) VALUES
  ('Write the two-page proposal', 'FR, twelve procedure pages plus booking.', date('now'), (SELECT id FROM missions WHERE title LIKE 'Send Clinique Aurore%'), '2026-09-20T14:30:00Z', '2026-09-20T14:30:00Z', NULL),
  ('Pick two references for Maison Verhoeven', '', date('now', '+1 day'), (SELECT id FROM missions WHERE title LIKE 'Prepare the Thursday call%'), '2026-09-19T09:10:00Z', '2026-09-19T09:10:00Z', NULL),
- ('Book the studio for the Lumen shoot', 'Half a day, north light.', date('now', '+2 days'), (SELECT id FROM missions WHERE title LIKE 'Shoot the three Lumen%'), '2026-09-05T10:10:00Z', '2026-09-05T10:10:00Z', NULL),
- ('Buy two softbox bulbs', '', date('now', '+6 days'), (SELECT id FROM missions WHERE title LIKE 'Shoot the three Lumen%'), '2026-09-05T10:12:00Z', '2026-09-05T10:12:00Z', NULL),
- ('Write the shot list', '', NULL, (SELECT id FROM missions WHERE title LIKE 'Shoot the three Lumen%'), '2026-09-05T10:11:00Z', '2026-09-05T10:20:00Z', '2026-09-06T10:00:00Z'),
- ('Renew the car insurance', '', date('now', '-2 days'), NULL, '2026-09-01T10:00:00Z', '2026-09-01T10:00:00Z', NULL),
- ('Dentist check-up', 'Call to book.', date('now', '+12 days'), NULL, '2026-09-02T10:00:00Z', '2026-09-02T10:00:00Z', NULL),
- ('Back up the September shoots', '', NULL, NULL, '2026-09-03T10:00:00Z', '2026-09-03T10:00:00Z', NULL);
+ ('Book the Lumen kickoff call', 'An hour, with their support lead.', date('now', '+2 days'), (SELECT id FROM missions WHERE title LIKE 'Build the Lumen Skincare%'), '2026-09-05T10:10:00Z', '2026-09-05T10:10:00Z', NULL),
+ ('Renew the staging domain', '', date('now', '+6 days'), (SELECT id FROM missions WHERE title LIKE 'Build the Lumen Skincare%'), '2026-09-05T10:12:00Z', '2026-09-05T10:12:00Z', NULL),
+ ('Write the page list', '', NULL, (SELECT id FROM missions WHERE title LIKE 'Build the Lumen Skincare%'), '2026-09-05T10:11:00Z', '2026-09-05T10:20:00Z', '2026-09-06T10:00:00Z'),
+ ('Send Vermeer & Co the monthly care report', '', date('now', '-2 days'), NULL, '2026-09-01T10:00:00Z', '2026-09-01T10:00:00Z', NULL),
+ ('Test the Clinique Aurore booking form', 'On a phone, FR and NL.', date('now', '+12 days'), NULL, '2026-09-02T10:00:00Z', '2026-09-02T10:00:00Z', NULL),
+ ('Back up the September sites', '', NULL, NULL, '2026-09-03T10:00:00Z', '2026-09-03T10:00:00Z', NULL);
 
 INSERT INTO clients (id, name, initials, slug, email, address, country, vat_number, created_at) VALUES
  (1, 'Lumen Skincare B.V.', 'LS', NULL, 'finance@lumen.example', 'Keizersgracht 1, 1015 Amsterdam', 'NL', 'NL000000000B01', '2026-08-25T10:00:00Z'),
  (2, 'Clinique Aurore', 'CA', NULL, 'admin@clinique-aurore.example', 'Avenue Louise 1, 1050 Brussels', 'BE', 'BE0000000000', '2026-09-20T10:00:00Z');
 INSERT INTO invoices (id, number, seq, year, client_id, slug, subject, status, issued_on, due_on, sent_on, paid_on, currency, vat_treatment, subtotal_cents, vat_cents, total_cents, notes, created_at, updated_at, kind) VALUES
- (1, '2026.LS.01', 1, 2026, 1, NULL, 'Autumn launch — three UGC videos, part 1', 'issued', '2026-09-08', '2026-10-08', '2026-09-08', '2026-09-15', 'EUR', 'reverse_charge', 240000, 0, 240000, '', '2026-09-08T10:00:00Z', '2026-09-15T10:00:00Z', 'invoice'),
- (2, '2026.LS.02', 2, 2026, 1, NULL, 'Autumn launch — three UGC videos, part 2', 'issued', '2026-09-20', '2026-10-20', '2026-09-20', NULL, 'EUR', 'reverse_charge', 240000, 0, 240000, '', '2026-09-20T10:00:00Z', '2026-09-20T10:00:00Z', 'invoice'),
+ (1, '2026.LS.01', 1, 2026, 1, NULL, 'Client portal — build, part 1', 'issued', '2026-09-08', '2026-10-08', '2026-09-08', '2026-09-15', 'EUR', 'reverse_charge', 240000, 0, 240000, '', '2026-09-08T10:00:00Z', '2026-09-15T10:00:00Z', 'invoice'),
+ (2, '2026.LS.02', 2, 2026, 1, NULL, 'Client portal — build, part 2', 'issued', '2026-09-20', '2026-10-20', '2026-09-20', NULL, 'EUR', 'reverse_charge', 240000, 0, 240000, '', '2026-09-20T10:00:00Z', '2026-09-20T10:00:00Z', 'invoice'),
  (3, NULL, NULL, NULL, 2, NULL, 'Procedure pages and booking — deposit', 'draft', NULL, NULL, NULL, NULL, 'EUR', 'standard', 320000, 67200, 387200, '', '2026-09-21T08:00:00Z', '2026-09-21T08:00:00Z', 'invoice');
 INSERT INTO invoice_lines (invoice_id, description, quantity, unit_cents, amount_cents, position) VALUES
- (1, 'UGC video — talking head, NL and EN cuts', 1, 80000, 80000, 0), (1, 'UGC video — product demo', 1, 80000, 80000, 1), (1, 'UGC video — morning routine', 1, 80000, 80000, 2),
- (2, 'Raw files and usage rights, 12 months', 1, 240000, 240000, 0),
+ (1, 'Portal — sign-in and accounts, NL and EN', 1, 80000, 80000, 0), (1, 'Portal — order history', 1, 80000, 80000, 1), (1, 'Portal — returns form', 1, 80000, 80000, 2),
+ (2, 'Hosting, care and updates, 12 months', 1, 240000, 240000, 0),
  (3, 'Twelve procedure pages, FR and NL', 1, 240000, 240000, 0), (3, 'Online booking', 1, 80000, 80000, 1);
 -- An issued deposit on a quoted website, so « Quote accepted » (Accept quote) can be checked.
 INSERT INTO invoices (id, number, seq, year, client_id, slug, subject, status, issued_on, due_on, sent_on, paid_on, currency, vat_treatment, subtotal_cents, vat_cents, total_cents, notes, created_at, updated_at, kind, request_cents) VALUES
@@ -108,12 +108,12 @@ INSERT INTO prospects (id, name, organisation, email, address, brand, stage, nex
   'Send the proposal', date('now', '+3 days'), '[]', '', '{}', NULL, '2026-09-19T09:00:00Z', '2026-09-19T09:00:00Z'),
  (3, 'Atelier Meridian', 'Architecture studio', 'hello@atelier-meridian.example', NULL, 'realis', 'lead',
   'Follow up with the mock-up', date('now', '+2 days'), '[]', '', '{}', NULL, '2026-09-19T09:30:00Z', '2026-09-19T09:30:00Z'),
- (4, 'Lumen Skincare', 'Skincare brand', 'creators@lumen.example', NULL, 'archive', 'contract',
+ (4, 'Lumen Skincare', 'Skincare brand', 'hello@lumen.example', NULL, 'realis', 'contract',
   'Contract back, signed', date('now', '+5 days'), '[]', '', '{}', NULL, '2026-09-05T10:00:00Z', '2026-09-05T10:00:00Z'),
  (5, 'Clinique Aurore', 'Aesthetic clinic', 'contact@aurore.example', NULL, 'realis', 'onboarding',
   'Finish the questionnaire', date('now'), '[{"id":"clinique-aurore","name":"Clinique Aurore","kind":"Clinique"}]', '', '{}', NULL, '2026-09-20T14:20:00Z', '2026-09-20T14:20:00Z'),
  (6, 'Vermeer & Co', 'Notaries', 'office@vermeer.example', NULL, 'realis', 'won', '', NULL, '[]', '', '{}', NULL, '2026-08-01T10:00:00Z', '2026-09-01T10:00:00Z'),
- (7, 'Brasserie Nova', 'Restaurant', NULL, NULL, 'archive', 'lost', '', NULL, '[]', '', '{}', NULL, '2026-09-08T10:00:00Z', '2026-09-08T10:30:00Z');
+ (7, 'Brasserie Nova', 'Restaurant', NULL, NULL, 'realis', 'lost', '', NULL, '[]', '', '{}', NULL, '2026-09-08T10:00:00Z', '2026-09-08T10:30:00Z');
 -- A surgeon on the base questionnaire (migrations 0017–0018), tailored: one
 -- own question and one example video.
 INSERT INTO prospects (id, name, organisation, email, brand, stage, next_step, next_at, template, entities, notes, onboarding, onboarding_updated_at, created_at, updated_at) VALUES
@@ -175,9 +175,9 @@ UPDATE leads SET payload = json_set(payload, '$.extra.code', 'B4') WHERE uid = '
 -- Travel stays (P…): Andy's personal list in the culling screen. Fictional places; codes, what each
 -- offers (research) and how to apply, so the demo shows an email row and a portal row.
 UPDATE leads SET payload = json_set(payload, '$.extra.code', 'P1', '$.research', 'Offers: private room with bathroom, two meals a day, wifi · wants a yoga teacher three mornings a week', '$.evidence', 'Minimum stay four weeks; a short video introduction with the application; Spanish basics help.'), contact = 'https://www.workaway.info/en/host/demo-casa-alba', contact_type = 'portal' WHERE uid = 'travel-volunteer-stays/casa-alba';
-UPDATE leads SET payload = json_set(payload, '$.extra.code', 'P2', '$.research', 'Offers: dorm bed and breakfast, lake kayak · looking for photos and short videos for Instagram'), email = 'hola@lago-azul.example', contact = 'hola@lago-azul.example', contact_type = 'email' WHERE uid = 'travel-volunteer-stays/lago-azul';
+UPDATE leads SET payload = json_set(payload, '$.extra.code', 'P2', '$.research', 'Offers: dorm bed and breakfast, lake kayak · looking for a booking page'), email = 'hola@lago-azul.example', contact = 'hola@lago-azul.example', contact_type = 'email' WHERE uid = 'travel-volunteer-stays/lago-azul';
 UPDATE leads SET payload = json_set(payload, '$.extra.code', 'P3', '$.research', 'Offers: shared room, all meals from the farm · help with the cacao harvest and a weekly yoga class'), contact = 'https://www.worldpackers.com/positions/demo-finca-sol', contact_type = 'portal' WHERE uid = 'travel-volunteer-stays/finca-sol';
-UPDATE leads SET payload = json_set(payload, '$.extra.code', 'P4', '$.research', 'Offers: private cabin by the beach, surf lessons · wants content for their new website'), contact = 'https://example.com/costa-verde/contact', contact_type = 'form' WHERE uid = 'travel-volunteer-stays/costa-verde';
+UPDATE leads SET payload = json_set(payload, '$.extra.code', 'P4', '$.research', 'Offers: private cabin by the beach, surf lessons · wants a new website'), contact = 'https://example.com/costa-verde/contact', contact_type = 'form' WHERE uid = 'travel-volunteer-stays/costa-verde';
 
 -- G/I/N/D (UK, Ireland, Nordics, Germany): fictional rows with LEADS's « seen: » hint and send rule.
 INSERT INTO datasets (key, business, title, subtitle, collected, method, scoring, tier_hot, tier_warm, row_count, imported_at) VALUES

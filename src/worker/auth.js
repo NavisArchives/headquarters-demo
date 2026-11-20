@@ -239,6 +239,11 @@ button:hover{background:var(--green-deep)}
  * both fall through so `authenticate()` can return its usual response).
  * @returns {Promise<Response|null>}
  */
+/** Only the local demo: DEMO on, and a localhost address. */
+export function demoAutoSignIn(env, url) {
+  return env?.DEMO === 'on' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+}
+
 export async function handleLoginRoutes(request, env, url) {
   if (url.pathname !== '/login' && url.pathname !== '/logout') return null;
 
@@ -266,6 +271,18 @@ export async function handleLoginRoutes(request, env, url) {
         'Set-Cookie': setCookieHeader('', 0, request),
         'Cache-Control': 'no-store',
       },
+    });
+  }
+
+  // The demo (npm run demo: DEMO on, fictional data, its own throwaway password in
+  // demo.vars) opens signed in, on this Mac only: nobody types a password for a demo.
+  // Live HQ never sets DEMO, and the host must be the local one.
+  if (request.method === 'GET' && demoAutoSignIn(env, url)) {
+    const expiry = String(Date.now() + SESSION_MAX_AGE_MS);
+    const hmac = await signExpiry(env.HQ_PASSWORD, expiry);
+    return new Response(null, {
+      status: 302,
+      headers: { Location: '/', 'Set-Cookie': setCookieHeader(`${expiry}.${hmac}`, SESSION_MAX_AGE_SEC, request), 'Cache-Control': 'no-store' },
     });
   }
 

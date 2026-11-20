@@ -38,7 +38,7 @@ mkdirSync(OUT, { recursive: true });
 /* ------------------------------------------------------------ sign in --- */
 
 function password() {
-  const line = readFileSync(resolve(root, '.dev.vars'), 'utf8')
+  const line = readFileSync(resolve(root, process.env.HQ_BASE ? '.dev.vars' : 'demo.vars'), 'utf8')
     .split('\n').find((l) => l.startsWith('HQ_PASSWORD='));
   if (!line) throw new Error('.dev.vars has no HQ_PASSWORD');
   return line.slice('HQ_PASSWORD='.length).trim().replace(/^["']|["']$/g, '');

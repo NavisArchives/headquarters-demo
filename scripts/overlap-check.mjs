@@ -16,7 +16,7 @@ import { DEMO_BASE, assertDemoConfigIsLocal, assertDemoServer, offlineFonts } fr
 const BASE = process.env.HQ_BASE || DEMO_BASE;
 
 function password() {
-  const line = readFileSync(resolve(root, '.dev.vars'), 'utf8')
+  const line = readFileSync(resolve(root, process.env.HQ_BASE ? '.dev.vars' : 'demo.vars'), 'utf8')
     .split('\n').find((l) => l.startsWith('HQ_PASSWORD='));
   return line.slice('HQ_PASSWORD='.length).trim().replace(/^["']|["']$/g, '');
 }

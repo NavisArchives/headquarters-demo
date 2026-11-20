@@ -19,7 +19,7 @@ const BASE = process.env.HQ_BASE || DEMO_BASE;
 const SIZES = [{ width: 390, height: 844 }, { width: 375, height: 667 }];
 
 function password() {
-  const line = readFileSync(resolve(root, '.dev.vars'), 'utf8').split('\n').find((l) => l.startsWith('HQ_PASSWORD='));
+  const line = readFileSync(resolve(root, process.env.HQ_BASE ? '.dev.vars' : 'demo.vars'), 'utf8').split('\n').find((l) => l.startsWith('HQ_PASSWORD='));
   return line.slice('HQ_PASSWORD='.length).trim().replace(/^["']|["']$/g, '');
 }
 async function sessionCookie() {

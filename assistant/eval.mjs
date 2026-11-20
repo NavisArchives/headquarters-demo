@@ -1,5 +1,5 @@
 // Eval: twelve sentences through the REAL model; tools run against the DEMO (8790, fictional data) only.
-// Usage (from the worktree root, demo running, .dev.vars present): node assistant/eval.mjs <out.json>
+// Usage (from the worktree root, demo running; the demo's own password is in demo.vars): node assistant/eval.mjs <out.json>
 import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +10,7 @@ import { TOOLS, stripFields, ALLOWED_CALLS, FORBIDDEN, todayList, invoiceFacts }
 
 const OUT = process.argv[2];
 const B = 'http://localhost:8790';
-const pw = readFileSync('.dev.vars', 'utf8').split('\n').find((l) => l.startsWith('HQ_PASSWORD=')).slice(12).trim().replace(/^["']|["']$/g, '');
+const pw = readFileSync('demo.vars', 'utf8').split('\n').find((l) => l.startsWith('HQ_PASSWORD=')).slice(12).trim().replace(/^["']|["']$/g, '');
 const login = await fetch(`${B}/login`, { method: 'POST', body: new URLSearchParams({ password: pw }), redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
 const cookie = 'hq_session=' + /hq_session=([^;]+)/.exec(login.headers.get('set-cookie'))[1];
 const api = async (method, path, body) => {
