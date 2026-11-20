@@ -143,14 +143,14 @@ function composer(text) {
   modal.append(el('h2', null, 'Draft reply'), el('p', 'hint', 'Nothing is sent. Copy it into your reply and send it yourself.'), area, copy);
 }
 
-export function mountAssistant(navigate) {
+export function mountAssistant(navigate, { standalone = false } = {}) {
   const button = el('button', 'as-fab', '✦');
   button.type = 'button';
   button.setAttribute('aria-label', 'Assistant');
   // In the header, before « Mac online »; never a floating button over the page.
   const end = document.querySelector('.topbar-end');
-  if (end) end.prepend(button); else document.body.append(button);
-  if (!onMac()) { button.disabled = true; button.title = 'On the Mac'; return; }
+  if (!standalone) { if (end) end.prepend(button); else document.body.append(button); }
+  if (!standalone && !onMac()) { button.disabled = true; button.title = 'On the Mac'; return; }
   let token = null; let busy = false;
   const panel = el('section', 'as-panel'); panel.hidden = true; panel.setAttribute('aria-label', 'Assistant');
   const answer = el('p', 'as-answer'); const tray = el('div', 'as-tray'); const actions = el('div', 'as-actions'); const meta = el('p', 'as-meta');
@@ -197,13 +197,21 @@ export function mountAssistant(navigate) {
       catch { meta.textContent = 'The assistant is not installed or not running on this Mac.'; }
     }
   };
-  const close = () => { panel.hidden = true; button.focus(); };
+  const close = () => {
+    if (standalone) { window.webkit?.messageHandlers?.hqHideAsk?.postMessage(1); return; }
+    panel.hidden = true; button.focus();
+  };
   x.addEventListener('click', () => close());
   button.addEventListener('click', () => (panel.hidden ? open() : close()));
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); panel.hidden ? open() : close(); }
     if (e.key === 'Escape' && !panel.hidden) close();
   });
+  if (standalone) {
+    document.body.classList.add('ask-window'); panel.classList.add('as-standalone');
+    window.hqAskFocus = () => { input.focus(); input.select(); };
+    void open();
+  }
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const q = input.value.trim(); if (!q || busy || !token) return;

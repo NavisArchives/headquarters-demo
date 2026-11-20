@@ -211,3 +211,7 @@ a.brand:hover b{color:var(--green)}
 .ow-attn{display:flex;align-items:center;gap:8px}.ow-attn .row{flex:1;min-width:0}.ow-attn > .btn{flex:none}
 .ow-num{flex:none;min-width:56px;font-family:var(--mono);font-size:14px;font-weight:500;color:var(--ink);letter-spacing:.02em}
 .ow-list .row:has(> .ow-num){grid-template-columns:auto auto 1fr auto}
+/* The « Ask or tell HQ » window (⌥Space): the panel fills it, nothing else on the page. */
+body.ask-window{margin:0;min-height:100vh;background:var(--card)}
+.as-panel.as-standalone{position:static;inset:auto;width:auto;max-height:none;min-height:100vh;border:0;border-radius:0;box-shadow:none;padding-top:36px}
+body.ask-window > :not(.as-panel):not(.toast):not(.scrim):not(script){display:none !important}

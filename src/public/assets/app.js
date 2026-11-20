@@ -474,6 +474,12 @@ async function renderRoute() {
 }
 
 (async function boot() {
+  // The small « Ask or tell HQ » window (⌥Space on the Mac): only the assistant, nothing else.
+  if (location.pathname === '/ask') {
+    const open = (path) => (window.webkit?.messageHandlers?.hqOpen ? window.webkit.messageHandlers.hqOpen.postMessage(path) : window.open(path, '_blank'));
+    mountAssistant(open, { standalone: true });
+    return;
+  }
   enableApiCache();
   shellReady = loadShellData().then(() => {
     if (!safeViewId() && !sessionEnded) { renderNav(parseRoute(location.pathname)); renderHeader(); }

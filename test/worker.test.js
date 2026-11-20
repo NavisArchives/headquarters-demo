@@ -74,7 +74,7 @@ describe('worker', () => {
     expect(response.status).toBe(200);
   });
 
-  it.each(['/', '/projects', '/missions', '/leads', '/finance', '/admin'])(
+  it.each(['/', '/projects', '/missions', '/leads', '/finance', '/admin', '/ask'])(
     'serves the app shell for the %s route',
     async (path) => {
       const response = await worker.fetch(get(path), makeEnv(), ctx);
