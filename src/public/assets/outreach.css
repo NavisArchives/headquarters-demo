@@ -209,3 +209,5 @@ a.brand:hover b{color:var(--green)}
 @media(min-width:1001px) and (max-width:1100px){#macbtn .mac-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}#macbtn{min-width:40px;justify-content:center;padding-inline:0}}
 /* « Needs your attention »: the row, and Andy's « Interested » beside it (20 Nov). */
 .ow-attn{display:flex;align-items:center;gap:8px}.ow-attn .row{flex:1;min-width:0}.ow-attn > .btn{flex:none}
+.ow-num{flex:none;min-width:56px;font-family:var(--mono);font-size:14px;font-weight:500;color:var(--ink);letter-spacing:.02em}
+.ow-list .row:has(> .ow-num){grid-template-columns:auto auto 1fr auto}

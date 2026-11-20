@@ -85,7 +85,9 @@ function queuePanel(queue, ctx) {
   for (const item of queue) {
     const due = item.due ? new Date(item.due.length === 10 ? `${item.due}T12:00:00` : item.due) : null;
     const overdue = due && due < Date.now();
-    const row = attentionRow({ dot: overdue ? "d-bad" : item.kind === "warm_reply" ? "d-warn" : "d-idle", who: item.title, sub: [item.number, item.action, item.detail].filter(Boolean).join(" \xB7 "), when: due ? due.toLocaleString("en", { month: "short", day: "numeric", ...item.due.length > 10 ? { hour: "2-digit", minute: "2-digit" } : {} }) : "", onClick: () => ctx.navigate(item.href) });
+    const row = attentionRow({ dot: overdue ? "d-bad" : item.kind === "warm_reply" ? "d-warn" : "d-idle", who: item.title, sub: [item.action, item.detail].filter(Boolean).join(" \xB7 "), when: due ? due.toLocaleString("en", { month: "short", day: "numeric", ...item.due.length > 10 ? { hour: "2-digit", minute: "2-digit" } : {} }) : "", onClick: () => ctx.navigate(item.href) });
+    // The number first, in mono, big enough to read off the screen and dictate (« 14 is done »).
+    if (item.number) { const num = el("span", "ow-num", item.number); num.setAttribute("aria-label", `Number ${item.number}`); row.insertBefore(num, row.children[1]); }
     if (item.number && item.uid && CAN_BE_INTERESTED.has(item.kind)) {
       const line = el("div", "ow-attn");
       const yes = el("button", "btn small", "Interested");
