@@ -66,7 +66,7 @@ describe('worker', () => {
     const response = await worker.fetch(get('/api/projects'), makeEnv(), ctx);
     const body = await response.json();
     expect(body.email).toBe('owner@example.com');
-    expect(body.projects.length).toBe(9); // LEADS is part of HQ itself, not a project; HQ is (for its assistant helper)
+    expect(body.projects.length).toBe(10); // LEADS is part of HQ itself, not a project; HQ is (for its assistant helper); Vidimus since 21 Nov
   });
 
   it('serves the page shell for a project detail route', async () => {
