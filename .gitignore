@@ -2,7 +2,10 @@ node_modules/
 .wrangler/
 dist/
 .dev.vars
-.claude/launch.json
+.env
+.env.*
+.claude/
+.superpowers/
 
 .DS_Store
 modules/leads/.gmail/
