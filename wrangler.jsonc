@@ -4,8 +4,8 @@
   "main": "src/worker/index.js",
   "compatibility_date": "2025-07-18",
 
-  // Load-bearing. Cloudflare Access protects hq.example.com, not the
-  // Worker. With workers.dev enabled, hq.owner.workers.dev would serve
+  // Load-bearing. Cloudflare Access protects the custom domain, not the
+  // Worker. With workers.dev enabled, the *.workers.dev address would serve
   // the whole dashboard unauthenticated. Do not remove.
   "workers_dev": false,
 
@@ -18,15 +18,16 @@
     "html_handling": "none"
   },
 
+  // Every id below is a placeholder: create your own with `wrangler kv namespace create`
+  // and `wrangler d1 create`, then paste the ids here.
   "kv_namespaces": [
     { "binding": "STATUS", "id": "REPLACE_ME" },
     { "binding": "OPENS", "id": "REPLACE_ME" }
   ],
 
-  // One database. `remote: true` makes `wrangler dev` on the Mac use the live
-  // D1 instead of a local copy, so what Andy does at localhost (scan replies,
-  // accept missions, issue invoices) is the same data hq.example.com
-  // shows. Tests never read this: they run on a fake DB or their own Miniflare.
+  // One database. `remote: true` makes `wrangler dev` use the live D1 instead of a
+  // local copy, so the Mac and the deployed site show the same data. Tests never
+  // read this: they run on a fake DB or their own Miniflare.
   "d1_databases": [
     { "binding": "DB", "database_name": "hq", "database_id": "REPLACE_ME", "remote": true }
   ],
@@ -35,17 +36,15 @@
     "ACCESS_TEAM": "",
     "ACCESS_AUD": "",
     "CF_ACCOUNT_ID": "REPLACE_ME",
-    "LEADS_SUMMARY_URL": "https://leads-dashboard.owner.workers.dev/api/summary",
-    // Andy's own zone: « today » for due dates, follow-ups and invoice dates.
+    "LEADS_SUMMARY_URL": "",
+    // The owner's own zone: « today » for due dates, follow-ups and invoice dates.
     "HQ_TIME_ZONE": "America/Lima"
   },
 
   "routes": [
     { "pattern": "hq.example.com", "custom_domain": true },
-    // The client's onboarding page for Realis Studio clients, on Realis
-    // Studio's own domain (Andy, 19 Oct: brand separation, and "only
-    // onboarding"). This host serves ONLY that page (live.js handleLiveHost):
-    // never HQ, never the login.
+    // The client onboarding page, on the studio's own domain. This host serves
+    // ONLY that page (live.js handleLiveHost): never HQ, never the login.
     { "pattern": "onboarding.example.com", "custom_domain": true }
   ],
 

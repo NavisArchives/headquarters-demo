@@ -85,7 +85,7 @@ describe("the printed invoice 5.R.A.L.01, on the owner's template", () => {
     const markup = paper();
     expect(markup).toContain('<div class="label">Billed to</div>');
     expect(markup).toContain('Aubin chirurgie plastique SRL');
-    expect(markup).toContain('Av de la Démo 1');
+    expect(markup).toContain('Rue de la Démo 1');
     expect(markup).toContain('1000 Bruxelles');
     expect(markup).toContain('VAT BE 0000 000 097');
     expect(markup).toContain('<div class="label">From</div>');

@@ -33,7 +33,7 @@ export function demoRewrites(env = {}) {
     [/realisstudio\.com/gi, site],
     [/andyssarchives\.com/gi, `${ugcId}.example`],
     [/@fieldnote.studio/gi, `@${ugcId}`],
-    [/docteuraubin\.example/gi, 'a-clinic.example'],
+    [/docteuraubin\.be/gi, 'a-clinic.example'],
     [/victorlouislemaire\.com/gi, 'a-studio.example'],
     // a Belgian mobile, written the way the profile writes it (no number is kept in this file)
     [/\+32[ .]?4\d{2}(?:[ .]?\d{2}){3}/g, '+32 400 00 00 00'],

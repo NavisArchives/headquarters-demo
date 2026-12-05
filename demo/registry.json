@@ -35,7 +35,7 @@
     "deploy": "npm run deploy",
     "note": "Copy for all three languages lives in src/i18n/; a missing key fails the build.",
     "local": {
-      "path": "/Users/demo/sites/kestrel-studio",
+      "path": "/home/demo/sites/kestrel-studio",
       "services": [
         {
           "id": "site",
@@ -96,7 +96,7 @@
       "local": {
         "url": "http://localhost:4173",
         "command": "python3 -m http.server 4173",
-        "cwd": "/Users/demo/sites/fieldnote",
+        "cwd": "/home/demo/sites/fieldnote",
         "note": "serves the source folder, not the built site"
       },
       "tools": [
@@ -159,7 +159,7 @@
       "local": {
         "url": "http://localhost:5173",
         "command": "npm run dev",
-        "cwd": "/Users/demo/sites/arbor",
+        "cwd": "/home/demo/sites/arbor",
         "note": "Vite on 5173"
       },
       "tools": [
@@ -197,7 +197,7 @@
       "local": {
         "url": "http://localhost:4330",
         "command": "npm run dev -- --port 4330",
-        "cwd": "/Users/demo/sites/aubry",
+        "cwd": "/home/demo/sites/aubry",
         "note": "4321 when started from the repo itself"
       },
       "tools": [
@@ -272,7 +272,7 @@
     },
     "note": "Nothing is deployed: the archive and its CMS run on this Mac only.",
     "local": {
-      "path": "/Users/demo/sites/tidebank",
+      "path": "/home/demo/sites/tidebank",
       "services": [
         {
           "id": "site",

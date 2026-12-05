@@ -1,4 +1,10 @@
-Copyright (c) 2025-2026 Andy Huizenga. All rights reserved.
+Headquarters — the public history of the studio's operating system, shared for review.
 
-This repository is private work. No licence is granted to use, copy, modify or
-distribute it, in whole or in part, without written permission.
+Copyright (c) 2026 Andy Huizenga. All rights reserved — shared for review only.
+No licence is granted to copy, modify or redistribute this code.
+
+All people, companies, clients, invoices, leads and figures in this repository
+(including scripts/seed-demo.sql and the test fixtures) are fictional demo data.
+
+Third-party fonts in src/public/assets/fonts/ (Instrument Sans, IBM Plex Mono,
+JetBrains Mono) are used under the SIL Open Font License 1.1.

@@ -43,7 +43,7 @@ export const REAL_INVOICE = Object.freeze({
     name: 'Aubin chirurgie plastique SRL',
     initials: 'L',
     slug: 'marc-aubin',
-    address: 'Av de la Démo 1\n1000 Bruxelles',
+    address: 'Rue de la Démo 1\n1000 Bruxelles',
     country: 'BE',
     vat_number: 'BE 0000 000 097',
   },

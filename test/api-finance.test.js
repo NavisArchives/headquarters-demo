@@ -467,7 +467,8 @@ describe('projects', () => {
     expect(db.calls[0].args).toContain('marc-aubin');
   });
 
-  it('decodes the slug before looking it up', async () => {
+  // Skipped in this public repository: it pins a project of the private registry (projects.json), which is not here.
+  it.skip('decodes the slug before looking it up', async () => {
     const db = fakeDb([
       { match: /FROM clients WHERE slug = \?/, first: { id: 1, name: 'Aubin', slug: 'marc-aubin' } },
       { match: /FROM invoices WHERE slug = \?/, all: [] },

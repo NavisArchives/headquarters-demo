@@ -24,9 +24,9 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const HQ = process.env.HQ_HOME || '/home/demo/Movies/OFFICE/HEADQUARTERS';
+const HQ = process.env.HQ_HOME || resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOKENS = [
-  { name: 'INTAKE_TOKEN_NIRMATA', file: process.env.NIRMATA_TOKEN_FILE || '/home/demo/Movies/OFFICE/NIRMATA/.secrets/intake-token' },
+  { name: 'INTAKE_TOKEN_NIRMATA', file: process.env.NIRMATA_TOKEN_FILE || `${HQ}/.secrets/nirmata-intake-token` },
   { name: 'INTAKE_TOKEN_LEADS', file: `${HQ}/.secrets/leads-intake-token` },
 ];
 const args = new Set(process.argv.slice(2));
@@ -58,7 +58,7 @@ const kept = old.filter((line) => !names.some((n) => line.startsWith(`${n}=`)));
 while (kept.length && kept.at(-1) === '') kept.pop();
 writeFileSync(vars, `${[...kept, ...made.map((t) => `${t.name}_SHA256=${t.hash}`)].join('\n')}\n`, { mode: 0o600 });
 
-for (const t of made) console.log(`${t.kept ? 'kept' : 'made'}  ${t.name} → ${t.file.replace('/home/demo/Movies/', '')} (hash in .dev.vars)`);
+for (const t of made) console.log(`${t.kept ? 'kept' : 'made'}  ${t.name} → ${t.file.replace(`${HQ}/`, '')} (hash in .dev.vars)`);
 
 // Brevo's webhook secret: kept like the others, never printed.
 let brevo;
@@ -73,7 +73,7 @@ if (brevoKept) {
 }
 writeFileSync(BREVO_URL_FILE, `${ONLINE_HOST}/hooks/brevo/${brevo}\n`, { mode: 0o600 });
 chmodSync(BREVO_URL_FILE, 0o600);
-console.log(`${brevoKept ? 'kept' : 'made'}  BREVO_HOOK_TOKEN → the webhook address is in ${BREVO_URL_FILE.replace('/home/demo/Movies/', '')}`);
+console.log(`${brevoKept ? 'kept' : 'made'}  BREVO_HOOK_TOKEN → the webhook address is in ${BREVO_URL_FILE.replace(`${HQ}/`, '')}`);
 
 if (online) {
   for (const t of made) {

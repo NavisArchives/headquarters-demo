@@ -331,11 +331,11 @@ var SUBJECT = {
    Andy's own wording. No pitch, no rates: a hello, the story, the door left open.
    The detailed segment pitches above stay available as PITCH for a later touch. */
 /* how Andy describes himself in the first line. Tech brands get a shorter version;
-   beauty, food, agencies and everything else keep it. */
+   beauty, food, agencies and everything else the full one. */
 var SELF = {
   EN: { all: "a Dutch- and French-speaking creator", tech: "a Dutch- and French-speaking creator" },
-  FR: { all: "créateur de contenu, néerlandophone et francophone", tech: "créateur de contenu, néerlandophone et francophone" },
-  NL: { all: "een creator, Nederlands- en Franstalig", tech: "een creator, Nederlands- en Franstalig" }
+  FR: { all: "créateur de contenu néerlandophone et francophone", tech: "créateur de contenu néerlandophone et francophone" },
+  NL: { all: "een Nederlands- en Franstalige creator", tech: "een Nederlands- en Franstalige creator" }
 };
 function selfFor(row, lang) { var v = SELF[lang] || SELF.EN; return segmentFor(row) === "tech" ? v.tech : v.all; }
 var SOFT_SIGN = "{{me}}\n{{studio}}\n{{phone}}\nNL · FR · EN";

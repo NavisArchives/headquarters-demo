@@ -285,7 +285,7 @@ describe('two brands, never mixed', () => {
     expect(brandFor(row({ business: 'Plastic surgeons', name: 'Dr X' }))).toBe(BRANDS.realis);
     expect(segmentFor(row({ business: 'Plastic surgeons', name: 'Dr X', category: 'Clinics' }))).toBe('webdesign');
     expect(compose(row({ business: 'Plastic surgeons', name: 'Dr X', country: 'Luxembourg', languages: ['FR'] }), { lang: 'FR' }).body).toContain('Realis Studio');
-    expect(compose(row({ business: 'Plastic surgeons', name: 'Dr X', country: 'Luxembourg', languages: ['FR'] }), { lang: 'FR' }).body).not.toMatch(/UGC/);
+    expect(compose(row({ business: 'Plastic surgeons', name: 'Dr X', country: 'Luxembourg', languages: ['FR'] }), { lang: 'FR' }).body).not.toMatch(/UGC|Fieldnote/);
     expect(BRANDS.realis.email).toBe('hello@realisstudio.com');
     expect(BRANDS.archive.email).toBe('contact@andyssarchives.com');
   });

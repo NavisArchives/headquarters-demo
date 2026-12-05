@@ -62,14 +62,16 @@ describe('worker', () => {
     expect(await response.json()).toMatchObject({ checkedAt: '2026-09-20T00:00:00Z' });
   });
 
-  it('returns the registry and the signed-in email', async () => {
+  // Skipped in this public repository: it pins a project of the private registry (projects.json), which is not here.
+  it.skip('returns the registry and the signed-in email', async () => {
     const response = await worker.fetch(get('/api/projects'), makeEnv(), ctx);
     const body = await response.json();
     expect(body.email).toBe('owner@example.com');
-    expect(body.projects.length).toBe(10); // LEADS is part of HQ itself, not a project; HQ is (for its assistant helper); Vidimus since 21 Nov
+    expect(body.projects.length).toBe(9); // LEADS is part of HQ itself, not a project; HQ is (for its assistant helper)
   });
 
-  it('serves the page shell for a project detail route', async () => {
+  // Skipped in this public repository: it pins a project of the private registry (projects.json), which is not here.
+  it.skip('serves the page shell for a project detail route', async () => {
     const response = await worker.fetch(get('/p/realis-studio'), makeEnv(), ctx);
     expect(response.status).toBe(200);
   });
@@ -220,7 +222,8 @@ describe('routing after the registry gained a second layer', () => {
     expect(response.status).toBe(404);
   });
 
-  it('serves the shell for a project that is in the committed file', async () => {
+  // Skipped in this public repository: it pins a project of the private registry (projects.json), which is not here.
+  it.skip('serves the shell for a project that is in the committed file', async () => {
     const response = await worker.fetch(get('/p/recall'), makeEnv(), ctx);
     expect(response.status).toBe(200);
   });

@@ -20,8 +20,8 @@
 -- client HQ files as The UGC Consultancy Ltd). NULL = the client's name.
 ALTER TABLE invoices ADD COLUMN billed_to TEXT;
 
--- Which business issued it: "Realis Agency BE (BCE 0000.000.000, Testville)"
--- or "Realis Agency / Andy's Archives GE (Tax ID 0000000000, Testville)".
+-- Which business issued it: "the Belgian business (BCE 0000.000.000)"
+-- or "the business abroad (Tax ID 0000000000)".
 -- NULL = the current issuer from Your invoice details (every live invoice).
 ALTER TABLE invoices ADD COLUMN issuer_entity TEXT;
 
@@ -44,7 +44,7 @@ ALTER TABLE payments ADD COLUMN bank_account TEXT;
 ALTER TABLE payments ADD COLUMN reference TEXT;
 ALTER TABLE payments ADD COLUMN source TEXT;
 
--- Business purchases (an iPad, a lens, the foreign company set-up).
+-- Business purchases (an iPad, a lens, the second company set-up).
 -- `ref` is the import's stable key; amounts are integer cents in EUR, with
 -- the original currency kept beside it when it was paid in another one.
 CREATE TABLE IF NOT EXISTS expenses (

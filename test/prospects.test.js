@@ -215,7 +215,7 @@ describe('the light questionnaire and the live mirror (migration 0017)', () => {
     await withDatabase(async (database) => {
       const { prospect } = await (await call(database, 'POST', '/api/prospects', { ...MARCHAL, template: 'light' })).json();
       const first = await (await call(database, 'POST', `/api/prospects/${prospect.id}/live`)).json();
-      expect(first.live.url).toMatch(/^https:\/\/onboarding\.realisstudio\.com\/marchal-[a-z2-7]{6}$/);
+      expect(first.live.url).toMatch(/^https:\/\/onboarding\.example\.com\/marchal-[a-z2-7]{6}$/);
       const again = await (await call(database, 'POST', `/api/prospects/${prospect.id}/live`)).json();
       expect(again.live.url).toBe(first.live.url);
       const days = (Date.parse(first.live.expires_at) - Date.now()) / 86400000;

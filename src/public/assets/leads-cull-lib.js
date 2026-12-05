@@ -213,7 +213,7 @@ const isWebUrl = (value) => /^https?:\/\//i.test(value);
 
 /** The page the offer was found on, when it is not their own site — a job
  *  board or a volunteering portal (Retreat One's yoga role is on
- *  bookretreats.example, not retreat-one.example). Null when the offer is on their site. */
+ *  retreats.example, not retreat-one.example). Null when the offer is on their site. */
 export function listingOf(lead) {
   const site = hostOf(lead?.website);
   // LEADS's own Listing first (when filled in), then the evidence link.

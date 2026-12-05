@@ -652,7 +652,7 @@ describe('letterHtml', async () => {
     const html = letterHtml(body);
     expect(html).toContain('<p style="margin:0 0 16px;">Bonjour Dr X,</p>');
     expect(html).toContain('href="https://www.docteuraubin.example"');
-    expect(html).toContain('href="tel:+32400 00 00 00"');
+    expect(html).toContain('href="tel:+32400000000"');
     expect(html).toContain('Realis Studio');
     expect(html).not.toMatch(/<img/);
   });
